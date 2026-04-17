@@ -1,0 +1,256 @@
+'use client'
+
+import { useState, useMemo, useCallback } from 'react'
+import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import type { JournalEntry, Rule } from '@/lib/types'
+
+interface TradeSummary { date: string; symbol: string; net_pnl: number; side: string }
+
+interface Props {
+  userId: string
+  entries: JournalEntry[]
+  rules: Rule[]
+  trades: TradeSummary[]
+  today: string
+}
+
+const MOODS = ['😣', '😔', '😐', '🙂', '😄']
+
+export default function JournalClient({ userId, entries, rules: initRules, trades, today }: Props) {
+  const [selectedDate, setSelectedDate] = useState(today)
+  const [calYear, setCalYear] = useState(parseInt(today.slice(0, 4)))
+  const [calMonth, setCalMonth] = useState(parseInt(today.slice(5, 7)) - 1)
+  const [localEntries, setLocalEntries] = useState<JournalEntry[]>(entries)
+  const [localRules, setLocalRules] = useState<Rule[]>(initRules)
+  const [newRule, setNewRule] = useState('')
+  const [saving, setSaving] = useState(false)
+  const supabase = createClient()
+
+  const currentEntry = useMemo(
+    () => localEntries.find(e => e.date === selectedDate),
+    [localEntries, selectedDate]
+  )
+
+  const [mood, setMood] = useState<number | null>(null)
+  const [sleep, setSleep] = useState('')
+  const [market, setMarket] = useState('')
+  const [notes, setNotes] = useState('')
+
+  // Sync form when date changes
+  const loadEntry = useCallback((date: string) => {
+    const e = localEntries.find(x => x.date === date)
+    setMood(e?.mood ?? null)
+    setSleep(e?.sleep_hrs != null ? String(e.sleep_hrs) : '')
+    setMarket(e?.market_conditions ?? '')
+    setNotes(e?.notes ?? '')
+  }, [localEntries])
+
+  function selectDate(date: string) {
+    setSelectedDate(date)
+    loadEntry(date)
+  }
+
+  async function saveEntry() {
+    setSaving(true)
+    const payload = {
+      user_id: userId,
+      date: selectedDate,
+      mood: mood,
+      sleep_hrs: sleep ? parseFloat(sleep) : null,
+      market_conditions: market || null,
+      notes: notes || null,
+    }
+    const { data, error } = await supabase
+      .from('journal_entries')
+      .upsert(payload, { onConflict: 'user_id,date' })
+      .select()
+      .single()
+    if (!error && data) {
+      setLocalEntries(prev => {
+        const idx = prev.findIndex(e => e.date === selectedDate)
+        if (idx >= 0) { const n = [...prev]; n[idx] = data; return n }
+        return [...prev, data]
+      })
+    }
+    setSaving(false)
+  }
+
+  async function addRule() {
+    if (!newRule.trim()) return
+    const { data, error } = await supabase
+      .from('rules')
+      .insert({ user_id: userId, name: newRule.trim(), sort_order: localRules.length })
+      .select().single()
+    if (!error && data) { setLocalRules(r => [...r, data]); setNewRule('') }
+  }
+
+  async function deleteRule(id: string) {
+    await supabase.from('rules').delete().eq('id', id)
+    setLocalRules(r => r.filter(x => x.id !== id))
+  }
+
+  const dayTrades = trades.filter(t => t.date === selectedDate)
+  const monthName = new Date(calYear, calMonth).toLocaleString('default', { month: 'long' })
+  const firstDay = new Date(calYear, calMonth, 1).getDay()
+  const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate()
+
+  const fmtDate = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+  const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
+
+  return (
+    <div className="flex h-full">
+      {/* Left: calendar + trades */}
+      <div className="w-80 flex flex-col shrink-0 overflow-y-auto p-6 space-y-4" style={{ borderRight: '1px solid var(--border)' }}>
+        {/* Mini calendar */}
+        <div className="rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid var(--border)' }}>
+            <button onClick={() => { if (calMonth === 0) { setCalYear(y => y - 1); setCalMonth(11) } else setCalMonth(m => m - 1) }}>
+              <ChevronLeft size={14} style={{ color: 'var(--text-muted)' }} />
+            </button>
+            <span className="text-sm font-semibold">{monthName} {calYear}</span>
+            <button onClick={() => { if (calMonth === 11) { setCalYear(y => y + 1); setCalMonth(0) } else setCalMonth(m => m + 1) }}>
+              <ChevronRight size={14} style={{ color: 'var(--text-muted)' }} />
+            </button>
+          </div>
+          <div className="p-3">
+            <div className="grid grid-cols-7 mb-1">
+              {['Su','Mo','Tu','We','Th','Fr','Sa'].map(d => (
+                <div key={d} className="text-center text-xs py-1" style={{ color: 'var(--text-muted)' }}>{d}</div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-0.5">
+              {Array.from({ length: firstDay }, (_, i) => <div key={`e${i}`} />)}
+              {Array.from({ length: daysInMonth }, (_, i) => {
+                const d = i + 1
+                const dateStr = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+                const isSelected = dateStr === selectedDate
+                const isToday = dateStr === today
+                const hasEntry = localEntries.some(e => e.date === dateStr)
+                return (
+                  <button key={d} onClick={() => selectDate(dateStr)}
+                    className="aspect-square flex items-center justify-center text-xs rounded-full transition-colors relative"
+                    style={{
+                      background: isSelected ? 'var(--green)' : 'transparent',
+                      color: isSelected ? '#000' : isToday ? 'var(--green)' : 'var(--text)',
+                      fontWeight: isToday || isSelected ? 600 : 400,
+                      outline: isToday && !isSelected ? '1px solid var(--green)' : 'none',
+                    }}>
+                    {d}
+                    {hasEntry && !isSelected && <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full" style={{ background: 'var(--green)' }} />}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Trades on selected day */}
+        <div className="rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <div className="px-4 py-3 text-xs uppercase tracking-wider" style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+            Trades on {selectedDate.slice(5).replace('-', '/')}
+          </div>
+          {dayTrades.length === 0 ? (
+            <p className="px-4 py-4 text-sm" style={{ color: 'var(--text-muted)' }}>No trades this day.</p>
+          ) : (
+            <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
+              {dayTrades.map((t, i) => {
+                const win = t.net_pnl > 0
+                return (
+                  <div key={i} className="px-4 py-3 flex items-center justify-between">
+                    <div>
+                      <span className="font-semibold text-sm">{t.symbol}</span>
+                      <span className="ml-2 text-xs capitalize" style={{ color: 'var(--text-muted)' }}>{t.side}</span>
+                    </div>
+                    <span className="text-sm font-semibold" style={{ color: win ? 'var(--green)' : 'var(--red)' }}>
+                      {win ? '+' : ''}${t.net_pnl.toFixed(2)}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Right: journal form */}
+      <div className="flex-1 overflow-y-auto p-8 space-y-6">
+        <h2 className="text-xl font-semibold">{fmtDate(selectedDate)}</h2>
+
+        {/* Mood, Sleep, Market */}
+        <div className="grid grid-cols-3 gap-4">
+          <div className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+            <p className="text-xs uppercase tracking-wider mb-3" style={{ color: 'var(--text-muted)' }}>Mood</p>
+            <div className="flex gap-2">
+              {MOODS.map((emoji, idx) => (
+                <button key={idx} onClick={() => setMood(mood === idx + 1 ? null : idx + 1)}
+                  className="text-2xl transition-all"
+                  style={{ opacity: mood !== null && mood !== idx + 1 ? 0.3 : 1 }}>
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+            <p className="text-xs uppercase tracking-wider mb-3" style={{ color: 'var(--text-muted)' }}>Sleep (hrs)</p>
+            <input type="number" step="0.5" min="0" max="24" value={sleep} onChange={e => setSleep(e.target.value)}
+              placeholder="--" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+          </div>
+          <div className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+            <p className="text-xs uppercase tracking-wider mb-3" style={{ color: 'var(--text-muted)' }}>Market Conditions</p>
+            <select value={market} onChange={e => setMarket(e.target.value)} className="w-full px-3 py-2 text-sm" style={{ ...inputStyle, appearance: 'none' as const }}>
+              <option value="">—</option>
+              <option value="trending">Trending</option>
+              <option value="ranging">Ranging</option>
+              <option value="volatile">Volatile</option>
+              <option value="slow">Slow</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Notes */}
+        <div className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <p className="text-xs uppercase tracking-wider mb-3" style={{ color: 'var(--text-muted)' }}>Notes / Reflection</p>
+          <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={6}
+            placeholder="What did you learn today? Any mistakes, wins, patterns to watch?"
+            className="w-full px-3 py-2 text-sm resize-none" style={inputStyle} />
+        </div>
+
+        {/* Rules checklist */}
+        <div className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <p className="text-xs uppercase tracking-wider mb-3" style={{ color: 'var(--text-muted)' }}>Rules Checklist</p>
+          <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>Rules you check off for every trade. Analytics shows adherence impact.</p>
+          {localRules.length === 0 && (
+            <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>No rules yet. Add your trading checklist items above.</p>
+          )}
+          <div className="space-y-2 mb-4">
+            {localRules.map(rule => (
+              <div key={rule.id} className="flex items-center gap-3 group">
+                <span className="text-sm flex-1">{rule.name}</span>
+                <button onClick={() => deleteRule(rule.id)} className="opacity-0 group-hover:opacity-100 transition-opacity p-1" style={{ color: 'var(--text-muted)' }}>
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <input value={newRule} onChange={e => setNewRule(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && addRule()}
+              placeholder="Add a rule..." className="flex-1 px-3 py-2 text-sm" style={inputStyle} />
+            <button onClick={addRule} className="px-3 py-2 rounded-lg" style={{ background: 'var(--green)', color: '#000' }}>
+              <Plus size={16} />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex justify-end">
+          <button onClick={saveEntry} disabled={saving}
+            className="px-6 py-2.5 rounded-lg text-sm font-semibold disabled:opacity-50"
+            style={{ background: 'var(--green)', color: '#000' }}>
+            {saving ? 'Saving...' : 'Save Entry'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,290 @@
+'use client'
+
+import { useState, useMemo } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+
+interface DayTrade { date: string; net_pnl: number; gross_pnl: number; fees: number }
+
+export default function CalendarClient({ trades }: { trades: DayTrade[] }) {
+  const today = new Date()
+  const todayStr = today.toISOString().split('T')[0]
+  const [year, setYear] = useState(today.getFullYear())
+  const [month, setMonth] = useState(today.getMonth())
+  const [view, setView] = useState<'year' | 'month' | 'week'>('month')
+  const router = useRouter()
+
+  const byDate = useMemo(() => {
+    const map: Record<string, { net: number; count: number }> = {}
+    for (const t of trades) {
+      if (!map[t.date]) map[t.date] = { net: 0, count: 0 }
+      map[t.date].net += t.net_pnl ?? 0
+      map[t.date].count++
+    }
+    return map
+  }, [trades])
+
+  function fmt(n: number) {
+    const abs = Math.abs(n).toFixed(2)
+    return n >= 0 ? `+$${abs}` : `-$${abs}`
+  }
+
+  function goToDay(dateStr: string) {
+    router.push(`/trades?from=${dateStr}&to=${dateStr}`)
+  }
+
+  function prevPeriod() {
+    if (view === 'year') { setYear(y => y - 1) }
+    else if (view === 'month') { if (month === 0) { setYear(y => y - 1); setMonth(11) } else setMonth(m => m - 1) }
+    else { // week — go back 7 days from current week start
+      const d = getWeekStart()
+      d.setDate(d.getDate() - 7)
+      setYear(d.getFullYear()); setMonth(d.getMonth())
+      setWeekOffset(w => w - 1)
+    }
+  }
+
+  function nextPeriod() {
+    if (view === 'year') { setYear(y => y + 1) }
+    else if (view === 'month') { if (month === 11) { setYear(y => y + 1); setMonth(0) } else setMonth(m => m + 1) }
+    else { setWeekOffset(w => w + 1) }
+  }
+
+  // Week view state
+  const [weekOffset, setWeekOffset] = useState(0)
+
+  function getWeekStart() {
+    const d = new Date(today)
+    d.setDate(d.getDate() - d.getDay() + weekOffset * 7)
+    return d
+  }
+
+  const weekStart = getWeekStart()
+  const weekDays = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(weekStart)
+    d.setDate(weekStart.getDate() + i)
+    return d
+  })
+
+  // Stats for current period
+  const periodPrefix = view === 'year'
+    ? `${year}-`
+    : view === 'month'
+    ? `${year}-${String(month + 1).padStart(2, '0')}`
+    : ''
+
+  const periodTrades = view === 'week'
+    ? trades.filter(t => {
+        const ws = weekStart.toISOString().split('T')[0]
+        const we = weekDays[6].toISOString().split('T')[0]
+        return t.date >= ws && t.date <= we
+      })
+    : trades.filter(t => t.date.startsWith(periodPrefix))
+
+  const periodNet = periodTrades.reduce((s, t) => s + t.net_pnl, 0)
+  const periodGross = periodTrades.reduce((s, t) => s + t.gross_pnl, 0)
+  const periodFees = periodTrades.reduce((s, t) => s + t.fees, 0)
+  const tradingDays = new Set(periodTrades.map(t => t.date)).size
+  const winDays = [...new Set(periodTrades.map(t => t.date))].filter(d => (byDate[d]?.net ?? 0) > 0).length
+
+  // Period label
+  const periodLabel = view === 'year'
+    ? String(year)
+    : view === 'month'
+    ? `${new Date(year, month).toLocaleString('default', { month: 'long' })} ${year}`
+    : `${weekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${weekDays[6].toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
+
+  // Month grid
+  function MonthGrid({ y, m, mini = false }: { y: number; m: number; mini?: boolean }) {
+    const firstDay = new Date(y, m, 1).getDay()
+    const daysInMonth = new Date(y, m + 1, 0).getDate()
+    type Cell = { key: string; empty: true } | { key: string; empty: false; day: number }
+    const cells: Cell[] = [
+      ...Array.from({ length: firstDay }, (_, i) => ({ key: `e${i}`, empty: true as const })),
+      ...Array.from({ length: daysInMonth }, (_, i) => ({ key: String(i + 1), empty: false as const, day: i + 1 })),
+    ]
+    const monthStr = `${y}-${String(m + 1).padStart(2, '0')}`
+
+    return (
+      <div className="rounded-xl overflow-hidden" style={{ background: mini ? 'transparent' : 'var(--bg-card)', border: mini ? 'none' : '1px solid var(--border)' }}>
+        {!mini && (
+          <div className="grid grid-cols-7" style={{ borderBottom: '1px solid var(--border)' }}>
+            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
+              <div key={d} className="py-3 text-center text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{d}</div>
+            ))}
+          </div>
+        )}
+        {mini && (
+          <div className="grid grid-cols-7 mb-1">
+            {['S','M','T','W','T','F','S'].map((d, i) => (
+              <div key={i} className="text-center" style={{ fontSize: 9, color: 'var(--text-muted)' }}>{d}</div>
+            ))}
+          </div>
+        )}
+        <div className="grid grid-cols-7">
+          {cells.map(cell => {
+            if (cell.empty) return <div key={cell.key} className={mini ? 'aspect-square' : 'min-h-24'} style={{ borderRight: mini ? 'none' : '1px solid var(--border)', borderBottom: mini ? 'none' : '1px solid var(--border)' }} />
+            const dateStr = `${monthStr}-${String(cell.day).padStart(2, '0')}`
+            const dayData = byDate[dateStr]
+            const isToday = dateStr === todayStr
+            const isWin = dayData && dayData.net > 0
+            const isLoss = dayData && dayData.net < 0
+
+            if (mini) {
+              return (
+                <div key={cell.key} onClick={() => goToDay(dateStr)}
+                  className="aspect-square flex items-center justify-center rounded-full cursor-pointer text-xs"
+                  style={{
+                    background: isToday ? 'var(--green)' : isWin ? 'rgba(74,222,128,0.2)' : isLoss ? 'rgba(248,113,113,0.2)' : 'transparent',
+                    color: isToday ? '#000' : 'var(--text)',
+                    fontSize: 10,
+                  }}>
+                  {cell.day}
+                </div>
+              )
+            }
+
+            return (
+              <div key={cell.key} onClick={() => dayData && goToDay(dateStr)}
+                className="min-h-24 p-2 flex flex-col transition-colors"
+                style={{
+                  borderRight: '1px solid var(--border)',
+                  borderBottom: '1px solid var(--border)',
+                  background: isToday ? 'rgba(74,222,128,0.05)' : 'transparent',
+                  cursor: dayData ? 'pointer' : 'default',
+                }}>
+                <span className="text-sm mb-1 w-7 h-7 flex items-center justify-center rounded-full"
+                  style={{ color: isToday ? '#000' : 'var(--text)', background: isToday ? 'var(--green)' : 'transparent', fontWeight: isToday ? 600 : 400 }}>
+                  {cell.day}
+                </span>
+                {dayData && (
+                  <div className="mt-auto">
+                    <p className="text-xs font-semibold" style={{ color: isWin ? 'var(--green)' : isLoss ? 'var(--red)' : 'var(--text)' }}>{fmt(dayData.net)}</p>
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{dayData.count} trade{dayData.count > 1 ? 's' : ''}</p>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Controls */}
+      <div className="flex items-center justify-between">
+        <div className="flex gap-1 p-1 rounded-lg" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          {(['year', 'month', 'week'] as const).map(v => (
+            <button key={v} onClick={() => { setView(v); setWeekOffset(0) }}
+              className="px-4 py-1.5 rounded-md text-sm capitalize transition-colors"
+              style={{ background: view === v ? 'var(--green)' : 'transparent', color: view === v ? '#000' : 'var(--text-muted)' }}>
+              {v}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-3">
+          <button onClick={prevPeriod} className="p-2 rounded-lg" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+            <ChevronLeft size={16} />
+          </button>
+          <span className="font-semibold text-lg min-w-56 text-center">{periodLabel}</span>
+          <button onClick={nextPeriod} className="p-2 rounded-lg" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+            <ChevronRight size={16} />
+          </button>
+          <button onClick={() => { setYear(today.getFullYear()); setMonth(today.getMonth()); setWeekOffset(0) }}
+            className="px-4 py-1.5 rounded-lg text-sm" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+            Today
+          </button>
+        </div>
+      </div>
+
+      {/* Stats */}
+      <div className="grid grid-cols-5 gap-px rounded-xl overflow-hidden" style={{ border: '1px solid var(--border)' }}>
+        {[
+          { label: 'Net P&L', value: fmt(periodNet), color: periodNet >= 0 ? 'var(--green)' : 'var(--red)' },
+          { label: 'Gross P&L', value: fmt(periodGross), color: periodGross >= 0 ? 'var(--green)' : 'var(--red)' },
+          { label: 'Fees', value: `-$${periodFees.toFixed(2)}`, color: 'var(--red)' },
+          { label: 'Trades', value: String(periodTrades.length), color: 'var(--text)' },
+          { label: 'Win Days', value: `${winDays} / ${tradingDays}`, color: 'var(--green)' },
+        ].map(s => (
+          <div key={s.label} className="px-5 py-4 text-center" style={{ background: 'var(--bg-card)' }}>
+            <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>{s.label}</p>
+            <p className="font-semibold" style={{ color: s.color }}>{s.value}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Views */}
+      {view === 'month' && <MonthGrid y={year} m={month} />}
+
+      {view === 'year' && (
+        <div className="grid grid-cols-4 gap-4">
+          {Array.from({ length: 12 }, (_, m) => {
+            const mTrades = trades.filter(t => t.date.startsWith(`${year}-${String(m + 1).padStart(2, '0')}`))
+            const mNet = mTrades.reduce((s, t) => s + t.net_pnl, 0)
+            return (
+              <div key={m} className="rounded-xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-sm font-semibold">{new Date(year, m).toLocaleString('default', { month: 'short' })}</p>
+                  {mTrades.length > 0 && (
+                    <p className="text-xs font-semibold" style={{ color: mNet >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmt(mNet)}</p>
+                  )}
+                </div>
+                <MonthGrid y={year} m={m} mini />
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {view === 'week' && (
+        <div className="rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <div className="grid grid-cols-7" style={{ borderBottom: '1px solid var(--border)' }}>
+            {weekDays.map((d, i) => {
+              const dateStr = d.toISOString().split('T')[0]
+              const isToday = dateStr === todayStr
+              return (
+                <div key={i} className="py-4 px-3 text-center" style={{ borderRight: i < 6 ? '1px solid var(--border)' : 'none' }}>
+                  <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
+                    {d.toLocaleString('default', { weekday: 'short' })}
+                  </p>
+                  <p className="text-lg font-semibold w-9 h-9 flex items-center justify-center rounded-full mx-auto"
+                    style={{ background: isToday ? 'var(--green)' : 'transparent', color: isToday ? '#000' : 'var(--text)' }}>
+                    {d.getDate()}
+                  </p>
+                </div>
+              )
+            })}
+          </div>
+          <div className="grid grid-cols-7" style={{ minHeight: 200 }}>
+            {weekDays.map((d, i) => {
+              const dateStr = d.toISOString().split('T')[0]
+              const dayData = byDate[dateStr]
+              const isWin = dayData && dayData.net > 0
+              const isLoss = dayData && dayData.net < 0
+              return (
+                <div key={i} onClick={() => dayData && goToDay(dateStr)}
+                  className="p-3 flex flex-col gap-2"
+                  style={{
+                    borderRight: i < 6 ? '1px solid var(--border)' : 'none',
+                    cursor: dayData ? 'pointer' : 'default',
+                    background: dayData ? (isWin ? 'rgba(74,222,128,0.05)' : 'rgba(248,113,113,0.05)') : 'transparent',
+                  }}>
+                  {dayData && (
+                    <>
+                      <p className="text-sm font-semibold" style={{ color: isWin ? 'var(--green)' : isLoss ? 'var(--red)' : 'var(--text)' }}>
+                        {fmt(dayData.net)}
+                      </p>
+                      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{dayData.count} trade{dayData.count > 1 ? 's' : ''}</p>
+                    </>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

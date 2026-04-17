@@ -1,0 +1,140 @@
+'use client'
+
+import { useState } from 'react'
+import { BarChart2, TrendingUp, TrendingDown } from 'lucide-react'
+import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
+import type { Trade } from '@/lib/types'
+import TradeModal from '@/components/TradeModal'
+import { useRouter } from 'next/navigation'
+
+function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  const isPos = value.startsWith('+') || (!value.startsWith('-') && !value.startsWith('0'))
+  const isNeg = value.startsWith('-')
+  return (
+    <div className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+      <p className="text-xs uppercase tracking-wider mb-2" style={{ color: 'var(--text-muted)' }}>{label}</p>
+      <p className="text-2xl font-semibold" style={{ color: isNeg ? 'var(--red)' : isPos ? 'var(--green)' : 'var(--text)' }}>{value}</p>
+      {sub && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{sub}</p>}
+    </div>
+  )
+}
+
+export default function DashboardClient({ trades }: { trades: Trade[] }) {
+  const [showModal, setShowModal] = useState(false)
+  const router = useRouter()
+
+  const netPnl = trades.reduce((s, t) => s + (t.net_pnl ?? 0), 0)
+  const grossPnl = trades.reduce((s, t) => s + (t.gross_pnl ?? 0), 0)
+  const fees = trades.reduce((s, t) => s + (t.fees ?? 0), 0)
+  const wins = trades.filter(t => (t.net_pnl ?? 0) > 0).length
+  const winRate = trades.length ? ((wins / trades.length) * 100).toFixed(1) : '0.0'
+
+  // Equity curve
+  let running = 0
+  const equityData = [...trades]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map(t => {
+      running += t.net_pnl ?? 0
+      return { date: t.date, equity: parseFloat(running.toFixed(2)) }
+    })
+
+  const fmt = (n: number) => {
+    const abs = Math.abs(n).toFixed(2)
+    return n >= 0 ? `+$${abs}` : `-$${abs}`
+  }
+
+  if (trades.length === 0) {
+    return (
+      <>
+        <div className="flex flex-col items-center justify-center h-full min-h-96 text-center">
+          <div className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+            <BarChart2 size={28} style={{ color: 'var(--green)' }} />
+          </div>
+          <h2 className="text-xl font-semibold mb-2">No trades yet</h2>
+          <p className="text-sm mb-6" style={{ color: 'var(--text-muted)' }}>
+            Start by adding your first trade to see performance<br />metrics, equity curves, and insights about your trading.
+          </p>
+          <button
+            onClick={() => setShowModal(true)}
+            className="px-6 py-2.5 rounded-lg text-sm font-semibold"
+            style={{ background: 'var(--green)', color: '#000' }}
+          >
+            Add First Trade
+          </button>
+        </div>
+        {showModal && <TradeModal onClose={() => setShowModal(false)} onSaved={() => router.refresh()} />}
+      </>
+    )
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Stats row */}
+      <div className="grid grid-cols-5 gap-4">
+        <StatCard label="Trades" value={String(trades.length)} />
+        <StatCard label="Net P&L" value={fmt(netPnl)} />
+        <StatCard label="Gross P&L" value={fmt(grossPnl)} />
+        <StatCard label="Fees" value={`-$${fees.toFixed(2)}`} />
+        <StatCard label="Win Rate" value={`${winRate}%`} />
+      </div>
+
+      {/* Equity curve */}
+      <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+        <h3 className="text-sm font-semibold mb-4">Equity Curve</h3>
+        <ResponsiveContainer width="100%" height={220}>
+          <AreaChart data={equityData}>
+            <defs>
+              <linearGradient id="eq" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="#4ade80" stopOpacity={0.15} />
+                <stop offset="95%" stopColor="#4ade80" stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+            <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={60} tickFormatter={v => `$${v}`} />
+            <Tooltip
+              contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
+              formatter={(v) => [`$${Number(v).toFixed(2)}`, 'Equity']}
+            />
+            <Area type="monotone" dataKey="equity" stroke="#4ade80" strokeWidth={2} fill="url(#eq)" />
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
+
+      {/* Recent trades */}
+      <div className="rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+        <div className="px-6 py-4" style={{ borderBottom: '1px solid var(--border)' }}>
+          <h3 className="text-sm font-semibold">Recent Trades</h3>
+        </div>
+        <table className="w-full text-sm">
+          <thead>
+            <tr style={{ borderBottom: '1px solid var(--border)' }}>
+              {['Date', 'Symbol', 'Type', 'Side', 'Net P&L', 'Result'].map(h => (
+                <th key={h} className="px-6 py-3 text-left text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {trades.slice(0, 10).map(t => {
+              const pnl = t.net_pnl ?? 0
+              const win = pnl > 0
+              return (
+                <tr key={t.id} style={{ borderBottom: '1px solid var(--border)' }} className="hover:opacity-80 transition-opacity">
+                  <td className="px-6 py-3">{t.date}</td>
+                  <td className="px-6 py-3 font-semibold">{t.symbol}</td>
+                  <td className="px-6 py-3 capitalize" style={{ color: 'var(--text-muted)' }}>{t.asset_type}</td>
+                  <td className="px-6 py-3 capitalize" style={{ color: t.side === 'long' ? 'var(--green)' : 'var(--red)' }}>{t.side}</td>
+                  <td className="px-6 py-3 font-semibold" style={{ color: win ? 'var(--green)' : 'var(--red)' }}>{fmt(pnl)}</td>
+                  <td className="px-6 py-3">
+                    <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: win ? 'var(--green-bg)' : 'var(--red-bg)', color: win ? 'var(--green)' : 'var(--red)' }}>
+                      {win ? 'WIN' : pnl === 0 ? 'BE' : 'LOSS'}
+                    </span>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,394 @@
+'use client'
+
+import { useState } from 'react'
+import { X, Trash2 } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import type { AssetType, OptionType, Side, Emotion, TradeFormData, Trade } from '@/lib/types'
+
+interface Props {
+  onClose: () => void
+  onSaved?: () => void
+  trade?: Trade
+  onDeleted?: () => void
+}
+
+const ASSET_TYPES: AssetType[] = ['options', 'futures', 'stocks', 'crypto', 'bets']
+const EMOTIONS: { value: Emotion; label: string }[] = [
+  { value: 'great', label: '😄' },
+  { value: 'good', label: '🙂' },
+  { value: 'neutral', label: '😐' },
+  { value: 'bad', label: '😔' },
+  { value: 'terrible', label: '😣' },
+]
+
+// Common futures point values
+const FUTURES_PRESETS: Record<string, number> = {
+  MES: 5, ES: 50,
+  MNQ: 2, NQ: 20,
+  MYM: 0.5, YM: 5,
+  M2K: 10, RTY: 50,
+  MCL: 100, CL: 1000,
+  MGC: 10, GC: 100,
+}
+
+function defaultForm(trade?: Trade): TradeFormData {
+  if (trade) {
+    return {
+      date: trade.date,
+      time: trade.time ?? '',
+      symbol: trade.symbol,
+      asset_type: trade.asset_type,
+      side: trade.side,
+      option_type: trade.option_type ?? 'call',
+      strike: trade.strike != null ? String(trade.strike) : '',
+      expiration: trade.expiration ?? '',
+      entry_price: String(trade.entry_price),
+      entry_qty: String(trade.entry_qty),
+      exit_price: String(trade.exit_price),
+      exit_qty: String(trade.exit_qty),
+      fees: String(trade.fees),
+      point_value: String(trade.point_value ?? 1),
+      strategy: trade.strategy ?? '',
+      emotion: trade.emotion ?? '',
+      exit_reason: trade.exit_reason ?? '',
+      playbook: trade.playbook ?? '',
+      notes: trade.notes ?? '',
+    }
+  }
+  const now = new Date()
+  return {
+    date: now.toISOString().split('T')[0],
+    time: now.toTimeString().slice(0, 5),
+    symbol: '',
+    asset_type: 'options',
+    side: 'long',
+    option_type: 'call',
+    strike: '',
+    expiration: '',
+    entry_price: '',
+    entry_qty: '1',
+    exit_price: '',
+    exit_qty: '1',
+    fees: '0',
+    point_value: '1',
+    strategy: '',
+    emotion: '',
+    exit_reason: '',
+    playbook: '',
+    notes: '',
+  }
+}
+
+function computePnl(form: TradeFormData) {
+  const entry = parseFloat(form.entry_price) || 0
+  const exit = parseFloat(form.exit_price) || 0
+  const qty = parseFloat(form.exit_qty) || 1
+  const pv = parseFloat(form.point_value) || 1
+  const fees = parseFloat(form.fees) || 0
+  const gross = form.side === 'long'
+    ? (exit - entry) * qty * pv
+    : (entry - exit) * qty * pv
+  return { gross: parseFloat(gross.toFixed(2)), net: parseFloat((gross - fees).toFixed(2)) }
+}
+
+export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props) {
+  const [form, setForm] = useState<TradeFormData>(defaultForm(trade))
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [error, setError] = useState('')
+  const supabase = createClient()
+  const isEditing = !!trade
+
+  function set(field: keyof TradeFormData, value: string) {
+    setForm(f => {
+      const next = { ...f, [field]: value }
+      // Auto-fill point value for known futures symbols
+      if (field === 'symbol' && next.asset_type === 'futures') {
+        const preset = FUTURES_PRESETS[value.toUpperCase()]
+        if (preset) next.point_value = String(preset)
+      }
+      if (field === 'asset_type') {
+        if (value === 'futures') {
+          const preset = FUTURES_PRESETS[next.symbol.toUpperCase()]
+          if (preset) next.point_value = String(preset)
+        } else {
+          next.point_value = '1'
+        }
+      }
+      return next
+    })
+  }
+
+  const preview = computePnl(form)
+
+  async function handleSave() {
+    if (!form.symbol.trim()) { setError('Symbol is required'); return }
+    setSaving(true)
+    setError('')
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { setError('Not authenticated'); setSaving(false); return }
+
+    const { gross, net } = computePnl(form)
+
+    const payload: Record<string, unknown> = {
+      user_id: user.id,
+      date: form.date,
+      time: form.time || null,
+      symbol: form.symbol.toUpperCase(),
+      asset_type: form.asset_type,
+      side: form.side,
+      entry_price: parseFloat(form.entry_price) || 0,
+      entry_qty: parseFloat(form.entry_qty) || 1,
+      exit_price: parseFloat(form.exit_price) || 0,
+      exit_qty: parseFloat(form.exit_qty) || 1,
+      fees: parseFloat(form.fees) || 0,
+      point_value: parseFloat(form.point_value) || 1,
+      gross_pnl: gross,
+      net_pnl: net,
+      strategy: form.strategy || null,
+      emotion: form.emotion || null,
+      exit_reason: form.exit_reason || null,
+      playbook: form.playbook || null,
+      notes: form.notes || null,
+    }
+    if (form.asset_type === 'options') {
+      payload.option_type = form.option_type
+      payload.strike = parseFloat(form.strike) || null
+      payload.expiration = form.expiration || null
+    }
+
+    let err
+    if (isEditing) {
+      const { error: e } = await supabase.from('trades').update(payload).eq('id', trade.id)
+      err = e
+    } else {
+      const { error: e } = await supabase.from('trades').insert(payload)
+      err = e
+    }
+
+    setSaving(false)
+    if (err) { setError(err.message); return }
+    onSaved?.()
+    onClose()
+  }
+
+  async function handleDelete() {
+    if (!trade) return
+    setDeleting(true)
+    const supabase = createClient()
+    const { error: err } = await supabase.from('trades').delete().eq('id', trade.id)
+    setDeleting(false)
+    if (err) { setError(err.message); return }
+    onDeleted?.()
+    onClose()
+  }
+
+  const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
+  const labelStyle = { color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }
+  const sectionStyle = { borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 4 }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }}>
+      <div className="relative flex flex-col w-full max-w-lg max-h-[90vh] rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
+          <h2 className="font-semibold text-lg">{isEditing ? 'Edit Trade' : 'New Trade'}</h2>
+          <button onClick={onClose} className="p-1 rounded hover:opacity-70"><X size={18} /></button>
+        </div>
+
+        {/* Body */}
+        <div className="overflow-y-auto flex-1 px-6 py-5 space-y-5">
+          {/* Asset type tabs */}
+          <div className="flex gap-1 p-1 rounded-lg" style={{ background: 'var(--bg)' }}>
+            {ASSET_TYPES.map(t => (
+              <button key={t} onClick={() => set('asset_type', t)}
+                className="flex-1 py-1.5 rounded-md text-xs font-semibold uppercase tracking-wider transition-colors"
+                style={{ background: form.asset_type === t ? 'var(--green)' : 'transparent', color: form.asset_type === t ? '#000' : 'var(--text-muted)' }}>
+                {t}
+              </button>
+            ))}
+          </div>
+
+          {/* Options type */}
+          {form.asset_type === 'options' && (
+            <div className="flex gap-1 p-1 rounded-lg" style={{ background: 'var(--bg)' }}>
+              {(['call', 'put', 'spread'] as OptionType[]).map(t => (
+                <button key={t} onClick={() => set('option_type', t)}
+                  className="flex-1 py-1.5 rounded-md text-xs font-semibold uppercase tracking-wider transition-colors"
+                  style={{ background: form.option_type === t ? 'var(--green)' : 'transparent', color: form.option_type === t ? '#000' : 'var(--text-muted)' }}>
+                  {t}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Contract */}
+          <div className="space-y-3">
+            <p style={labelStyle}>Contract</p>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label style={labelStyle}>Date</label>
+                <input type="date" value={form.date} onChange={e => set('date', e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              </div>
+              <div className="space-y-1">
+                <label style={labelStyle}>Time</label>
+                <input type="time" value={form.time} onChange={e => set('time', e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label style={labelStyle}>Symbol</label>
+              <input type="text" value={form.symbol} onChange={e => set('symbol', e.target.value)} placeholder="e.g. MES, SPY" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            </div>
+            {form.asset_type === 'options' && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label style={labelStyle}>Strike</label>
+                  <input type="number" value={form.strike} onChange={e => set('strike', e.target.value)} placeholder="450" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                </div>
+                <div className="space-y-1">
+                  <label style={labelStyle}>Expiration</label>
+                  <input type="date" value={form.expiration} onChange={e => set('expiration', e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Side */}
+          <div className="space-y-2" style={sectionStyle}>
+            <p style={labelStyle}>Side</p>
+            <div className="flex rounded-lg overflow-hidden" style={{ border: '1px solid var(--border)' }}>
+              {(['long', 'short'] as Side[]).map(s => (
+                <button key={s} onClick={() => set('side', s)}
+                  className="flex-1 py-2.5 text-sm font-semibold uppercase transition-colors"
+                  style={{ background: form.side === s ? (s === 'long' ? 'var(--green)' : '#ef4444') : 'transparent', color: form.side === s ? '#000' : 'var(--text-muted)' }}>
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Execution */}
+          <div className="space-y-3" style={sectionStyle}>
+            <p style={labelStyle}>Execution</p>
+            <div>
+              <label style={labelStyle}>Entry</label>
+              <div className="grid grid-cols-2 gap-3 mt-1">
+                <div className="space-y-1">
+                  <label style={{ ...labelStyle, fontSize: 10 }}>QTY</label>
+                  <input type="number" value={form.entry_qty} onChange={e => set('entry_qty', e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                </div>
+                <div className="space-y-1">
+                  <label style={{ ...labelStyle, fontSize: 10 }}>Price</label>
+                  <input type="number" step="0.01" value={form.entry_price} onChange={e => set('entry_price', e.target.value)} placeholder="0.00" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                </div>
+              </div>
+            </div>
+            <div>
+              <label style={labelStyle}>Exit</label>
+              <div className="grid grid-cols-2 gap-3 mt-1">
+                <div className="space-y-1">
+                  <label style={{ ...labelStyle, fontSize: 10 }}>QTY</label>
+                  <input type="number" value={form.exit_qty} onChange={e => set('exit_qty', e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                </div>
+                <div className="space-y-1">
+                  <label style={{ ...labelStyle, fontSize: 10 }}>Price</label>
+                  <input type="number" step="0.01" value={form.exit_price} onChange={e => set('exit_price', e.target.value)} placeholder="0.00" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label style={labelStyle}>Fees</label>
+                <input type="number" step="0.01" value={form.fees} onChange={e => set('fees', e.target.value)} placeholder="0.00" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              </div>
+              {form.asset_type === 'futures' && (
+                <div className="space-y-1">
+                  <label style={labelStyle}>Point Value ($)</label>
+                  <div className="flex gap-2">
+                    <input type="number" step="0.01" value={form.point_value} onChange={e => set('point_value', e.target.value)} placeholder="5" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                    <span className="px-3 py-2 text-xs rounded-lg flex items-center" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                      {FUTURES_PRESETS[form.symbol.toUpperCase()] ? 'auto' : 'manual'}
+                    </span>
+                  </div>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Auto-filled for MES($5), ES($50), MNQ($2), NQ($20), MYM($0.5), YM($5)</p>
+                </div>
+              )}
+            </div>
+
+            {/* P&L Preview */}
+            {(form.entry_price || form.exit_price) && (
+              <div className="flex items-center justify-between px-4 py-3 rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Net P&L Preview</span>
+                <span className="font-semibold" style={{ color: preview.net >= 0 ? 'var(--green)' : 'var(--red)' }}>
+                  {preview.net >= 0 ? '+' : ''}${preview.net.toFixed(2)}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Reflect */}
+          <div className="space-y-3" style={sectionStyle}>
+            <p style={labelStyle}>Reflect</p>
+            <div className="space-y-1">
+              <label style={labelStyle}>Emotion</label>
+              <div className="flex gap-2">
+                {EMOTIONS.map(({ value, label }) => (
+                  <button key={value} onClick={() => set('emotion', form.emotion === value ? '' : value)}
+                    className="text-2xl p-1 rounded-lg transition-all"
+                    style={{ opacity: form.emotion && form.emotion !== value ? 0.3 : 1, background: form.emotion === value ? 'var(--bg-hover)' : 'transparent' }}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label style={labelStyle}>Strategy</label>
+              <input type="text" value={form.strategy} onChange={e => set('strategy', e.target.value)} placeholder="e.g. Breakout" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            </div>
+            <div className="space-y-1">
+              <label style={labelStyle}>Exit Reason</label>
+              <input type="text" value={form.exit_reason} onChange={e => set('exit_reason', e.target.value)} placeholder="e.g. Target hit" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            </div>
+            <div className="space-y-1">
+              <label style={labelStyle}>Notes</label>
+              <textarea value={form.notes} onChange={e => set('notes', e.target.value)} rows={3} placeholder="What happened?" className="w-full px-3 py-2 text-sm resize-none" style={inputStyle} />
+            </div>
+          </div>
+
+          {error && <p className="text-sm" style={{ color: 'var(--red)' }}>{error}</p>}
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-between px-6 py-4 shrink-0" style={{ borderTop: '1px solid var(--border)' }}>
+          <div>
+            {isEditing && !confirmDelete && (
+              <button onClick={() => setConfirmDelete(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm transition-opacity hover:opacity-70" style={{ color: 'var(--red)', border: '1px solid var(--red)' }}>
+                <Trash2 size={14} /> Delete
+              </button>
+            )}
+            {isEditing && confirmDelete && (
+              <div className="flex items-center gap-2">
+                <span className="text-sm" style={{ color: 'var(--text-muted)' }}>Sure?</span>
+                <button onClick={handleDelete} disabled={deleting} className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--red)', color: '#fff' }}>
+                  {deleting ? 'Deleting...' : 'Yes, delete'}
+                </button>
+                <button onClick={() => setConfirmDelete(false)} className="px-4 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            <button onClick={onClose} className="px-5 py-2 rounded-lg text-sm transition-opacity hover:opacity-70" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+              Cancel
+            </button>
+            <button onClick={handleSave} disabled={saving} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+              {saving ? 'Saving...' : isEditing ? 'Update Trade' : 'Save Trade'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

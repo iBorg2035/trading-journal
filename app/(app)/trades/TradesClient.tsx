@@ -1,0 +1,189 @@
+'use client'
+
+import { useState, useMemo } from 'react'
+import { Share2, Plus } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import type { Trade, AssetType, Side } from '@/lib/types'
+import TradeModal from '@/components/TradeModal'
+
+const PERIODS = ['Today', 'Week', 'Month', 'YTD'] as const
+
+function filterByPeriod(trades: Trade[], period: typeof PERIODS[number]): Trade[] {
+  const now = new Date()
+  const today = now.toISOString().split('T')[0]
+  if (period === 'Today') return trades.filter(t => t.date === today)
+  if (period === 'Week') {
+    const start = new Date(now); start.setDate(now.getDate() - now.getDay())
+    return trades.filter(t => t.date >= start.toISOString().split('T')[0])
+  }
+  if (period === 'Month') return trades.filter(t => t.date.startsWith(today.slice(0, 7)))
+  if (period === 'YTD') return trades.filter(t => t.date.startsWith(today.slice(0, 4)))
+  return trades
+}
+
+export default function TradesClient({ trades, initialFrom = '', initialTo = '' }: { trades: Trade[], initialFrom?: string, initialTo?: string }) {
+  const router = useRouter()
+  const [showModal, setShowModal] = useState(false)
+  const [editTrade, setEditTrade] = useState<Trade | null>(null)
+  const [period, setPeriod] = useState<typeof PERIODS[number] | null>(null)
+  const [symbol, setSymbol] = useState('')
+  const [assetType, setAssetType] = useState<AssetType | 'All'>('All')
+  const [side, setSide] = useState<Side | 'All'>('All')
+  const [fromDate, setFromDate] = useState(initialFrom)
+  const [toDate, setToDate] = useState(initialTo)
+
+  const filtered = useMemo(() => {
+    let t = [...trades]
+    if (period) t = filterByPeriod(t, period)
+    if (symbol.trim()) t = t.filter(x => x.symbol.toLowerCase().includes(symbol.toLowerCase()))
+    if (assetType !== 'All') t = t.filter(x => x.asset_type === assetType)
+    if (side !== 'All') t = t.filter(x => x.side === side)
+    if (fromDate) t = t.filter(x => x.date >= fromDate)
+    if (toDate) t = t.filter(x => x.date <= toDate)
+    return t
+  }, [trades, period, symbol, assetType, side, fromDate, toDate])
+
+  const netPnl = filtered.reduce((s, t) => s + (t.net_pnl ?? 0), 0)
+  const grossPnl = filtered.reduce((s, t) => s + (t.gross_pnl ?? 0), 0)
+  const fees = filtered.reduce((s, t) => s + (t.fees ?? 0), 0)
+  const wins = filtered.filter(t => (t.net_pnl ?? 0) > 0).length
+  const winRate = filtered.length ? ((wins / filtered.length) * 100).toFixed(1) : '0.0'
+
+  const fmt = (n: number) => {
+    const abs = Math.abs(n).toFixed(2)
+    return n >= 0 ? `+$${abs}` : `-$${abs}`
+  }
+
+  const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
+  const selectStyle = { ...inputStyle, appearance: 'none' as const }
+
+  return (
+    <div className="space-y-4">
+      {/* Title row */}
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-semibold">Trade Log</h2>
+        <div className="flex items-center gap-2">
+          <button className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+            <Share2 size={14} /> Share
+          </button>
+          <button onClick={() => setShowModal(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold" style={{ background: 'var(--green)', color: '#000' }}>
+            <Plus size={14} /> Add Trade
+          </button>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="rounded-xl p-5 space-y-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+        <div className="flex flex-wrap gap-4 items-end">
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Period</label>
+            <div className="flex gap-1">
+              {PERIODS.map(p => (
+                <button key={p} onClick={() => setPeriod(period === p ? null : p)}
+                  className="px-3 py-1.5 rounded-lg text-sm transition-colors"
+                  style={{ background: period === p ? 'var(--green)' : 'var(--bg)', color: period === p ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Symbol</label>
+            <input value={symbol} onChange={e => setSymbol(e.target.value)} placeholder="e.g. /ES" className="px-3 py-1.5 text-sm w-32" style={inputStyle} />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Asset Type</label>
+            <select value={assetType} onChange={e => setAssetType(e.target.value as AssetType | 'All')} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
+              <option>All</option>
+              {(['options','futures','stocks','crypto','bets'] as AssetType[]).map(t => <option key={t} value={t} className="capitalize">{t}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Side</label>
+            <select value={side} onChange={e => setSide(e.target.value as Side | 'All')} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
+              <option>All</option>
+              <option value="long">Long</option>
+              <option value="short">Short</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>From</label>
+            <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="px-3 py-1.5 text-sm" style={inputStyle} />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>To</label>
+            <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="px-3 py-1.5 text-sm" style={inputStyle} />
+          </div>
+        </div>
+      </div>
+
+      {/* Stats row */}
+      <div className="grid grid-cols-6 gap-px rounded-xl overflow-hidden" style={{ border: '1px solid var(--border)' }}>
+        {[
+          { label: 'Trades', value: String(filtered.length), color: 'var(--text)' },
+          { label: 'Net P&L', value: fmt(netPnl), color: netPnl >= 0 ? 'var(--green)' : 'var(--red)' },
+          { label: 'Gross P&L', value: fmt(grossPnl), color: grossPnl >= 0 ? 'var(--green)' : 'var(--red)' },
+          { label: 'Fees', value: `-$${fees.toFixed(2)}`, color: 'var(--red)' },
+          { label: 'Win Rate', value: `${winRate}%`, color: parseFloat(winRate) >= 50 ? 'var(--green)' : 'var(--red)' },
+          { label: 'Wins', value: String(wins), color: 'var(--green)' },
+        ].map(s => (
+          <div key={s.label} className="px-5 py-4 text-center" style={{ background: 'var(--bg-card)' }}>
+            <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>{s.label}</p>
+            <p className="font-semibold" style={{ color: s.color }}>{s.value}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Table */}
+      <div className="rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+        {filtered.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-20 text-center">
+            <p className="font-semibold mb-1">No trades yet</p>
+            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Add your first trade to get started</p>
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                {['Date', 'Symbol', 'Type', 'Side', 'Entry', 'Exit', 'Qty', 'Fees', 'Gross P&L', 'Net P&L', 'Result'].map(h => (
+                  <th key={h} className="px-4 py-3 text-left text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map(t => {
+                const pnl = t.net_pnl ?? 0
+                const win = pnl > 0
+                const be = pnl === 0
+                return (
+                  <tr key={t.id} style={{ borderBottom: '1px solid var(--border)', cursor: 'pointer' }} className="hover:opacity-80" onClick={() => setEditTrade(t)}>
+                    <td className="px-4 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>{t.date}</td>
+                    <td className="px-4 py-3 font-semibold">{t.symbol}</td>
+                    <td className="px-4 py-3 capitalize text-xs" style={{ color: 'var(--text-muted)' }}>{t.asset_type}</td>
+                    <td className="px-4 py-3">
+                      <span className="text-xs font-semibold uppercase" style={{ color: t.side === 'long' ? 'var(--green)' : 'var(--red)' }}>{t.side}</span>
+                    </td>
+                    <td className="px-4 py-3">${t.entry_price}</td>
+                    <td className="px-4 py-3">${t.exit_price}</td>
+                    <td className="px-4 py-3" style={{ color: 'var(--text-muted)' }}>{t.entry_qty}</td>
+                    <td className="px-4 py-3" style={{ color: 'var(--red)' }}>-${t.fees}</td>
+                    <td className="px-4 py-3 font-semibold" style={{ color: (t.gross_pnl ?? 0) >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmt(t.gross_pnl ?? 0)}</td>
+                    <td className="px-4 py-3 font-semibold" style={{ color: win ? 'var(--green)' : be ? 'var(--text)' : 'var(--red)' }}>{fmt(pnl)}</td>
+                    <td className="px-4 py-3">
+                      <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: win ? 'var(--green-bg)' : be ? 'var(--bg-hover)' : 'var(--red-bg)', color: win ? 'var(--green)' : be ? 'var(--text)' : 'var(--red)' }}>
+                        {win ? 'WIN' : be ? 'BE' : 'LOSS'}
+                      </span>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {showModal && <TradeModal onClose={() => setShowModal(false)} onSaved={() => router.refresh()} />}
+      {editTrade && <TradeModal trade={editTrade} onClose={() => setEditTrade(null)} onSaved={() => { setEditTrade(null); router.refresh() }} onDeleted={() => { setEditTrade(null); router.refresh() }} />}
+    </div>
+  )
+}

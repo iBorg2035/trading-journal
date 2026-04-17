@@ -1,0 +1,31 @@
+import { createClient } from '@/lib/supabase/server'
+import Header from '@/components/Header'
+import JournalClient from './JournalClient'
+
+export default async function JournalPage() {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+
+  const today = new Date().toISOString().split('T')[0]
+
+  const [{ data: entries }, { data: rules }, { data: trades }] = await Promise.all([
+    supabase.from('journal_entries').select('*').eq('user_id', user!.id),
+    supabase.from('rules').select('*').eq('user_id', user!.id).order('sort_order'),
+    supabase.from('trades').select('date, symbol, net_pnl, side').eq('user_id', user!.id),
+  ])
+
+  return (
+    <>
+      <Header title="Journal" />
+      <div className="flex-1 overflow-hidden">
+        <JournalClient
+          userId={user!.id}
+          entries={entries ?? []}
+          rules={rules ?? []}
+          trades={trades ?? []}
+          today={today}
+        />
+      </div>
+    </>
+  )
+}
