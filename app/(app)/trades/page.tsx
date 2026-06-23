@@ -12,6 +12,7 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
     .select('*')
     .eq('user_id', user!.id)
     .order('date', { ascending: false })
+    .limit(5000)
 
   return (
     <>

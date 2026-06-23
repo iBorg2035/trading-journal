@@ -3,23 +3,32 @@
 import { useState } from 'react'
 import { BarChart2, TrendingUp, TrendingDown } from 'lucide-react'
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import type { Trade } from '@/lib/types'
 import TradeModal from '@/components/TradeModal'
 import { useRouter } from 'next/navigation'
 
-function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  const isPos = value.startsWith('+') || (!value.startsWith('-') && !value.startsWith('0'))
-  const isNeg = value.startsWith('-')
+interface DashboardTrade {
+  id: string
+  date: string
+  symbol: string
+  asset_type: string
+  side: string
+  net_pnl: number
+  gross_pnl: number
+  fees: number
+}
+
+function StatCard({ label, value, sub, color }: { label: string; value: string; sub?: string; color?: string }) {
+  const defaultColor = value.startsWith('+') ? 'var(--green)' : value.startsWith('-') ? 'var(--red)' : 'var(--text)'
   return (
     <div className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
       <p className="text-xs uppercase tracking-wider mb-2" style={{ color: 'var(--text-muted)' }}>{label}</p>
-      <p className="text-2xl font-semibold" style={{ color: isNeg ? 'var(--red)' : isPos ? 'var(--green)' : 'var(--text)' }}>{value}</p>
+      <p className="text-2xl font-semibold" style={{ color: color ?? defaultColor }}>{value}</p>
       {sub && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{sub}</p>}
     </div>
   )
 }
 
-export default function DashboardClient({ trades }: { trades: Trade[] }) {
+export default function DashboardClient({ trades }: { trades: DashboardTrade[] }) {
   const [showModal, setShowModal] = useState(false)
   const router = useRouter()
 
@@ -71,11 +80,11 @@ export default function DashboardClient({ trades }: { trades: Trade[] }) {
     <div className="space-y-6">
       {/* Stats row */}
       <div className="grid grid-cols-5 gap-4">
-        <StatCard label="Trades" value={String(trades.length)} />
+        <StatCard label="Trades" value={String(trades.length)} color="var(--text)" />
         <StatCard label="Net P&L" value={fmt(netPnl)} />
         <StatCard label="Gross P&L" value={fmt(grossPnl)} />
-        <StatCard label="Fees" value={`-$${fees.toFixed(2)}`} />
-        <StatCard label="Win Rate" value={`${winRate}%`} />
+        <StatCard label="Fees" value={`-$${fees.toFixed(2)}`} color="var(--red)" />
+        <StatCard label="Win Rate" value={`${winRate}%`} color={parseFloat(winRate) >= 50 ? 'var(--green)' : parseFloat(winRate) > 0 ? 'var(--red)' : 'var(--text)'} />
       </div>
 
       {/* Equity curve */}

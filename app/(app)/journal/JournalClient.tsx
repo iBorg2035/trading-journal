@@ -32,10 +32,11 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
     [localEntries, selectedDate]
   )
 
-  const [mood, setMood] = useState<number | null>(null)
-  const [sleep, setSleep] = useState('')
-  const [market, setMarket] = useState('')
-  const [notes, setNotes] = useState('')
+  const todayEntry = entries.find(e => e.date === today)
+  const [mood, setMood] = useState<number | null>(todayEntry?.mood ?? null)
+  const [sleep, setSleep] = useState(todayEntry?.sleep_hrs != null ? String(todayEntry.sleep_hrs) : '')
+  const [market, setMarket] = useState(todayEntry?.market_conditions ?? '')
+  const [notes, setNotes] = useState(todayEntry?.notes ?? '')
 
   // Sync form when date changes
   const loadEntry = useCallback((date: string) => {

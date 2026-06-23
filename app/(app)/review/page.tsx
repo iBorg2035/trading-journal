@@ -10,6 +10,7 @@ export default async function ReviewPage() {
     .from('trades')
     .select('emotion, strategy, net_pnl, asset_type')
     .eq('user_id', user!.id)
+    .limit(5000)
 
   if (!trades || trades.length === 0) {
     return (

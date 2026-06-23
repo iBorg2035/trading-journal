@@ -16,15 +16,15 @@ export default function Header({ title }: Props) {
       <header className="flex items-center justify-between px-8 py-4 shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
         <h1 className="text-xl font-semibold">{title}</h1>
         <div className="flex items-center gap-2">
-          <button className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm transition-opacity hover:opacity-80" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+          <button disabled title="Coming soon" className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm transition-opacity disabled:opacity-40 cursor-not-allowed" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
             <Upload size={14} />
             Import
           </button>
-          <button className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm transition-opacity hover:opacity-80" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+          <button disabled title="Coming soon" className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm transition-opacity disabled:opacity-40 cursor-not-allowed" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
             <Download size={14} />
             Export
           </button>
-          <button className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm transition-opacity hover:opacity-80" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+          <button disabled title="Coming soon" className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm transition-opacity disabled:opacity-40 cursor-not-allowed" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
             <FileText size={14} />
             Report
           </button>

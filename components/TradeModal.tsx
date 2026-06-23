@@ -176,7 +176,6 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   async function handleDelete() {
     if (!trade) return
     setDeleting(true)
-    const supabase = createClient()
     const { error: err } = await supabase.from('trades').delete().eq('id', trade.id)
     setDeleting(false)
     if (err) { setError(err.message); return }
