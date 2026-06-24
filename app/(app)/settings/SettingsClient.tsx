@@ -1,0 +1,204 @@
+'use client'
+
+import { useState } from 'react'
+import { Check } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { PROP_FIRM_PRESETS, DEFAULT_ACCOUNT } from '@/lib/risk'
+import type { AccountSettings } from '@/lib/types'
+
+// Empty string for an optional numeric field means "not set" → null in the DB.
+interface FormState {
+  starting_balance: string
+  prop_firm: string
+  daily_loss_limit: string
+  daily_profit_target: string
+  trailing_drawdown: string
+  trailing_locks_at_initial: boolean
+  max_contracts: string
+  risk_per_trade_pct: string
+}
+
+function toForm(s: AccountSettings): FormState {
+  const numOrEmpty = (n: number | null) => (n == null ? '' : String(n))
+  return {
+    starting_balance: String(s.starting_balance ?? DEFAULT_ACCOUNT.starting_balance),
+    prop_firm: s.prop_firm ?? '',
+    daily_loss_limit: numOrEmpty(s.daily_loss_limit),
+    daily_profit_target: numOrEmpty(s.daily_profit_target),
+    trailing_drawdown: numOrEmpty(s.trailing_drawdown),
+    trailing_locks_at_initial: s.trailing_locks_at_initial ?? true,
+    max_contracts: numOrEmpty(s.max_contracts),
+    risk_per_trade_pct: String(s.risk_per_trade_pct ?? DEFAULT_ACCOUNT.risk_per_trade_pct),
+  }
+}
+
+// Parse an optional numeric field: blank → null, otherwise a finite number (else null).
+function optNum(v: string): number | null {
+  if (v.trim() === '') return null
+  const n = parseFloat(v)
+  return Number.isFinite(n) ? n : null
+}
+
+export default function SettingsClient({ userId, email, initial }: { userId: string; email: string; initial: AccountSettings }) {
+  const supabase = createClient()
+  const [form, setForm] = useState<FormState>(toForm(initial))
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState('')
+
+  function set<K extends keyof FormState>(field: K, value: FormState[K]) {
+    setForm(f => ({ ...f, [field]: value }))
+    setSaved(false)
+  }
+
+  function applyPreset(label: string) {
+    const p = PROP_FIRM_PRESETS.find(x => x.label === label)
+    if (!p) return
+    setForm(f => ({
+      ...f,
+      prop_firm: p.label,
+      starting_balance: String(p.starting_balance),
+      trailing_drawdown: p.trailing_drawdown == null ? '' : String(p.trailing_drawdown),
+      daily_loss_limit: p.daily_loss_limit == null ? '' : String(p.daily_loss_limit),
+      daily_profit_target: p.daily_profit_target == null ? '' : String(p.daily_profit_target),
+      trailing_locks_at_initial: p.trailing_locks_at_initial,
+    }))
+    setSaved(false)
+  }
+
+  async function handleSave() {
+    const startingBalance = parseFloat(form.starting_balance)
+    if (!Number.isFinite(startingBalance) || startingBalance <= 0) { setError('Starting balance must be a positive number'); return }
+    const riskPct = parseFloat(form.risk_per_trade_pct)
+    if (!Number.isFinite(riskPct) || riskPct < 0) { setError('Risk per trade must be 0 or greater'); return }
+
+    setSaving(true)
+    setError('')
+    const payload = {
+      user_id: userId,
+      starting_balance: startingBalance,
+      prop_firm: form.prop_firm.trim() || null,
+      daily_loss_limit: optNum(form.daily_loss_limit),
+      daily_profit_target: optNum(form.daily_profit_target),
+      trailing_drawdown: optNum(form.trailing_drawdown),
+      trailing_locks_at_initial: form.trailing_locks_at_initial,
+      max_contracts: optNum(form.max_contracts),
+      risk_per_trade_pct: riskPct,
+      updated_at: new Date().toISOString(),
+    }
+    const { error: err } = await supabase.from('account_settings').upsert(payload, { onConflict: 'user_id' })
+    setSaving(false)
+    if (err) { setError(err.message); return }
+    setSaved(true)
+  }
+
+  const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
+  const labelStyle = { color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }
+  const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
+
+  return (
+    <div className="space-y-6">
+      {/* Account identity */}
+      <div className="rounded-xl p-6" style={cardStyle}>
+        <h3 className="font-semibold mb-4">Account</h3>
+        <div className="space-y-3">
+          <div>
+            <p style={labelStyle} className="mb-1">Email</p>
+            <p className="text-sm">{email}</p>
+          </div>
+          <div>
+            <p style={labelStyle} className="mb-1">User ID</p>
+            <p className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>{userId}</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Risk profile */}
+      <div className="rounded-xl p-6" style={cardStyle}>
+        <h3 className="font-semibold mb-1">Risk Profile</h3>
+        <p className="text-sm mb-5" style={{ color: 'var(--text-muted)' }}>
+          Powers the daily loss-limit circuit breaker, trailing-drawdown tracker, and position-sizing calculator.
+        </p>
+
+        {/* Prop firm presets */}
+        <div className="space-y-1.5 mb-5">
+          <label style={labelStyle}>Prop Firm Preset</label>
+          <div className="flex flex-wrap gap-2">
+            {PROP_FIRM_PRESETS.map(p => (
+              <button key={p.label} onClick={() => applyPreset(p.label)}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors"
+                style={{ background: form.prop_firm === p.label ? 'var(--green)' : 'var(--bg)', color: form.prop_firm === p.label ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+            Presets are starting points — verify against your firm&apos;s current rules, then fine-tune below.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-1">
+            <label style={labelStyle}>Firm / Account Name</label>
+            <input type="text" value={form.prop_firm} onChange={e => set('prop_firm', e.target.value)} placeholder="e.g. Apex 50K, Personal" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+          </div>
+          <div className="space-y-1">
+            <label style={labelStyle}>Starting Balance ($)</label>
+            <input type="number" step="0.01" value={form.starting_balance} onChange={e => set('starting_balance', e.target.value)} placeholder="50000" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+          </div>
+          <div className="space-y-1">
+            <label style={labelStyle}>Daily Loss Limit ($)</label>
+            <input type="number" step="0.01" value={form.daily_loss_limit} onChange={e => set('daily_loss_limit', e.target.value)} placeholder="none" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Leave blank for no limit.</p>
+          </div>
+          <div className="space-y-1">
+            <label style={labelStyle}>Daily Profit Target ($)</label>
+            <input type="number" step="0.01" value={form.daily_profit_target} onChange={e => set('daily_profit_target', e.target.value)} placeholder="none" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+          </div>
+          <div className="space-y-1">
+            <label style={labelStyle}>Trailing Drawdown ($)</label>
+            <input type="number" step="0.01" value={form.trailing_drawdown} onChange={e => set('trailing_drawdown', e.target.value)} placeholder="none" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Max drawdown from your high-water mark.</p>
+          </div>
+          <div className="space-y-1">
+            <label style={labelStyle}>Max Contracts</label>
+            <input type="number" step="1" value={form.max_contracts} onChange={e => set('max_contracts', e.target.value)} placeholder="none" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+          </div>
+          <div className="space-y-1">
+            <label style={labelStyle}>Risk Per Trade (%)</label>
+            <input type="number" step="0.1" value={form.risk_per_trade_pct} onChange={e => set('risk_per_trade_pct', e.target.value)} placeholder="1" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Used by the position-sizing calculator.</p>
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 mt-4 cursor-pointer select-none">
+          <input type="checkbox" checked={form.trailing_locks_at_initial} onChange={e => set('trailing_locks_at_initial', e.target.checked)} />
+          <span className="text-sm">Trailing floor locks at starting balance once reached</span>
+        </label>
+        <p className="text-xs mt-1 ml-6" style={{ color: 'var(--text-muted)' }}>
+          On for Apex/Topstep-style accounts. Off for a pure trailing drawdown that keeps following your peak.
+        </p>
+
+        {error && <p className="text-sm mt-4" style={{ color: 'var(--red)' }}>{error}</p>}
+
+        <div className="flex items-center gap-3 mt-5">
+          <button onClick={handleSave} disabled={saving} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+            {saving ? 'Saving...' : 'Save Risk Profile'}
+          </button>
+          {saved && (
+            <span className="flex items-center gap-1 text-sm" style={{ color: 'var(--green)' }}>
+              <Check size={15} /> Saved
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-xl p-6" style={cardStyle}>
+        <h3 className="font-semibold mb-2">About</h3>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+          Trading Journal — track every trade, master your edge.
+        </p>
+      </div>
+    </div>
+  )
+}

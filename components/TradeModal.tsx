@@ -1,9 +1,10 @@
 'use client'
 
-import { useState } from 'react'
-import { X, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { X, Trash2, AlertTriangle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import type { AssetType, OptionType, Side, Emotion, Session, TradeFormData, Trade } from '@/lib/types'
+import { computePositionSize, localISO } from '@/lib/risk'
+import type { AssetType, OptionType, Side, Emotion, Session, TradeFormData, Trade, AccountSettings } from '@/lib/types'
 
 interface Props {
   onClose: () => void
@@ -56,6 +57,8 @@ function defaultForm(trade?: Trade): TradeFormData {
       point_value: String(trade.point_value ?? 1),
       stop_loss: trade.stop_loss != null ? String(trade.stop_loss) : '',
       take_profit: trade.take_profit != null ? String(trade.take_profit) : '',
+      mae_price: trade.mae_price != null ? String(trade.mae_price) : '',
+      mfe_price: trade.mfe_price != null ? String(trade.mfe_price) : '',
       exit_time: trade.exit_time ?? '',
       session: trade.session ?? '',
       setup_tags: trade.setup_tags ?? '',
@@ -87,6 +90,8 @@ function defaultForm(trade?: Trade): TradeFormData {
     point_value: '1',
     stop_loss: '',
     take_profit: '',
+    mae_price: '',
+    mfe_price: '',
     exit_time: '',
     session: 'rth',
     setup_tags: '',
@@ -116,8 +121,32 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   const [deleting, setDeleting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [error, setError] = useState('')
+  const [account, setAccount] = useState<AccountSettings | null>(null)
+  const [todayPnlPrior, setTodayPnlPrior] = useState(0) // realized P&L from OTHER trades today
   const supabase = createClient()
   const isEditing = !!trade
+
+  // Pull the risk profile + today's realized P&L so we can size positions and warn
+  // when this trade would breach the daily loss limit.
+  useEffect(() => {
+    let active = true
+    ;(async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user || !active) return
+      const today = localISO(new Date())
+      const [{ data: acct }, { data: todays }] = await Promise.all([
+        supabase.from('account_settings').select('*').eq('user_id', user.id).maybeSingle(),
+        supabase.from('trades').select('id, net_pnl').eq('user_id', user.id).eq('date', today),
+      ])
+      if (!active) return
+      if (acct) setAccount(acct)
+      const prior = (todays ?? [])
+        .filter(r => !trade || r.id !== trade.id) // exclude the trade being edited
+        .reduce((s, r) => s + (r.net_pnl ?? 0), 0)
+      setTodayPnlPrior(prior)
+    })()
+    return () => { active = false }
+  }, [supabase, trade])
 
   function set(field: keyof TradeFormData, value: string) {
     setForm(f => {
@@ -140,6 +169,23 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   }
 
   const preview = computePnl(form)
+
+  // Position sizing off the configured risk profile (sized on starting balance,
+  // standard for prop accounts where you don't compound an eval).
+  const posSize = account
+    ? computePositionSize(
+        { balance: account.starting_balance, riskPct: account.risk_per_trade_pct },
+        parseFloat(form.entry_price), parseFloat(form.stop_loss), parseFloat(form.point_value) || 1,
+        account.max_contracts, account.risk_per_trade_pct,
+      )
+    : null
+
+  // Daily loss-limit circuit breaker — only relevant when this trade is dated today.
+  const dll = account?.daily_loss_limit && account.daily_loss_limit > 0 ? account.daily_loss_limit : null
+  const isTodayTrade = form.date === localISO(new Date())
+  const projectedToday = todayPnlPrior + preview.net
+  const priorBreach = dll !== null && todayPnlPrior <= -dll
+  const wouldBreach = dll !== null && projectedToday <= -dll
 
   async function handleSave() {
     if (!form.symbol.trim()) { setError('Symbol is required'); return }
@@ -179,6 +225,8 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       net_pnl: net,
       stop_loss: form.stop_loss.trim() !== '' && Number.isFinite(parseFloat(form.stop_loss)) ? parseFloat(form.stop_loss) : null,
       take_profit: form.take_profit.trim() !== '' && Number.isFinite(parseFloat(form.take_profit)) ? parseFloat(form.take_profit) : null,
+      mae_price: form.mae_price.trim() !== '' && Number.isFinite(parseFloat(form.mae_price)) ? parseFloat(form.mae_price) : null,
+      mfe_price: form.mfe_price.trim() !== '' && Number.isFinite(parseFloat(form.mfe_price)) ? parseFloat(form.mfe_price) : null,
       exit_time: form.exit_time || null,
       session: form.session || null,
       setup_tags: form.setup_tags || null,
@@ -388,6 +436,35 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
               </div>
             </div>
 
+            {/* MAE / MFE — worst & best price reached while open, for exit-efficiency analytics */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label style={labelStyle}>Worst Price (MAE)</label>
+                <input type="number" step="0.01" value={form.mae_price} onChange={e => set('mae_price', e.target.value)} placeholder="against you" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              </div>
+              <div className="space-y-1">
+                <label style={labelStyle}>Best Price (MFE)</label>
+                <input type="number" step="0.01" value={form.mfe_price} onChange={e => set('mfe_price', e.target.value)} placeholder="in your favor" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              </div>
+            </div>
+
+            {/* Position sizing suggestion from the risk profile */}
+            {posSize && (
+              <div className="px-4 py-3 rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    Suggested size — risk {account?.risk_per_trade_pct}% (${posSize.riskDollars.toFixed(0)}), stop {posSize.stopPoints} pts
+                  </span>
+                  <span className="font-semibold" style={{ color: 'var(--text)' }}>
+                    {posSize.contracts} {posSize.contracts === 1 ? 'contract' : 'contracts'}
+                  </span>
+                </div>
+                {posSize.cappedByMax && (
+                  <p className="text-xs mt-1" style={{ color: '#facc15' }}>Capped at your max of {account?.max_contracts} (risk allows {posSize.uncappedContracts}).</p>
+                )}
+              </div>
+            )}
+
             {/* P&L + R-Multiple Preview */}
             {(form.entry_price || form.exit_price) && (
               <div className="px-4 py-3 rounded-lg space-y-2" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
@@ -413,6 +490,21 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                     </div>
                   )
                 })()}
+              </div>
+            )}
+
+            {/* Daily loss-limit circuit breaker */}
+            {dll !== null && isTodayTrade && (priorBreach || wouldBreach) && (
+              <div className="flex items-start gap-2 px-4 py-3 rounded-lg" style={{ background: 'rgba(248,113,113,0.12)', border: '1px solid var(--red)' }}>
+                <AlertTriangle size={16} style={{ color: 'var(--red)', marginTop: 1 }} />
+                <div>
+                  <p className="text-sm font-semibold" style={{ color: 'var(--red)' }}>
+                    {priorBreach ? 'Daily loss limit already hit today' : 'This trade breaches your daily loss limit'}
+                  </p>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    Today would be {projectedToday >= 0 ? '+' : '-'}${Math.abs(projectedToday).toFixed(2)} against a ${dll.toFixed(2)} limit. Consider stopping for the day.
+                  </p>
+                </div>
               </div>
             )}
           </div>

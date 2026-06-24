@@ -25,6 +25,8 @@ export interface Trade {
   net_pnl: number
   stop_loss: number | null
   take_profit: number | null
+  mae_price: number | null
+  mfe_price: number | null
   exit_time: string | null
   session: Session | null
   setup_tags: string | null
@@ -34,6 +36,19 @@ export interface Trade {
   playbook: string | null
   notes: string | null
   created_at: string
+}
+
+export interface AccountSettings {
+  user_id: string
+  starting_balance: number
+  prop_firm: string | null
+  daily_loss_limit: number | null
+  daily_profit_target: number | null
+  trailing_drawdown: number | null
+  trailing_locks_at_initial: boolean
+  max_contracts: number | null
+  risk_per_trade_pct: number
+  updated_at: string | null
 }
 
 export interface JournalEntry {
@@ -90,6 +105,8 @@ export interface TradeFormData {
   point_value: string
   stop_loss: string
   take_profit: string
+  mae_price: string
+  mfe_price: string
   exit_time: string
   session: Session | ''
   setup_tags: string
