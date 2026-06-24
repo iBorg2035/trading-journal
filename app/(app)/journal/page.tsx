@@ -8,10 +8,11 @@ export default async function JournalPage() {
 
   const today = new Date().toISOString().split('T')[0]
 
-  const [{ data: entries }, { data: rules }, { data: trades }] = await Promise.all([
+  const [{ data: entries }, { data: rules }, { data: trades }, { data: screenshots }] = await Promise.all([
     supabase.from('journal_entries').select('*').eq('user_id', user!.id).limit(5000),
     supabase.from('rules').select('*').eq('user_id', user!.id).order('sort_order').limit(500),
     supabase.from('trades').select('date, symbol, net_pnl, side').eq('user_id', user!.id).limit(5000),
+    supabase.from('journal_screenshots').select('*').eq('user_id', user!.id).limit(5000),
   ])
 
   return (
@@ -23,6 +24,7 @@ export default async function JournalPage() {
           entries={entries ?? []}
           rules={rules ?? []}
           trades={trades ?? []}
+          screenshots={screenshots ?? []}
           today={today}
         />
       </div>

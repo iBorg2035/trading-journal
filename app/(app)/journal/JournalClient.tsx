@@ -1,9 +1,9 @@
 'use client'
 
-import { useState, useMemo, useCallback } from 'react'
-import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react'
+import { useState, useMemo, useCallback, useRef } from 'react'
+import { ChevronLeft, ChevronRight, Plus, Trash2, Image, Upload, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import type { JournalEntry, Rule } from '@/lib/types'
+import type { JournalEntry, JournalScreenshot, Rule } from '@/lib/types'
 
 interface TradeSummary { date: string; symbol: string; net_pnl: number; side: string }
 
@@ -12,19 +12,24 @@ interface Props {
   entries: JournalEntry[]
   rules: Rule[]
   trades: TradeSummary[]
+  screenshots: JournalScreenshot[]
   today: string
 }
 
 const MOODS = ['😣', '😔', '😐', '🙂', '😄']
 
-export default function JournalClient({ userId, entries, rules: initRules, trades, today }: Props) {
+export default function JournalClient({ userId, entries, rules: initRules, trades, screenshots: initScreenshots, today }: Props) {
   const [selectedDate, setSelectedDate] = useState(today)
   const [calYear, setCalYear] = useState(parseInt(today.slice(0, 4)))
   const [calMonth, setCalMonth] = useState(parseInt(today.slice(5, 7)) - 1)
   const [localEntries, setLocalEntries] = useState<JournalEntry[]>(entries)
   const [localRules, setLocalRules] = useState<Rule[]>(initRules)
+  const [localScreenshots, setLocalScreenshots] = useState<JournalScreenshot[]>(initScreenshots)
   const [newRule, setNewRule] = useState('')
   const [saving, setSaving] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [viewImage, setViewImage] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const supabase = createClient()
 
   const currentEntry = useMemo(
@@ -38,6 +43,11 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
   const [market, setMarket] = useState(todayEntry?.market_conditions ?? '')
   const [notes, setNotes] = useState(todayEntry?.notes ?? '')
 
+  const dayScreenshots = useMemo(
+    () => localScreenshots.filter(s => s.date === selectedDate),
+    [localScreenshots, selectedDate]
+  )
+
   // Sync form when date changes
   const loadEntry = useCallback((date: string) => {
     const e = localEntries.find(x => x.date === date)
@@ -50,6 +60,69 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
   function selectDate(date: string) {
     setSelectedDate(date)
     loadEntry(date)
+  }
+
+  async function uploadScreenshot(file: File) {
+    setUploading(true)
+    const ext = file.name.split('.').pop() || 'png'
+    const path = `${userId}/${selectedDate}/${crypto.randomUUID()}.${ext}`
+    const { error: uploadErr } = await supabase.storage
+      .from('journal-screenshots')
+      .upload(path, file, { contentType: file.type })
+    if (uploadErr) { setUploading(false); return }
+
+    const entry = localEntries.find(e => e.date === selectedDate)
+    const { data, error: dbErr } = await supabase
+      .from('journal_screenshots')
+      .insert({
+        user_id: userId,
+        journal_entry_id: entry?.id ?? null,
+        date: selectedDate,
+        storage_path: path,
+        filename: file.name,
+      })
+      .select()
+      .single()
+    if (!dbErr && data) {
+      setLocalScreenshots(prev => [...prev, data])
+    }
+    setUploading(false)
+  }
+
+  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = e.target.files
+    if (!files) return
+    for (const file of Array.from(files)) {
+      await uploadScreenshot(file)
+    }
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  async function handlePaste(e: React.ClipboardEvent) {
+    const items = e.clipboardData.items
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith('image/')) {
+        e.preventDefault()
+        const file = item.getAsFile()
+        if (file) await uploadScreenshot(file)
+      }
+    }
+  }
+
+  async function deleteScreenshot(screenshot: JournalScreenshot) {
+    await supabase.storage.from('journal-screenshots').remove([screenshot.storage_path])
+    await supabase.from('journal_screenshots').delete().eq('id', screenshot.id)
+    setLocalScreenshots(prev => prev.filter(s => s.id !== screenshot.id))
+  }
+
+  function getScreenshotUrl(path: string) {
+    const { data } = supabase.storage.from('journal-screenshots').getPublicUrl(path)
+    return data.publicUrl
+  }
+
+  async function getSignedUrl(path: string) {
+    const { data } = await supabase.storage.from('journal-screenshots').createSignedUrl(path, 3600)
+    return data?.signedUrl ?? ''
   }
 
   async function saveEntry() {
@@ -217,6 +290,59 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
             className="w-full px-3 py-2 text-sm resize-none" style={inputStyle} />
         </div>
 
+        {/* Screenshots */}
+        <div className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }} onPaste={handlePaste}>
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Screenshots</p>
+            <button onClick={() => fileInputRef.current?.click()} disabled={uploading}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50"
+              style={{ background: 'var(--green)', color: '#000' }}>
+              <Upload size={12} />
+              {uploading ? 'Uploading...' : 'Upload'}
+            </button>
+          </div>
+          <input ref={fileInputRef} type="file" accept="image/*" multiple onChange={handleFileSelect} className="hidden" />
+          {dayScreenshots.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-8 rounded-lg"
+              style={{ border: '2px dashed var(--border)' }}
+              onDragOver={e => e.preventDefault()}
+              onDrop={e => {
+                e.preventDefault()
+                const files = e.dataTransfer.files
+                for (const file of Array.from(files)) {
+                  if (file.type.startsWith('image/')) uploadScreenshot(file)
+                }
+              }}>
+              <Image size={24} style={{ color: 'var(--text-muted)' }} />
+              <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>Drag & drop, paste, or click Upload</p>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Charts, setups, annotated screenshots</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 gap-3">
+              {dayScreenshots.map(ss => (
+                <ScreenshotThumb key={ss.id} screenshot={ss} onView={async () => {
+                  const url = await getSignedUrl(ss.storage_path)
+                  setViewImage(url)
+                }} onDelete={() => deleteScreenshot(ss)} />
+              ))}
+              <button onClick={() => fileInputRef.current?.click()}
+                className="aspect-video rounded-lg flex flex-col items-center justify-center gap-1"
+                style={{ border: '2px dashed var(--border)' }}
+                onDragOver={e => e.preventDefault()}
+                onDrop={e => {
+                  e.preventDefault()
+                  const files = e.dataTransfer.files
+                  for (const file of Array.from(files)) {
+                    if (file.type.startsWith('image/')) uploadScreenshot(file)
+                  }
+                }}>
+                <Plus size={16} style={{ color: 'var(--text-muted)' }} />
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Add</span>
+              </button>
+            </div>
+          )}
+        </div>
+
         {/* Rules checklist */}
         <div className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <p className="text-xs uppercase tracking-wider mb-3" style={{ color: 'var(--text-muted)' }}>Rules Checklist</p>
@@ -251,6 +377,49 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
             {saving ? 'Saving...' : 'Save Entry'}
           </button>
         </div>
+      </div>
+
+      {/* Lightbox */}
+      {viewImage && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-8" style={{ background: 'rgba(0,0,0,0.85)' }} onClick={() => setViewImage(null)}>
+          <button className="absolute top-6 right-6 p-2 rounded-lg" style={{ background: 'var(--bg-card)' }} onClick={() => setViewImage(null)}>
+            <X size={20} />
+          </button>
+          <img src={viewImage} alt="Screenshot" className="max-w-full max-h-full rounded-lg object-contain" onClick={e => e.stopPropagation()} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ScreenshotThumb({ screenshot, onView, onDelete }: { screenshot: JournalScreenshot; onView: () => void; onDelete: () => void }) {
+  const supabase = createClient()
+  const [url, setUrl] = useState<string | null>(null)
+  const loaded = useRef(false)
+
+  if (!loaded.current) {
+    loaded.current = true
+    supabase.storage.from('journal-screenshots').createSignedUrl(screenshot.storage_path, 3600).then(({ data }) => {
+      if (data?.signedUrl) setUrl(data.signedUrl)
+    })
+  }
+
+  return (
+    <div className="relative group aspect-video rounded-lg overflow-hidden cursor-pointer" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }} onClick={onView}>
+      {url ? (
+        <img src={url} alt={screenshot.filename} className="w-full h-full object-cover" />
+      ) : (
+        <div className="w-full h-full flex items-center justify-center">
+          <Image size={20} style={{ color: 'var(--text-muted)' }} />
+        </div>
+      )}
+      <button onClick={e => { e.stopPropagation(); onDelete() }}
+        className="absolute top-1 right-1 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+        style={{ background: 'rgba(0,0,0,0.7)' }}>
+        <Trash2 size={12} style={{ color: 'var(--red)' }} />
+      </button>
+      <div className="absolute bottom-0 left-0 right-0 px-2 py-1 text-xs truncate opacity-0 group-hover:opacity-100 transition-opacity" style={{ background: 'rgba(0,0,0,0.7)', color: 'var(--text-muted)' }}>
+        {screenshot.filename}
       </div>
     </div>
   )
