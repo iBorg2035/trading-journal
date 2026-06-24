@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { X, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import type { AssetType, OptionType, Side, Emotion, TradeFormData, Trade } from '@/lib/types'
+import type { AssetType, OptionType, Side, Emotion, Session, TradeFormData, Trade } from '@/lib/types'
 
 interface Props {
   onClose: () => void
@@ -13,6 +13,12 @@ interface Props {
 }
 
 const ASSET_TYPES: AssetType[] = ['options', 'futures', 'stocks', 'crypto', 'bets']
+const SESSIONS: { value: Session; label: string }[] = [
+  { value: 'pre-market', label: 'Pre-Market' },
+  { value: 'rth', label: 'RTH' },
+  { value: 'after-hours', label: 'After Hours' },
+  { value: 'overnight', label: 'Overnight' },
+]
 const EMOTIONS: { value: Emotion; label: string }[] = [
   { value: 'great', label: '😄' },
   { value: 'good', label: '🙂' },
@@ -48,6 +54,11 @@ function defaultForm(trade?: Trade): TradeFormData {
       exit_qty: String(trade.exit_qty),
       fees: String(trade.fees),
       point_value: String(trade.point_value ?? 1),
+      stop_loss: trade.stop_loss != null ? String(trade.stop_loss) : '',
+      take_profit: trade.take_profit != null ? String(trade.take_profit) : '',
+      exit_time: trade.exit_time ?? '',
+      session: trade.session ?? '',
+      setup_tags: trade.setup_tags ?? '',
       strategy: trade.strategy ?? '',
       emotion: trade.emotion ?? '',
       exit_reason: trade.exit_reason ?? '',
@@ -60,7 +71,7 @@ function defaultForm(trade?: Trade): TradeFormData {
     date: now.toISOString().split('T')[0],
     time: now.toTimeString().slice(0, 5),
     symbol: '',
-    asset_type: 'options',
+    asset_type: 'futures',
     side: 'long',
     option_type: 'call',
     strike: '',
@@ -71,6 +82,11 @@ function defaultForm(trade?: Trade): TradeFormData {
     exit_qty: '1',
     fees: '0',
     point_value: '1',
+    stop_loss: '',
+    take_profit: '',
+    exit_time: '',
+    session: 'rth',
+    setup_tags: '',
     strategy: '',
     emotion: '',
     exit_reason: '',
@@ -146,6 +162,11 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       point_value: parseFloat(form.point_value) || 1,
       gross_pnl: gross,
       net_pnl: net,
+      stop_loss: parseFloat(form.stop_loss) || null,
+      take_profit: parseFloat(form.take_profit) || null,
+      exit_time: form.exit_time || null,
+      session: form.session || null,
+      setup_tags: form.setup_tags || null,
       strategy: form.strategy || null,
       emotion: form.emotion || null,
       exit_reason: form.exit_reason || null,
@@ -176,7 +197,6 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   async function handleDelete() {
     if (!trade) return
     setDeleting(true)
-    const supabase = createClient()
     const { error: err } = await supabase.from('trades').delete().eq('id', trade.id)
     setDeleting(false)
     if (err) { setError(err.message); return }
@@ -232,13 +252,32 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                 <input type="date" value={form.date} onChange={e => set('date', e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
               </div>
               <div className="space-y-1">
-                <label style={labelStyle}>Time</label>
+                <label style={labelStyle}>Entry Time</label>
                 <input type="time" value={form.time} onChange={e => set('time', e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
               </div>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label style={labelStyle}>Symbol</label>
+                <input type="text" value={form.symbol} onChange={e => set('symbol', e.target.value)} placeholder="e.g. MNQ, SPY" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              </div>
+              <div className="space-y-1">
+                <label style={labelStyle}>Exit Time</label>
+                <input type="time" value={form.exit_time} onChange={e => set('exit_time', e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              </div>
+            </div>
+            {/* Session */}
             <div className="space-y-1">
-              <label style={labelStyle}>Symbol</label>
-              <input type="text" value={form.symbol} onChange={e => set('symbol', e.target.value)} placeholder="e.g. MES, SPY" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              <label style={labelStyle}>Session</label>
+              <div className="flex gap-1">
+                {SESSIONS.map(({ value, label }) => (
+                  <button key={value} onClick={() => set('session', form.session === value ? '' : value)}
+                    className="flex-1 py-1.5 rounded-md text-xs font-semibold transition-colors"
+                    style={{ background: form.session === value ? 'var(--green)' : 'var(--bg)', color: form.session === value ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
             {form.asset_type === 'options' && (
               <div className="grid grid-cols-2 gap-3">
@@ -316,13 +355,43 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
               )}
             </div>
 
-            {/* P&L Preview */}
+            {/* Risk Management */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label style={labelStyle}>Stop Loss</label>
+                <input type="number" step="0.01" value={form.stop_loss} onChange={e => set('stop_loss', e.target.value)} placeholder="0.00" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              </div>
+              <div className="space-y-1">
+                <label style={labelStyle}>Take Profit</label>
+                <input type="number" step="0.01" value={form.take_profit} onChange={e => set('take_profit', e.target.value)} placeholder="0.00" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              </div>
+            </div>
+
+            {/* P&L + R-Multiple Preview */}
             {(form.entry_price || form.exit_price) && (
-              <div className="flex items-center justify-between px-4 py-3 rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
-                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Net P&L Preview</span>
-                <span className="font-semibold" style={{ color: preview.net >= 0 ? 'var(--green)' : 'var(--red)' }}>
-                  {preview.net >= 0 ? '+' : ''}${preview.net.toFixed(2)}
-                </span>
+              <div className="px-4 py-3 rounded-lg space-y-2" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Net P&L</span>
+                  <span className="font-semibold" style={{ color: preview.net >= 0 ? 'var(--green)' : 'var(--red)' }}>
+                    {preview.net >= 0 ? '+' : ''}${preview.net.toFixed(2)}
+                  </span>
+                </div>
+                {form.stop_loss && form.entry_price && (() => {
+                  const entry = parseFloat(form.entry_price)
+                  const sl = parseFloat(form.stop_loss)
+                  const pv = parseFloat(form.point_value) || 1
+                  const qty = parseFloat(form.exit_qty) || 1
+                  const risk = Math.abs(entry - sl) * qty * pv
+                  const rMultiple = risk > 0 ? preview.net / risk : 0
+                  return (
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs" style={{ color: 'var(--text-muted)' }}>R-Multiple (risk: ${risk.toFixed(2)})</span>
+                      <span className="font-semibold" style={{ color: rMultiple >= 0 ? 'var(--green)' : 'var(--red)' }}>
+                        {rMultiple >= 0 ? '+' : ''}{rMultiple.toFixed(2)}R
+                      </span>
+                    </div>
+                  )
+                })()}
               </div>
             )}
           </div>
@@ -341,6 +410,11 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                   </button>
                 ))}
               </div>
+            </div>
+            <div className="space-y-1">
+              <label style={labelStyle}>Setup Tags</label>
+              <input type="text" value={form.setup_tags} onChange={e => set('setup_tags', e.target.value)} placeholder="e.g. VWAP reclaim, ORB, failed breakdown" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Comma-separated</p>
             </div>
             <div className="space-y-1">
               <label style={labelStyle}>Strategy</label>

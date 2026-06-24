@@ -10,6 +10,7 @@ export default async function CalendarPage() {
     .from('trades')
     .select('date, net_pnl, gross_pnl, fees')
     .eq('user_id', user!.id)
+    .limit(5000)
 
   return (
     <>

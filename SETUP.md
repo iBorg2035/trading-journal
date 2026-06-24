@@ -24,7 +24,30 @@ npm run dev
 
 Open http://localhost:3000 — you'll be redirected to `/login`. Enter your email to receive a magic link.
 
-## 4. Deploy to Vercel
+## 4. Database migrations
+
+Migrations live in `supabase/migrations/` as timestamped SQL files. To add a new schema change:
+
+```bash
+# 1. Back up production data first
+SUPABASE_DB_URL="postgresql://..." ./scripts/backup-db.sh
+
+# 2. Create a new migration file
+npx supabase migration new <description>
+
+# 3. Write your SQL in the generated file under supabase/migrations/
+
+# 4. Apply to your remote Supabase project
+npx supabase db push --linked
+```
+
+**Rules to avoid data loss:**
+- Always back up before running migrations on production
+- Prefer additive changes (`add column`) over destructive ones (`drop column/table`)
+- If you must drop something, copy the data first: `create table X_backup as select * from X;`
+- Test migrations on a staging Supabase project before applying to production
+
+## 5. Deploy to Vercel
 
 1. Push to GitHub
 2. Import repo in Vercel

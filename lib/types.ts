@@ -2,6 +2,7 @@ export type AssetType = 'options' | 'futures' | 'stocks' | 'crypto' | 'bets'
 export type Side = 'long' | 'short'
 export type OptionType = 'call' | 'put' | 'spread'
 export type Emotion = 'great' | 'good' | 'neutral' | 'bad' | 'terrible'
+export type Session = 'pre-market' | 'rth' | 'after-hours' | 'overnight'
 
 export interface Trade {
   id: string
@@ -22,6 +23,11 @@ export interface Trade {
   point_value: number
   gross_pnl: number
   net_pnl: number
+  stop_loss: number | null
+  take_profit: number | null
+  exit_time: string | null
+  session: Session | null
+  setup_tags: string | null
   strategy: string | null
   emotion: Emotion | null
   exit_reason: string | null
@@ -56,6 +62,17 @@ export interface JournalRule {
   followed: boolean
 }
 
+export interface JournalScreenshot {
+  id: string
+  user_id: string
+  journal_entry_id: string | null
+  date: string
+  storage_path: string
+  filename: string
+  caption: string | null
+  created_at: string
+}
+
 export interface TradeFormData {
   date: string
   time: string
@@ -71,6 +88,11 @@ export interface TradeFormData {
   exit_qty: string
   fees: string
   point_value: string
+  stop_loss: string
+  take_profit: string
+  exit_time: string
+  session: Session | ''
+  setup_tags: string
   strategy: string
   emotion: Emotion | ''
   exit_reason: string

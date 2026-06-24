@@ -5,11 +5,19 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend,
 } from 'recharts'
-import type { Trade } from '@/lib/types'
+interface AnalyticsTrade {
+  date: string
+  net_pnl: number
+  gross_pnl: number
+  fees: number
+  asset_type: string
+  side: string
+  symbol: string
+}
 
 const COLORS = ['#4ade80', '#f87171', '#facc15', '#60a5fa', '#c084fc']
 
-export default function AnalyticsClient({ trades }: { trades: Trade[] }) {
+export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }) {
   if (trades.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full min-h-96 text-center">
@@ -35,7 +43,7 @@ export default function AnalyticsClient({ trades }: { trades: Trade[] }) {
     const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
     const map: Record<string, number> = {}
     for (const t of trades) {
-      const dow = days[new Date(t.date).getDay()]
+      const dow = days[new Date(t.date + 'T12:00:00').getDay()]
       map[dow] = (map[dow] ?? 0) + t.net_pnl
     }
     return days.map(d => ({ day: d, pnl: parseFloat((map[d] ?? 0).toFixed(2)) }))
