@@ -3,7 +3,7 @@
 import { useMemo } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell, Legend, AreaChart, Area,
+  PieChart, Pie, Cell, AreaChart, Area,
 } from 'recharts'
 
 interface AnalyticsTrade {
@@ -30,25 +30,15 @@ interface AnalyticsTrade {
 const COLORS = ['#4ade80', '#f87171', '#facc15', '#60a5fa', '#c084fc', '#f97316', '#14b8a6', '#e879f9']
 
 export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }) {
-  if (trades.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full min-h-96 text-center">
-        <h2 className="text-xl font-semibold mb-2">No trades yet</h2>
-        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-          Add trades to see detailed analytics, charts, and performance breakdowns.
-        </p>
-      </div>
-    )
-  }
-
   const wins = trades.filter(t => (t.net_pnl ?? 0) > 0)
   const losses = trades.filter(t => (t.net_pnl ?? 0) < 0)
-  const winRate = ((wins.length / trades.length) * 100).toFixed(1)
+  const winRate = trades.length ? ((wins.length / trades.length) * 100).toFixed(1) : '0.0'
   const avgWin = wins.length ? wins.reduce((s, t) => s + t.net_pnl, 0) / wins.length : 0
   const avgLoss = losses.length ? losses.reduce((s, t) => s + t.net_pnl, 0) / losses.length : 0
-  const profitFactor = losses.length
-    ? Math.abs(wins.reduce((s, t) => s + t.net_pnl, 0) / losses.reduce((s, t) => s + t.net_pnl, 0))
-    : Infinity
+  const grossProfit = wins.reduce((s, t) => s + t.net_pnl, 0)
+  const grossLoss = Math.abs(losses.reduce((s, t) => s + t.net_pnl, 0))
+  // 0/0 (no wins, no losses) is undefined → NaN → render 'N/A'; wins but no losses → ∞
+  const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : (grossProfit > 0 ? Infinity : NaN)
   const expectancy = trades.length
     ? trades.reduce((s, t) => s + t.net_pnl, 0) / trades.length
     : 0
@@ -78,14 +68,16 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
     return { currentStreak: current, maxWinStreak: maxW, maxLossStreak: maxL }
   }, [trades])
 
-  // Drawdown
+  // Drawdown — measured in dollars off peak cumulative P&L. There is no account-balance
+  // baseline in the data model, so a percentage would be meaningless (a near-zero peak
+  // yields absurd %); dollar drawdown is well-defined even for an all-losing account.
   const { maxDrawdown, drawdownData } = useMemo(() => {
     let peak = 0, equity = 0, maxDd = 0
     const data: { date: string; equity: number; drawdown: number }[] = []
     for (const t of trades) {
       equity += t.net_pnl
       peak = Math.max(peak, equity)
-      const dd = peak > 0 ? ((peak - equity) / peak) * 100 : 0
+      const dd = peak - equity
       maxDd = Math.max(maxDd, dd)
       data.push({ date: t.date, equity: parseFloat(equity.toFixed(2)), drawdown: parseFloat(dd.toFixed(2)) })
     }
@@ -218,15 +210,27 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
   const fmt = (n: number) => `${n >= 0 ? '+' : ''}$${n.toFixed(2)}`
   const tooltipStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }
 
+  // Empty state — placed AFTER all hooks so hook order is stable across renders (Rules of Hooks)
+  if (trades.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full min-h-96 text-center">
+        <h2 className="text-xl font-semibold mb-2">No trades yet</h2>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+          Add trades to see detailed analytics, charts, and performance breakdowns.
+        </p>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-6">
       {/* Key metrics - row 1 */}
       <div className="grid grid-cols-4 gap-4">
         {[
           { label: 'Win Rate', value: `${winRate}%`, color: parseFloat(winRate) >= 50 ? 'var(--green)' : 'var(--red)' },
-          { label: 'Profit Factor', value: isFinite(profitFactor) ? profitFactor.toFixed(2) : '∞' },
+          { label: 'Profit Factor', value: Number.isNaN(profitFactor) ? 'N/A' : isFinite(profitFactor) ? profitFactor.toFixed(2) : '∞' },
           { label: 'Expectancy', value: fmt(expectancy), color: expectancy >= 0 ? 'var(--green)' : 'var(--red)' },
-          { label: 'Max Drawdown', value: `${maxDrawdown.toFixed(1)}%`, color: 'var(--red)' },
+          { label: 'Max Drawdown', value: `-$${maxDrawdown.toFixed(2)}`, color: 'var(--red)' },
         ].map(s => (
           <div key={s.label} className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
             <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>{s.label}</p>
@@ -298,7 +302,7 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
             </defs>
             <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
             <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={60} tickFormatter={v => `$${v}`} />
-            <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => [name === 'equity' ? `$${Number(v).toFixed(2)}` : `${Number(v).toFixed(1)}%`, name === 'equity' ? 'Equity' : 'Drawdown']} />
+            <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => [`$${Number(v).toFixed(2)}`, name === 'equity' ? 'Equity' : 'Drawdown']} />
             <Area type="monotone" dataKey="equity" stroke="#4ade80" strokeWidth={2} fill="url(#eqGrad)" />
           </AreaChart>
         </ResponsiveContainer>
@@ -311,7 +315,7 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
               </linearGradient>
             </defs>
             <XAxis dataKey="date" hide />
-            <YAxis tick={{ fontSize: 10, fill: '#6b7280' }} axisLine={false} tickLine={false} width={60} reversed tickFormatter={v => `${v}%`} />
+            <YAxis tick={{ fontSize: 10, fill: '#6b7280' }} axisLine={false} tickLine={false} width={60} reversed tickFormatter={v => `$${v}`} />
             <Area type="monotone" dataKey="drawdown" stroke="#f87171" strokeWidth={1.5} fill="url(#ddGrad)" />
           </AreaChart>
         </ResponsiveContainer>
@@ -325,7 +329,7 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
             <BarChart data={byDow}>
               <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
               <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={v => `$${v}`} width={55} />
-              <Tooltip contentStyle={tooltipStyle} formatter={(v, _, entry) => [`${fmt(Number(v))} (${(entry as any).payload.count} trades)`, 'Net P&L']} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(v, _, entry) => [`${fmt(Number(v))} (${(entry as unknown as { payload: { count: number } }).payload.count} trades)`, 'Net P&L']} />
               <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
                 {byDow.map((entry, i) => (
                   <Cell key={i} fill={entry.pnl >= 0 ? '#4ade80' : '#f87171'} />
@@ -358,7 +362,7 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
               <BarChart data={bySession}>
                 <XAxis dataKey="session" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={v => `$${v}`} width={55} />
-                <Tooltip contentStyle={tooltipStyle} formatter={(v, _, entry) => [`${fmt(Number(v))} (${(entry as any).payload.count} trades, ${(entry as any).payload.winRate}% WR)`, 'Net P&L']} />
+                <Tooltip contentStyle={tooltipStyle} formatter={(v, _, entry) => { const p = (entry as unknown as { payload: { count: number; winRate: number } }).payload; return [`${fmt(Number(v))} (${p.count} trades, ${p.winRate}% WR)`, 'Net P&L'] }} />
                 <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
                   {bySession.map((entry, i) => (
                     <Cell key={i} fill={entry.pnl >= 0 ? '#4ade80' : '#f87171'} />
@@ -392,7 +396,7 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
             <BarChart data={byHour}>
               <XAxis dataKey="hour" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
               <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={v => `$${v}`} width={55} />
-              <Tooltip contentStyle={tooltipStyle} formatter={(v, _, entry) => [`${fmt(Number(v))} (${(entry as any).payload.count} trades)`, 'Net P&L']} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(v, _, entry) => [`${fmt(Number(v))} (${(entry as unknown as { payload: { count: number } }).payload.count} trades)`, 'Net P&L']} />
               <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
                 {byHour.map((entry, i) => (
                   <Cell key={i} fill={entry.pnl >= 0 ? '#4ade80' : '#f87171'} />

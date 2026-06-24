@@ -6,9 +6,16 @@ import { useRouter } from 'next/navigation'
 
 interface DayTrade { date: string; net_pnl: number; gross_pnl: number; fees: number }
 
+// Format a Date using LOCAL components. toISOString() returns UTC, which shifts the
+// calendar day +1 for US traders after ~8pm ET — making real trades vanish from the
+// grid and mis-highlighting "today". Trades are stored with their local date.
+function localISO(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 export default function CalendarClient({ trades }: { trades: DayTrade[] }) {
   const today = new Date()
-  const todayStr = today.toISOString().split('T')[0]
+  const todayStr = localISO(today)
   const [year, setYear] = useState(today.getFullYear())
   const [month, setMonth] = useState(today.getMonth())
   const [view, setView] = useState<'year' | 'month' | 'week'>('month')
@@ -75,8 +82,8 @@ export default function CalendarClient({ trades }: { trades: DayTrade[] }) {
 
   const periodTrades = view === 'week'
     ? trades.filter(t => {
-        const ws = weekStart.toISOString().split('T')[0]
-        const we = weekDays[6].toISOString().split('T')[0]
+        const ws = localISO(weekStart)
+        const we = localISO(weekDays[6])
         return t.date >= ws && t.date <= we
       })
     : trades.filter(t => t.date.startsWith(periodPrefix))
@@ -242,7 +249,7 @@ export default function CalendarClient({ trades }: { trades: DayTrade[] }) {
         <div className="rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <div className="grid grid-cols-7" style={{ borderBottom: '1px solid var(--border)' }}>
             {weekDays.map((d, i) => {
-              const dateStr = d.toISOString().split('T')[0]
+              const dateStr = localISO(d)
               const isToday = dateStr === todayStr
               return (
                 <div key={i} className="py-4 px-3 text-center" style={{ borderRight: i < 6 ? '1px solid var(--border)' : 'none' }}>
@@ -259,7 +266,7 @@ export default function CalendarClient({ trades }: { trades: DayTrade[] }) {
           </div>
           <div className="grid grid-cols-7" style={{ minHeight: 200 }}>
             {weekDays.map((d, i) => {
-              const dateStr = d.toISOString().split('T')[0]
+              const dateStr = localISO(d)
               const dayData = byDate[dateStr]
               const isWin = dayData && dayData.net > 0
               const isLoss = dayData && dayData.net < 0

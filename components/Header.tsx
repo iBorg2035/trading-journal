@@ -2,6 +2,7 @@
 
 import { Download, Upload, FileText, Plus } from 'lucide-react'
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import TradeModal from './TradeModal'
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
 
 export default function Header({ title }: Props) {
   const [showModal, setShowModal] = useState(false)
+  const router = useRouter()
 
   return (
     <>
@@ -38,7 +40,7 @@ export default function Header({ title }: Props) {
           </button>
         </div>
       </header>
-      {showModal && <TradeModal onClose={() => setShowModal(false)} />}
+      {showModal && <TradeModal onClose={() => setShowModal(false)} onSaved={() => router.refresh()} />}
     </>
   )
 }

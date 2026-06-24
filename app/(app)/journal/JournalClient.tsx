@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useCallback, useRef } from 'react'
+import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
 import { ChevronLeft, ChevronRight, Plus, Trash2, Image, Upload, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import type { JournalEntry, JournalScreenshot, Rule } from '@/lib/types'
@@ -28,6 +28,7 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
   const [newRule, setNewRule] = useState('')
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
   const [viewImage, setViewImage] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const supabase = createClient()
@@ -62,14 +63,22 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
     loadEntry(date)
   }
 
+  const MAX_UPLOAD_BYTES = 10 * 1024 * 1024 // 10 MB
+
   async function uploadScreenshot(file: File) {
+    setUploadError(null)
+    // Validate client-side — accept="image/*" is only a picker hint and is bypassable
+    // via drag-drop / paste. Backend bucket limits should mirror this.
+    if (!file.type.startsWith('image/')) { setUploadError('Only image files can be uploaded'); return }
+    if (file.size > MAX_UPLOAD_BYTES) { setUploadError('Image is too large (max 10 MB)'); return }
+
     setUploading(true)
     const ext = file.name.split('.').pop() || 'png'
     const path = `${userId}/${selectedDate}/${crypto.randomUUID()}.${ext}`
     const { error: uploadErr } = await supabase.storage
       .from('journal-screenshots')
       .upload(path, file, { contentType: file.type })
-    if (uploadErr) { setUploading(false); return }
+    if (uploadErr) { setUploadError('Upload failed, please try again'); setUploading(false); return }
 
     const entry = localEntries.find(e => e.date === selectedDate)
     const { data, error: dbErr } = await supabase
@@ -83,9 +92,14 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
       })
       .select()
       .single()
-    if (!dbErr && data) {
-      setLocalScreenshots(prev => [...prev, data])
+    if (dbErr || !data) {
+      // Clean up the orphaned object so storage and DB stay consistent
+      await supabase.storage.from('journal-screenshots').remove([path])
+      setUploadError('Could not save screenshot')
+      setUploading(false)
+      return
     }
+    setLocalScreenshots(prev => [...prev, data])
     setUploading(false)
   }
 
@@ -110,19 +124,17 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
   }
 
   async function deleteScreenshot(screenshot: JournalScreenshot) {
-    await supabase.storage.from('journal-screenshots').remove([screenshot.storage_path])
-    await supabase.from('journal_screenshots').delete().eq('id', screenshot.id)
+    const { error: storageErr } = await supabase.storage.from('journal-screenshots').remove([screenshot.storage_path])
+    if (storageErr) { setUploadError('Could not delete screenshot'); return }
+    const { error: dbErr } = await supabase.from('journal_screenshots').delete().eq('id', screenshot.id)
+    if (dbErr) { setUploadError('Could not delete screenshot'); return }
     setLocalScreenshots(prev => prev.filter(s => s.id !== screenshot.id))
   }
 
-  function getScreenshotUrl(path: string) {
-    const { data } = supabase.storage.from('journal-screenshots').getPublicUrl(path)
-    return data.publicUrl
-  }
-
-  async function getSignedUrl(path: string) {
-    const { data } = await supabase.storage.from('journal-screenshots').createSignedUrl(path, 3600)
-    return data?.signedUrl ?? ''
+  async function getSignedUrl(path: string): Promise<string | null> {
+    const { data, error } = await supabase.storage.from('journal-screenshots').createSignedUrl(path, 3600)
+    if (error || !data?.signedUrl) return null
+    return data.signedUrl
   }
 
   async function saveEntry() {
@@ -302,6 +314,7 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
             </button>
           </div>
           <input ref={fileInputRef} type="file" accept="image/*" multiple onChange={handleFileSelect} className="hidden" />
+          {uploadError && <p className="text-xs mb-3" style={{ color: 'var(--red)' }}>{uploadError}</p>}
           {dayScreenshots.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-8 rounded-lg"
               style={{ border: '2px dashed var(--border)' }}
@@ -322,6 +335,7 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
               {dayScreenshots.map(ss => (
                 <ScreenshotThumb key={ss.id} screenshot={ss} onView={async () => {
                   const url = await getSignedUrl(ss.storage_path)
+                  if (!url) { setUploadError('Could not load screenshot'); return }
                   setViewImage(url)
                 }} onDelete={() => deleteScreenshot(ss)} />
               ))}
@@ -393,16 +407,16 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
 }
 
 function ScreenshotThumb({ screenshot, onView, onDelete }: { screenshot: JournalScreenshot; onView: () => void; onDelete: () => void }) {
-  const supabase = createClient()
   const [url, setUrl] = useState<string | null>(null)
-  const loaded = useRef(false)
 
-  if (!loaded.current) {
-    loaded.current = true
+  useEffect(() => {
+    let active = true
+    const supabase = createClient()
     supabase.storage.from('journal-screenshots').createSignedUrl(screenshot.storage_path, 3600).then(({ data }) => {
-      if (data?.signedUrl) setUrl(data.signedUrl)
+      if (active && data?.signedUrl) setUrl(data.signedUrl)
     })
-  }
+    return () => { active = false }
+  }, [screenshot.storage_path])
 
   return (
     <div className="relative group aspect-video rounded-lg overflow-hidden cursor-pointer" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }} onClick={onView}>
