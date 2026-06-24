@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { BarChart2, TrendingUp, TrendingDown } from 'lucide-react'
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import TradeModal from '@/components/TradeModal'
@@ -15,6 +15,10 @@ interface DashboardTrade {
   net_pnl: number
   gross_pnl: number
   fees: number
+  entry_price: number
+  stop_loss: number | null
+  exit_qty: number
+  point_value: number
 }
 
 function StatCard({ label, value, sub, color }: { label: string; value: string; sub?: string; color?: string }) {
@@ -38,10 +42,37 @@ export default function DashboardClient({ trades }: { trades: DashboardTrade[] }
   const wins = trades.filter(t => (t.net_pnl ?? 0) > 0).length
   const winRate = trades.length ? ((wins / trades.length) * 100).toFixed(1) : '0.0'
 
+  const sorted = useMemo(() => [...trades].sort((a, b) => a.date.localeCompare(b.date)), [trades])
+
+  // Streak
+  const currentStreak = useMemo(() => {
+    let w = 0, l = 0
+    for (const t of sorted) {
+      if (t.net_pnl > 0) { w++; l = 0 }
+      else if (t.net_pnl < 0) { l++; w = 0 }
+      else { w = 0; l = 0 }
+    }
+    return w > 0 ? w : l > 0 ? -l : 0
+  }, [sorted])
+
+  // Avg R-Multiple
+  const avgR = useMemo(() => {
+    const rTrades = sorted.filter(t => t.stop_loss && t.entry_price)
+    if (rTrades.length === 0) return null
+    const total = rTrades.reduce((s, t) => {
+      const risk = Math.abs(t.entry_price - t.stop_loss!) * (t.exit_qty || 1) * (t.point_value || 1)
+      return s + (risk > 0 ? t.net_pnl / risk : 0)
+    }, 0)
+    return total / rTrades.length
+  }, [sorted])
+
+  // Best / Worst trade
+  const bestTrade = useMemo(() => sorted.reduce((b, t) => t.net_pnl > (b?.net_pnl ?? -Infinity) ? t : b, sorted[0]), [sorted])
+  const worstTrade = useMemo(() => sorted.reduce((w, t) => t.net_pnl < (w?.net_pnl ?? Infinity) ? t : w, sorted[0]), [sorted])
+
   // Equity curve
   let running = 0
-  const equityData = [...trades]
-    .sort((a, b) => a.date.localeCompare(b.date))
+  const equityData = sorted
     .map(t => {
       running += t.net_pnl ?? 0
       return { date: t.date, equity: parseFloat(running.toFixed(2)) }
@@ -85,6 +116,32 @@ export default function DashboardClient({ trades }: { trades: DashboardTrade[] }
         <StatCard label="Gross P&L" value={fmt(grossPnl)} />
         <StatCard label="Fees" value={`-$${fees.toFixed(2)}`} color="var(--red)" />
         <StatCard label="Win Rate" value={`${winRate}%`} color={parseFloat(winRate) >= 50 ? 'var(--green)' : parseFloat(winRate) > 0 ? 'var(--red)' : 'var(--text)'} />
+      </div>
+
+      {/* Extended stats */}
+      <div className="grid grid-cols-4 gap-4">
+        <StatCard
+          label="Current Streak"
+          value={currentStreak > 0 ? `${currentStreak}W` : currentStreak < 0 ? `${Math.abs(currentStreak)}L` : '0'}
+          color={currentStreak > 0 ? 'var(--green)' : currentStreak < 0 ? 'var(--red)' : 'var(--text)'}
+        />
+        <StatCard
+          label="Avg R-Multiple"
+          value={avgR !== null ? `${avgR >= 0 ? '+' : ''}${avgR.toFixed(2)}R` : 'N/A'}
+          color={avgR !== null ? (avgR >= 0 ? 'var(--green)' : 'var(--red)') : 'var(--text)'}
+        />
+        <StatCard
+          label="Best Trade"
+          value={bestTrade ? fmt(bestTrade.net_pnl) : 'N/A'}
+          sub={bestTrade ? `${bestTrade.symbol} ${bestTrade.date}` : undefined}
+          color="var(--green)"
+        />
+        <StatCard
+          label="Worst Trade"
+          value={worstTrade ? fmt(worstTrade.net_pnl) : 'N/A'}
+          sub={worstTrade ? `${worstTrade.symbol} ${worstTrade.date}` : undefined}
+          color="var(--red)"
+        />
       </div>
 
       {/* Equity curve */}
