@@ -37,6 +37,9 @@ interface ParseResult {
 }
 
 function parseCSV(text: string): string[][] {
+  // Strip a leading UTF-8 BOM — Excel/Sheets prepend it, and it otherwise glues
+  // onto the first header ("﻿date") so the date column never matches.
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1)
   const rows: string[][] = []
   let row: string[] = []
   let cell = ''
@@ -128,6 +131,12 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
     const symbol = get(row, 'symbol')
     if (!date) { errors.push(`Row ${lineNum}: missing date`); continue }
     if (!symbol) { errors.push(`Row ${lineNum}: missing symbol`); continue }
+    // Postgres date columns need ISO YYYY-MM-DD. A non-ISO date (e.g. 06/24/2026)
+    // would otherwise reject the entire 100-row insert batch, not just its row.
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      errors.push(`Row ${lineNum}: date "${date}" must be YYYY-MM-DD`)
+      continue
+    }
 
     const entryPrice = num(get(row, 'entry_price'))
     const exitPrice = num(get(row, 'exit_price'))
@@ -152,6 +161,15 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
 
     const entryQty = num(get(row, 'entry_qty')) ?? 1
     const exitQty = num(get(row, 'exit_qty')) ?? entryQty
+    // Negative/zero qty would flip or zero the P&L sign — reject rather than store bad data.
+    if (entryQty <= 0 || exitQty <= 0) {
+      errors.push(`Row ${lineNum}: quantity must be greater than 0`)
+      continue
+    }
+    // P&L is computed off exit_qty; a mismatch (partial fill) silently mis-sizes it.
+    if (entryQty !== exitQty) {
+      warnings.push(`Row ${lineNum}: entry qty (${entryQty}) ≠ exit qty (${exitQty}); P&L uses exit qty`)
+    }
     const fees = num(get(row, 'fees')) ?? 0
     const pointValue = num(get(row, 'point_value')) ?? 1
 

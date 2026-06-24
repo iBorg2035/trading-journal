@@ -39,11 +39,11 @@ export default function ReviewClient({ trades, journal, month }: { trades: Trade
   const wins = trades.filter(t => (t.net_pnl ?? 0) > 0)
   const losses = trades.filter(t => (t.net_pnl ?? 0) < 0)
   const winRate = trades.length ? ((wins.length / trades.length) * 100).toFixed(1) : '0.0'
-  const avgWin = wins.length ? wins.reduce((s, t) => s + t.net_pnl, 0) / wins.length : 0
-  const avgLoss = losses.length ? losses.reduce((s, t) => s + t.net_pnl, 0) / losses.length : 0
+  const avgWin = wins.length ? wins.reduce((s, t) => s + (t.net_pnl ?? 0), 0) / wins.length : 0
+  const avgLoss = losses.length ? losses.reduce((s, t) => s + (t.net_pnl ?? 0), 0) / losses.length : 0
   const expectancy = trades.length ? netPnl / trades.length : 0
-  const grossProfit = wins.reduce((s, t) => s + t.net_pnl, 0)
-  const grossLoss = Math.abs(losses.reduce((s, t) => s + t.net_pnl, 0))
+  const grossProfit = wins.reduce((s, t) => s + (t.net_pnl ?? 0), 0)
+  const grossLoss = Math.abs(losses.reduce((s, t) => s + (t.net_pnl ?? 0), 0))
   const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : (grossProfit > 0 ? Infinity : NaN)
 
   // Daily breakdown

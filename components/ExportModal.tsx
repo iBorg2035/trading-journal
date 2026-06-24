@@ -37,8 +37,11 @@ function triggerDownload(content: string, filename: string, mime: string) {
   const a = document.createElement('a')
   a.href = url
   a.download = filename
+  document.body.appendChild(a)
   a.click()
-  URL.revokeObjectURL(url)
+  // Revoke on the next tick — revoking synchronously can cancel the download in
+  // some browsers before it starts.
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove() }, 0)
 }
 
 export default function ExportModal({ onClose }: { onClose: () => void }) {
@@ -106,7 +109,10 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
       } else {
         triggerDownload(toCSV(result.trades as Record<string, unknown>[]), `trades-${label}.csv`, 'text/csv')
         if (scope === 'both' && (result.journal as unknown[]).length > 0) {
-          triggerDownload(toCSV(result.journal as Record<string, unknown>[]), `journal-${label}.csv`, 'text/csv')
+          // Stagger the second download — back-to-back programmatic downloads in the
+          // same tick get suppressed by browsers. Journal lands as a separate CSV.
+          const journalCsv = toCSV(result.journal as Record<string, unknown>[])
+          setTimeout(() => triggerDownload(journalCsv, `journal-${label}.csv`, 'text/csv'), 350)
         }
       }
     }

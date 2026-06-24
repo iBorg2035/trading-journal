@@ -208,7 +208,10 @@ export function computePositionSize(
   const riskPerContract = stopPoints * pv
   if (riskPerContract <= 0) return null
   const uncapped = Math.floor(riskDollars / riskPerContract)
-  const cap = maxContracts && maxContracts > 0 ? maxContracts : null
+  // Cap can come from the positional arg or the settings object's maxContracts field.
+  const settingsCap = 'maxContracts' in settings ? settings.maxContracts ?? null : null
+  const effMax = maxContracts ?? settingsCap
+  const cap = effMax && effMax > 0 ? effMax : null
   const contracts = cap !== null ? Math.min(uncapped, cap) : uncapped
   return {
     riskDollars: round2(riskDollars),
