@@ -29,6 +29,7 @@ export const DEFAULT_ACCOUNT: AccountSettings = {
   trailing_locks_at_initial: true,
   max_contracts: null,
   risk_per_trade_pct: 1,
+  eval_start_date: null,
   updated_at: null,
 }
 

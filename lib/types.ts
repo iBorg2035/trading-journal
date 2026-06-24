@@ -48,6 +48,7 @@ export interface AccountSettings {
   trailing_locks_at_initial: boolean
   max_contracts: number | null
   risk_per_trade_pct: number
+  eval_start_date: string | null
   updated_at: string | null
 }
 
