@@ -8,13 +8,19 @@ import TradeModal from '@/components/TradeModal'
 
 const PERIODS = ['Today', 'Week', 'Month', 'YTD'] as const
 
+// Local-date string — toISOString() is UTC and rolls to tomorrow in the evening (ET),
+// which would hide trades just logged for the current session.
+function localISO(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 function filterByPeriod(trades: Trade[], period: typeof PERIODS[number]): Trade[] {
   const now = new Date()
-  const today = now.toISOString().split('T')[0]
+  const today = localISO(now)
   if (period === 'Today') return trades.filter(t => t.date === today)
   if (period === 'Week') {
     const start = new Date(now); start.setDate(now.getDate() - now.getDay())
-    return trades.filter(t => t.date >= start.toISOString().split('T')[0])
+    return trades.filter(t => t.date >= localISO(start))
   }
   if (period === 'Month') return trades.filter(t => t.date.startsWith(today.slice(0, 7)))
   if (period === 'YTD') return trades.filter(t => t.date.startsWith(today.slice(0, 4)))
@@ -118,7 +124,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '' 
       </div>
 
       {/* Stats row */}
-      <div className="grid grid-cols-6 gap-px rounded-xl overflow-hidden" style={{ border: '1px solid var(--border)' }}>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px rounded-xl overflow-hidden" style={{ border: '1px solid var(--border)' }}>
         {[
           { label: 'Trades', value: String(filtered.length), color: 'var(--text)' },
           { label: 'Net P&L', value: fmt(netPnl), color: netPnl >= 0 ? 'var(--green)' : 'var(--red)' },
@@ -135,14 +141,14 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '' 
       </div>
 
       {/* Table */}
-      <div className="rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+      <div className="rounded-xl overflow-x-auto" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <p className="font-semibold mb-1">No trades yet</p>
             <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Add your first trade to get started</p>
           </div>
         ) : (
-          <table className="w-full text-sm">
+          <table className="w-full text-sm min-w-[720px]">
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
                 {['Date', 'Symbol', 'Type', 'Side', 'Entry', 'Exit', 'Qty', 'Fees', 'Gross P&L', 'Net P&L', 'Result'].map(h => (

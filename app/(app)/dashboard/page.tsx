@@ -8,9 +8,11 @@ export default async function DashboardPage() {
 
   const { data: trades } = await supabase
     .from('trades')
-    .select('date, symbol, asset_type, side, net_pnl, gross_pnl, fees, id')
+    .select('date, time, symbol, asset_type, side, net_pnl, gross_pnl, fees, id, entry_price, stop_loss, exit_qty, point_value, created_at')
     .eq('user_id', user!.id)
     .order('date', { ascending: false })
+    .order('time', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: false })
     .limit(5000)
 
   return (

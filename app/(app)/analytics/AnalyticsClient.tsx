@@ -3,50 +3,98 @@
 import { useMemo } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell, Legend,
+  PieChart, Pie, Cell, AreaChart, Area,
 } from 'recharts'
+
 interface AnalyticsTrade {
   date: string
+  time: string | null
+  exit_time: string | null
   net_pnl: number
   gross_pnl: number
   fees: number
   asset_type: string
   side: string
   symbol: string
+  entry_price: number
+  exit_price: number
+  entry_qty: number
+  exit_qty: number
+  point_value: number
+  stop_loss: number | null
+  take_profit: number | null
+  session: string | null
+  setup_tags: string | null
 }
 
-const COLORS = ['#4ade80', '#f87171', '#facc15', '#60a5fa', '#c084fc']
+const COLORS = ['#4ade80', '#f87171', '#facc15', '#60a5fa', '#c084fc', '#f97316', '#14b8a6', '#e879f9']
 
 export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }) {
-  if (trades.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full min-h-96 text-center">
-        <h2 className="text-xl font-semibold mb-2">No trades yet</h2>
-        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-          Add trades to see detailed analytics, charts, and performance breakdowns.
-        </p>
-      </div>
-    )
-  }
-
   const wins = trades.filter(t => (t.net_pnl ?? 0) > 0)
   const losses = trades.filter(t => (t.net_pnl ?? 0) < 0)
-  const winRate = ((wins.length / trades.length) * 100).toFixed(1)
+  const winRate = trades.length ? ((wins.length / trades.length) * 100).toFixed(1) : '0.0'
   const avgWin = wins.length ? wins.reduce((s, t) => s + t.net_pnl, 0) / wins.length : 0
   const avgLoss = losses.length ? losses.reduce((s, t) => s + t.net_pnl, 0) / losses.length : 0
-  const profitFactor = losses.length
-    ? Math.abs(wins.reduce((s, t) => s + t.net_pnl, 0) / losses.reduce((s, t) => s + t.net_pnl, 0))
-    : Infinity
+  const grossProfit = wins.reduce((s, t) => s + t.net_pnl, 0)
+  const grossLoss = Math.abs(losses.reduce((s, t) => s + t.net_pnl, 0))
+  // 0/0 (no wins, no losses) is undefined → NaN → render 'N/A'; wins but no losses → ∞
+  const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : (grossProfit > 0 ? Infinity : NaN)
+  const expectancy = trades.length
+    ? trades.reduce((s, t) => s + t.net_pnl, 0) / trades.length
+    : 0
+
+  // R-Multiple calculations
+  const rMultiples = useMemo(() => {
+    return trades
+      .filter(t => t.stop_loss && t.entry_price)
+      .map(t => {
+        const risk = Math.abs(t.entry_price - t.stop_loss!) * (t.exit_qty || 1) * (t.point_value || 1)
+        return risk > 0 ? t.net_pnl / risk : 0
+      })
+  }, [trades])
+
+  const avgR = rMultiples.length ? rMultiples.reduce((s, r) => s + r, 0) / rMultiples.length : 0
+
+  // Streaks
+  const { currentStreak, maxWinStreak, maxLossStreak } = useMemo(() => {
+    let curWin = 0, curLoss = 0, maxW = 0, maxL = 0
+    for (const t of trades) {
+      if (t.net_pnl > 0) { curWin++; curLoss = 0; maxW = Math.max(maxW, curWin) }
+      else if (t.net_pnl < 0) { curLoss++; curWin = 0; maxL = Math.max(maxL, curLoss) }
+      else { curWin = 0; curLoss = 0 }
+    }
+    const last = trades[trades.length - 1]
+    const current = last ? (last.net_pnl > 0 ? curWin : last.net_pnl < 0 ? -curLoss : 0) : 0
+    return { currentStreak: current, maxWinStreak: maxW, maxLossStreak: maxL }
+  }, [trades])
+
+  // Drawdown — measured in dollars off peak cumulative P&L. There is no account-balance
+  // baseline in the data model, so a percentage would be meaningless (a near-zero peak
+  // yields absurd %); dollar drawdown is well-defined even for an all-losing account.
+  const { maxDrawdown, drawdownData } = useMemo(() => {
+    let peak = 0, equity = 0, maxDd = 0
+    const data: { date: string; equity: number; drawdown: number }[] = []
+    for (const t of trades) {
+      equity += t.net_pnl
+      peak = Math.max(peak, equity)
+      const dd = peak - equity
+      maxDd = Math.max(maxDd, dd)
+      data.push({ date: t.date, equity: parseFloat(equity.toFixed(2)), drawdown: parseFloat(dd.toFixed(2)) })
+    }
+    return { maxDrawdown: maxDd, drawdownData: data }
+  }, [trades])
 
   // P&L by day of week
   const byDow = useMemo(() => {
     const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-    const map: Record<string, number> = {}
+    const map: Record<string, { pnl: number; count: number }> = {}
     for (const t of trades) {
       const dow = days[new Date(t.date + 'T12:00:00').getDay()]
-      map[dow] = (map[dow] ?? 0) + t.net_pnl
+      if (!map[dow]) map[dow] = { pnl: 0, count: 0 }
+      map[dow].pnl += t.net_pnl
+      map[dow].count++
     }
-    return days.map(d => ({ day: d, pnl: parseFloat((map[d] ?? 0).toFixed(2)) }))
+    return days.map(d => ({ day: d, pnl: parseFloat((map[d]?.pnl ?? 0).toFixed(2)), count: map[d]?.count ?? 0 }))
   }, [trades])
 
   // P&L by asset type
@@ -66,18 +114,123 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
     return Object.entries(map).sort().map(([month, pnl]) => ({ month, pnl: parseFloat(pnl.toFixed(2)) }))
   }, [trades])
 
+  // P&L by session
+  const bySession = useMemo(() => {
+    const map: Record<string, { pnl: number; count: number; wins: number }> = {}
+    for (const t of trades) {
+      const s = t.session || 'untagged'
+      if (!map[s]) map[s] = { pnl: 0, count: 0, wins: 0 }
+      map[s].pnl += t.net_pnl
+      map[s].count++
+      if (t.net_pnl > 0) map[s].wins++
+    }
+    return Object.entries(map).map(([session, d]) => ({
+      session: session === 'rth' ? 'RTH' : session.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+      pnl: parseFloat(d.pnl.toFixed(2)),
+      count: d.count,
+      winRate: parseFloat(((d.wins / d.count) * 100).toFixed(1)),
+    }))
+  }, [trades])
+
+  // P&L by setup tag
+  const byTag = useMemo(() => {
+    const map: Record<string, { pnl: number; count: number; wins: number }> = {}
+    for (const t of trades) {
+      if (!t.setup_tags) continue
+      const tags = t.setup_tags.split(',').map(s => s.trim()).filter(Boolean)
+      for (const tag of tags) {
+        if (!map[tag]) map[tag] = { pnl: 0, count: 0, wins: 0 }
+        map[tag].pnl += t.net_pnl
+        map[tag].count++
+        if (t.net_pnl > 0) map[tag].wins++
+      }
+    }
+    return Object.entries(map)
+      .map(([tag, d]) => ({
+        tag,
+        pnl: parseFloat(d.pnl.toFixed(2)),
+        count: d.count,
+        winRate: parseFloat(((d.wins / d.count) * 100).toFixed(1)),
+      }))
+      .sort((a, b) => b.pnl - a.pnl)
+  }, [trades])
+
+  // R-Multiple distribution (histogram)
+  const rDistribution = useMemo(() => {
+    if (rMultiples.length === 0) return []
+    const buckets: Record<string, number> = {}
+    for (const r of rMultiples) {
+      const bucket = r < -3 ? '<-3R' : r >= 3 ? '3R+' : `${Math.floor(r)}R`
+      buckets[bucket] = (buckets[bucket] ?? 0) + 1
+    }
+    const order = ['<-3R', '-3R', '-2R', '-1R', '0R', '1R', '2R', '3R+']
+    return order.filter(k => buckets[k]).map(label => ({ label, count: buckets[label] ?? 0 }))
+  }, [rMultiples])
+
+  // Time of day heatmap
+  const byHour = useMemo(() => {
+    const map: Record<number, { pnl: number; count: number }> = {}
+    for (const t of trades) {
+      if (!t.time) continue
+      const hour = parseInt(t.time.split(':')[0], 10)
+      if (!map[hour]) map[hour] = { pnl: 0, count: 0 }
+      map[hour].pnl += t.net_pnl
+      map[hour].count++
+    }
+    const hours: { hour: string; pnl: number; count: number }[] = []
+    for (let h = 4; h <= 20; h++) {
+      if (map[h]) {
+        hours.push({
+          hour: `${h > 12 ? h - 12 : h}${h >= 12 ? 'pm' : 'am'}`,
+          pnl: parseFloat(map[h].pnl.toFixed(2)),
+          count: map[h].count,
+        })
+      }
+    }
+    return hours
+  }, [trades])
+
+  // Trade duration
+  const durationStats = useMemo(() => {
+    const durations: number[] = []
+    for (const t of trades) {
+      if (!t.time || !t.exit_time) continue
+      const [eh, em] = t.time.split(':').map(Number)
+      const [xh, xm] = t.exit_time.split(':').map(Number)
+      const mins = (xh * 60 + xm) - (eh * 60 + em)
+      if (mins > 0) durations.push(mins)
+    }
+    if (durations.length === 0) return null
+    const avg = durations.reduce((s, d) => s + d, 0) / durations.length
+    const shortest = Math.min(...durations)
+    const longest = Math.max(...durations)
+    return { avg: Math.round(avg), shortest, longest, count: durations.length }
+  }, [trades])
+
   const fmt = (n: number) => `${n >= 0 ? '+' : ''}$${n.toFixed(2)}`
   const tooltipStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }
 
+  // Empty state — placed AFTER all hooks so hook order is stable across renders (Rules of Hooks)
+  if (trades.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full min-h-96 text-center">
+        <h2 className="text-xl font-semibold mb-2">No trades yet</h2>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+          Add trades to see detailed analytics, charts, and performance breakdowns.
+        </p>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-6">
-      {/* Key metrics */}
+      {/* Key metrics - row 1 */}
       <div className="grid grid-cols-4 gap-4">
         {[
-          { label: 'Win Rate', value: `${winRate}%` },
-          { label: 'Avg Win', value: fmt(avgWin), color: 'var(--green)' },
-          { label: 'Avg Loss', value: fmt(avgLoss), color: 'var(--red)' },
-          { label: 'Profit Factor', value: isFinite(profitFactor) ? profitFactor.toFixed(2) : '∞' },
+          { label: 'Win Rate', value: `${winRate}%`, color: parseFloat(winRate) >= 50 ? 'var(--green)' : 'var(--red)' },
+          { label: 'Profit Factor', value: Number.isNaN(profitFactor) ? 'N/A' : isFinite(profitFactor) ? profitFactor.toFixed(2) : '∞' },
+          { label: 'Expectancy', value: fmt(expectancy), color: expectancy >= 0 ? 'var(--green)' : 'var(--red)' },
+          { label: 'Max Drawdown', value: `-$${maxDrawdown.toFixed(2)}`, color: 'var(--red)' },
         ].map(s => (
           <div key={s.label} className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
             <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>{s.label}</p>
@@ -85,6 +238,39 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
           </div>
         ))}
       </div>
+
+      {/* Key metrics - row 2 */}
+      <div className="grid grid-cols-4 gap-4">
+        {[
+          { label: 'Avg Win', value: fmt(avgWin), color: 'var(--green)' },
+          { label: 'Avg Loss', value: fmt(avgLoss), color: 'var(--red)' },
+          { label: 'Avg R-Multiple', value: rMultiples.length ? `${avgR >= 0 ? '+' : ''}${avgR.toFixed(2)}R` : 'N/A', color: avgR >= 0 ? 'var(--green)' : 'var(--red)' },
+          { label: 'Streaks', value: currentStreak > 0 ? `${currentStreak}W` : currentStreak < 0 ? `${Math.abs(currentStreak)}L` : '0', sub: `Best: ${maxWinStreak}W / Worst: ${maxLossStreak}L`, color: currentStreak > 0 ? 'var(--green)' : currentStreak < 0 ? 'var(--red)' : 'var(--text)' },
+        ].map(s => (
+          <div key={s.label} className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+            <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>{s.label}</p>
+            <p className="text-2xl font-semibold" style={{ color: s.color ?? 'var(--text)' }}>{s.value}</p>
+            {'sub' in s && s.sub && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{s.sub}</p>}
+          </div>
+        ))}
+      </div>
+
+      {/* Duration stats */}
+      {durationStats && (
+        <div className="grid grid-cols-4 gap-4">
+          {[
+            { label: 'Avg Duration', value: `${durationStats.avg}m` },
+            { label: 'Shortest', value: `${durationStats.shortest}m` },
+            { label: 'Longest', value: `${durationStats.longest}m` },
+            { label: 'Trades w/ Duration', value: String(durationStats.count) },
+          ].map(s => (
+            <div key={s.label} className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+              <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>{s.label}</p>
+              <p className="text-2xl font-semibold">{s.value}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Monthly P&L bar chart */}
       <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
@@ -103,6 +289,38 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
         </ResponsiveContainer>
       </div>
 
+      {/* Equity Curve + Drawdown */}
+      <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+        <h3 className="text-sm font-semibold mb-4">Equity Curve & Drawdown</h3>
+        <ResponsiveContainer width="100%" height={220}>
+          <AreaChart data={drawdownData}>
+            <defs>
+              <linearGradient id="eqGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="#4ade80" stopOpacity={0.15} />
+                <stop offset="95%" stopColor="#4ade80" stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+            <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={60} tickFormatter={v => `$${v}`} />
+            <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => [`$${Number(v).toFixed(2)}`, name === 'equity' ? 'Equity' : 'Drawdown']} />
+            <Area type="monotone" dataKey="equity" stroke="#4ade80" strokeWidth={2} fill="url(#eqGrad)" />
+          </AreaChart>
+        </ResponsiveContainer>
+        <ResponsiveContainer width="100%" height={80}>
+          <AreaChart data={drawdownData}>
+            <defs>
+              <linearGradient id="ddGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="#f87171" stopOpacity={0.3} />
+                <stop offset="95%" stopColor="#f87171" stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <XAxis dataKey="date" hide />
+            <YAxis tick={{ fontSize: 10, fill: '#6b7280' }} axisLine={false} tickLine={false} width={60} reversed tickFormatter={v => `$${v}`} />
+            <Area type="monotone" dataKey="drawdown" stroke="#f87171" strokeWidth={1.5} fill="url(#ddGrad)" />
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
+
       <div className="grid grid-cols-2 gap-6">
         {/* P&L by day of week */}
         <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
@@ -111,7 +329,7 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
             <BarChart data={byDow}>
               <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
               <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={v => `$${v}`} width={55} />
-              <Tooltip contentStyle={tooltipStyle} formatter={(v) => [fmt(Number(v)), 'Net P&L']} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(v, _, entry) => [`${fmt(Number(v))} (${(entry as unknown as { payload: { count: number } }).payload.count} trades)`, 'Net P&L']} />
               <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
                 {byDow.map((entry, i) => (
                   <Cell key={i} fill={entry.pnl >= 0 ? '#4ade80' : '#f87171'} />
@@ -134,6 +352,112 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
           </ResponsiveContainer>
         </div>
       </div>
+
+      {/* P&L by Session */}
+      {bySession.length > 0 && bySession.some(s => s.session !== 'Untagged') && (
+        <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <h3 className="text-sm font-semibold mb-4">P&L by Session</h3>
+          <div className="grid grid-cols-2 gap-6">
+            <ResponsiveContainer width="100%" height={200}>
+              <BarChart data={bySession}>
+                <XAxis dataKey="session" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={v => `$${v}`} width={55} />
+                <Tooltip contentStyle={tooltipStyle} formatter={(v, _, entry) => { const p = (entry as unknown as { payload: { count: number; winRate: number } }).payload; return [`${fmt(Number(v))} (${p.count} trades, ${p.winRate}% WR)`, 'Net P&L'] }} />
+                <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
+                  {bySession.map((entry, i) => (
+                    <Cell key={i} fill={entry.pnl >= 0 ? '#4ade80' : '#f87171'} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+            <div className="space-y-2">
+              {bySession.map(s => (
+                <div key={s.session} className="flex items-center justify-between px-4 py-2.5 rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+                  <div>
+                    <p className="text-sm font-semibold">{s.session}</p>
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{s.count} trades</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-semibold" style={{ color: s.pnl >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmt(s.pnl)}</p>
+                    <p className="text-xs" style={{ color: s.winRate >= 50 ? 'var(--green)' : 'var(--red)' }}>{s.winRate}% WR</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Time of Day P&L */}
+      {byHour.length > 0 && (
+        <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <h3 className="text-sm font-semibold mb-4">P&L by Time of Day</h3>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart data={byHour}>
+              <XAxis dataKey="hour" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={v => `$${v}`} width={55} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(v, _, entry) => [`${fmt(Number(v))} (${(entry as unknown as { payload: { count: number } }).payload.count} trades)`, 'Net P&L']} />
+              <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
+                {byHour.map((entry, i) => (
+                  <Cell key={i} fill={entry.pnl >= 0 ? '#4ade80' : '#f87171'} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+
+      {/* R-Multiple Distribution */}
+      {rDistribution.length > 0 && (
+        <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <h3 className="text-sm font-semibold mb-4">R-Multiple Distribution</h3>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart data={rDistribution}>
+              <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(v) => [`${v} trades`, 'Count']} />
+              <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+                {rDistribution.map((entry, i) => (
+                  <Cell key={i} fill={entry.label.startsWith('-') || entry.label.startsWith('<') ? '#f87171' : '#4ade80'} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+
+      {/* P&L by Setup Tag */}
+      {byTag.length > 0 && (
+        <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <h3 className="text-sm font-semibold mb-4">P&L by Setup Tag</h3>
+          <div className="space-y-2">
+            {byTag.map(t => {
+              const maxPnl = Math.max(...byTag.map(x => Math.abs(x.pnl)), 1)
+              const width = Math.min(Math.abs(t.pnl) / maxPnl * 100, 100)
+              return (
+                <div key={t.tag} className="flex items-center gap-3">
+                  <span className="text-sm w-40 truncate shrink-0">{t.tag}</span>
+                  <div className="flex-1 h-7 rounded relative" style={{ background: 'var(--bg)' }}>
+                    <div
+                      className="absolute top-0 h-full rounded"
+                      style={{
+                        width: `${width}%`,
+                        background: t.pnl >= 0 ? 'rgba(74,222,128,0.25)' : 'rgba(248,113,113,0.25)',
+                        left: t.pnl >= 0 ? 0 : undefined,
+                        right: t.pnl < 0 ? 0 : undefined,
+                      }}
+                    />
+                    <div className="absolute inset-0 flex items-center px-2 justify-between">
+                      <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{t.count} trades ({t.winRate}% WR)</span>
+                      <span className="text-xs font-semibold" style={{ color: t.pnl >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmt(t.pnl)}</span>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

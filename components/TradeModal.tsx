@@ -32,7 +32,7 @@ const FUTURES_PRESETS: Record<string, number> = {
   MES: 5, ES: 50,
   MNQ: 2, NQ: 20,
   MYM: 0.5, YM: 5,
-  M2K: 10, RTY: 50,
+  M2K: 5, RTY: 50,
   MCL: 100, CL: 1000,
   MGC: 10, GC: 100,
 }
@@ -67,8 +67,11 @@ function defaultForm(trade?: Trade): TradeFormData {
     }
   }
   const now = new Date()
+  // Use LOCAL date components — toISOString() returns UTC, which rolls to tomorrow
+  // for US traders logging evening sessions, saving trades under the wrong calendar day.
+  const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   return {
-    date: now.toISOString().split('T')[0],
+    date: localDate,
     time: now.toTimeString().slice(0, 5),
     symbol: '',
     asset_type: 'futures',
@@ -140,6 +143,18 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
 
   async function handleSave() {
     if (!form.symbol.trim()) { setError('Symbol is required'); return }
+    // Validate prices/qty instead of silently coercing blanks to 0 (which fabricates a
+    // huge fake loss when exit is left empty and corrupts every downstream analytic).
+    const entryPrice = parseFloat(form.entry_price)
+    const exitPrice = parseFloat(form.exit_price)
+    const entryQty = parseFloat(form.entry_qty)
+    const exitQty = parseFloat(form.exit_qty)
+    if (!Number.isFinite(entryPrice)) { setError('Entry price is required'); return }
+    if (!Number.isFinite(exitPrice)) { setError('Exit price is required (closed trades only)'); return }
+    if (!Number.isFinite(entryQty) || entryQty < 1) { setError('Entry quantity must be at least 1'); return }
+    if (!Number.isFinite(exitQty) || exitQty < 1) { setError('Exit quantity must be at least 1'); return }
+    // Partial scale-in/out is not representable in the single-leg model; require a matched round-trip.
+    if (entryQty !== exitQty) { setError('Entry and exit quantity must match for a closed trade'); return }
     setSaving(true)
     setError('')
     const { data: { user } } = await supabase.auth.getUser()
@@ -162,8 +177,8 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       point_value: parseFloat(form.point_value) || 1,
       gross_pnl: gross,
       net_pnl: net,
-      stop_loss: parseFloat(form.stop_loss) || null,
-      take_profit: parseFloat(form.take_profit) || null,
+      stop_loss: form.stop_loss.trim() !== '' && Number.isFinite(parseFloat(form.stop_loss)) ? parseFloat(form.stop_loss) : null,
+      take_profit: form.take_profit.trim() !== '' && Number.isFinite(parseFloat(form.take_profit)) ? parseFloat(form.take_profit) : null,
       exit_time: form.exit_time || null,
       session: form.session || null,
       setup_tags: form.setup_tags || null,
@@ -208,9 +223,15 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   const labelStyle = { color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }
   const sectionStyle = { borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 4 }
 
+  function handleKeyDown(e: React.KeyboardEvent) {
+    if (e.key === 'Escape') { onClose() }
+    // Cmd/Ctrl+Enter saves (plain Enter is unsafe amid number inputs)
+    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving) { handleSave() }
+  }
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }}>
-      <div className="relative flex flex-col w-full max-w-lg max-h-[90vh] rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }} onClick={onClose} onKeyDown={handleKeyDown}>
+      <div className="relative flex flex-col w-full max-w-lg max-h-[90vh] rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }} onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
           <h2 className="font-semibold text-lg">{isEditing ? 'Edit Trade' : 'New Trade'}</h2>
@@ -259,7 +280,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label style={labelStyle}>Symbol</label>
-                <input type="text" value={form.symbol} onChange={e => set('symbol', e.target.value)} placeholder="e.g. MNQ, SPY" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                <input type="text" autoFocus value={form.symbol} onChange={e => set('symbol', e.target.value)} placeholder="e.g. MNQ, SPY" className="w-full px-3 py-2 text-sm" style={inputStyle} />
               </div>
               <div className="space-y-1">
                 <label style={labelStyle}>Exit Time</label>
