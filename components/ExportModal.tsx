@@ -1,0 +1,220 @@
+'use client'
+
+import { useState } from 'react'
+import { X, Download } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+
+type ExportScope = 'trades' | 'journal' | 'both'
+type ExportFormat = 'csv' | 'json'
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+function monthRange(year: number, month: number): { from: string; to: string } {
+  const from = `${year}-${String(month + 1).padStart(2, '0')}-01`
+  const lastDay = new Date(year, month + 1, 0).getDate()
+  const to = `${year}-${String(month + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+  return { from, to }
+}
+
+function toCSV(rows: Record<string, unknown>[]): string {
+  if (rows.length === 0) return ''
+  const headers = Object.keys(rows[0])
+  const lines = [headers.join(',')]
+  for (const row of rows) {
+    lines.push(headers.map(h => {
+      const v = row[h]
+      if (v == null) return ''
+      const s = String(v)
+      return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s
+    }).join(','))
+  }
+  return lines.join('\n')
+}
+
+function triggerDownload(content: string, filename: string, mime: string) {
+  const blob = new Blob([content], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  // Revoke on the next tick — revoking synchronously can cancel the download in
+  // some browsers before it starts.
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove() }, 0)
+}
+
+export default function ExportModal({ onClose }: { onClose: () => void }) {
+  const now = new Date()
+  const [year, setYear] = useState(now.getFullYear())
+  const [month, setMonth] = useState(now.getMonth())
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
+  const [scope, setScope] = useState<ExportScope>('both')
+  const [format, setFormat] = useState<ExportFormat>('csv')
+  const [useCustom, setUseCustom] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [error, setError] = useState('')
+  const supabase = createClient()
+
+  function selectMonth(m: number) {
+    setMonth(m)
+    setUseCustom(false)
+  }
+
+  async function handleExport() {
+    setExporting(true)
+    setError('')
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { setError('Not authenticated'); setExporting(false); return }
+
+    const range = useCustom ? { from: fromDate, to: toDate } : monthRange(year, month)
+    if (!range.from || !range.to) { setError('Select a date range'); setExporting(false); return }
+
+    const result: Record<string, unknown> = { exported_at: new Date().toISOString(), from: range.from, to: range.to }
+
+    if (scope === 'trades' || scope === 'both') {
+      const { data: trades, error: err } = await supabase
+        .from('trades')
+        .select('*')
+        .eq('user_id', user.id)
+        .gte('date', range.from)
+        .lte('date', range.to)
+        .order('date', { ascending: true })
+        .order('time', { ascending: true, nullsFirst: true })
+        .order('created_at', { ascending: true })
+      if (err) { setError(err.message); setExporting(false); return }
+      result.trades = trades ?? []
+    }
+
+    if (scope === 'journal' || scope === 'both') {
+      const { data: entries, error: err } = await supabase
+        .from('journal_entries')
+        .select('*')
+        .eq('user_id', user.id)
+        .gte('date', range.from)
+        .lte('date', range.to)
+        .order('date', { ascending: true })
+      if (err) { setError(err.message); setExporting(false); return }
+      result.journal = entries ?? []
+    }
+
+    const label = useCustom ? `${range.from}_${range.to}` : `${year}-${String(month + 1).padStart(2, '0')}`
+
+    if (format === 'json') {
+      triggerDownload(JSON.stringify(result, null, 2), `trading-journal-${label}.json`, 'application/json')
+    } else {
+      if (scope === 'journal') {
+        triggerDownload(toCSV(result.journal as Record<string, unknown>[]), `journal-${label}.csv`, 'text/csv')
+      } else {
+        triggerDownload(toCSV(result.trades as Record<string, unknown>[]), `trades-${label}.csv`, 'text/csv')
+        if (scope === 'both' && (result.journal as unknown[]).length > 0) {
+          // Stagger the second download — back-to-back programmatic downloads in the
+          // same tick get suppressed by browsers. Journal lands as a separate CSV.
+          const journalCsv = toCSV(result.journal as Record<string, unknown>[])
+          setTimeout(() => triggerDownload(journalCsv, `journal-${label}.csv`, 'text/csv'), 350)
+        }
+      }
+    }
+
+    setExporting(false)
+    onClose()
+  }
+
+  const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
+  const labelStyle = { color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }} onClick={onClose}>
+      <div className="relative w-full max-w-md rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }} onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 py-4" style={{ borderBottom: '1px solid var(--border)' }}>
+          <h2 className="font-semibold text-lg flex items-center gap-2"><Download size={18} /> Export Data</h2>
+          <button onClick={onClose} className="p-1 rounded hover:opacity-70"><X size={18} /></button>
+        </div>
+
+        <div className="px-6 py-5 space-y-5">
+          {/* Year + month picker */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label style={labelStyle}>Month</label>
+              <div className="flex items-center gap-2">
+                <button onClick={() => setYear(y => y - 1)} className="px-2 py-1 rounded text-xs" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>←</button>
+                <span className="text-sm font-semibold w-12 text-center">{year}</span>
+                <button onClick={() => setYear(y => y + 1)} className="px-2 py-1 rounded text-xs" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>→</button>
+              </div>
+            </div>
+            <div className="grid grid-cols-6 gap-1">
+              {MONTH_NAMES.map((name, i) => (
+                <button key={name} onClick={() => selectMonth(i)}
+                  className="py-1.5 rounded text-xs font-semibold transition-colors"
+                  style={{ background: !useCustom && month === i ? 'var(--green)' : 'var(--bg)', color: !useCustom && month === i ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  {name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Custom range toggle */}
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 cursor-pointer select-none">
+              <input type="checkbox" checked={useCustom} onChange={e => setUseCustom(e.target.checked)} />
+              <span className="text-sm">Custom date range</span>
+            </label>
+            {useCustom && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label style={labelStyle}>From</label>
+                  <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                </div>
+                <div className="space-y-1">
+                  <label style={labelStyle}>To</label>
+                  <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* What to export */}
+          <div className="space-y-1.5">
+            <label style={labelStyle}>Include</label>
+            <div className="flex gap-1">
+              {([['both', 'Trades + Journal'], ['trades', 'Trades Only'], ['journal', 'Journal Only']] as const).map(([v, l]) => (
+                <button key={v} onClick={() => setScope(v)}
+                  className="flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors"
+                  style={{ background: scope === v ? 'var(--green)' : 'var(--bg)', color: scope === v ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Format */}
+          <div className="space-y-1.5">
+            <label style={labelStyle}>Format</label>
+            <div className="flex gap-1">
+              {([['csv', 'CSV'], ['json', 'JSON']] as const).map(([v, l]) => (
+                <button key={v} onClick={() => setFormat(v)}
+                  className="flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors"
+                  style={{ background: format === v ? 'var(--green)' : 'var(--bg)', color: format === v ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              {format === 'json' ? 'Single file with trades + journal. Paste into Claude for AI review.' : 'One CSV per type. Works with Excel/Google Sheets.'}
+            </p>
+          </div>
+
+          {error && <p className="text-sm" style={{ color: 'var(--red)' }}>{error}</p>}
+        </div>
+
+        <div className="flex justify-end gap-3 px-6 py-4" style={{ borderTop: '1px solid var(--border)' }}>
+          <button onClick={onClose} className="px-5 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>Cancel</button>
+          <button onClick={handleExport} disabled={exporting} className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+            {exporting ? 'Exporting...' : 'Export'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
