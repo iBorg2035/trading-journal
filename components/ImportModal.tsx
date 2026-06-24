@@ -1,0 +1,387 @@
+'use client'
+
+import { useState, useRef } from 'react'
+import { X, Upload, AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { useRouter } from 'next/navigation'
+
+interface ParsedRow {
+  date: string
+  time: string | null
+  symbol: string
+  asset_type: string
+  side: string
+  entry_price: number
+  exit_price: number
+  entry_qty: number
+  exit_qty: number
+  fees: number
+  point_value: number
+  stop_loss: number | null
+  take_profit: number | null
+  exit_time: string | null
+  session: string | null
+  setup_tags: string | null
+  strategy: string | null
+  emotion: string | null
+  exit_reason: string | null
+  notes: string | null
+  mae_price: number | null
+  mfe_price: number | null
+}
+
+interface ParseResult {
+  rows: ParsedRow[]
+  warnings: string[]
+  errors: string[]
+}
+
+function parseCSV(text: string): string[][] {
+  const rows: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let inQuote = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (inQuote) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++ }
+      else if (c === '"') inQuote = false
+      else cell += c
+    } else {
+      if (c === '"') inQuote = true
+      else if (c === ',') { row.push(cell.trim()); cell = '' }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++
+        row.push(cell.trim()); cell = ''
+        if (row.some(c => c !== '')) rows.push(row)
+        row = []
+      } else cell += c
+    }
+  }
+  row.push(cell.trim())
+  if (row.some(c => c !== '')) rows.push(row)
+  return rows
+}
+
+const VALID_ASSET_TYPES = ['options', 'futures', 'stocks', 'crypto', 'bets']
+const VALID_SIDES = ['long', 'short']
+const VALID_SESSIONS = ['pre-market', 'rth', 'after-hours', 'overnight']
+const VALID_EMOTIONS = ['great', 'good', 'neutral', 'bad', 'terrible']
+
+function normalize(headers: string[]): Map<string, number> {
+  const map = new Map<string, number>()
+  const aliases: Record<string, string[]> = {
+    date: ['date', 'trade_date', 'tradedate'],
+    time: ['time', 'entry_time', 'entrytime'],
+    symbol: ['symbol', 'ticker', 'instrument'],
+    asset_type: ['asset_type', 'assettype', 'type', 'asset'],
+    side: ['side', 'direction'],
+    entry_price: ['entry_price', 'entryprice', 'entry', 'open_price', 'openprice'],
+    exit_price: ['exit_price', 'exitprice', 'exit', 'close_price', 'closeprice'],
+    entry_qty: ['entry_qty', 'entryqty', 'qty', 'quantity', 'contracts', 'size'],
+    exit_qty: ['exit_qty', 'exitqty'],
+    fees: ['fees', 'commission', 'commissions', 'fee'],
+    point_value: ['point_value', 'pointvalue', 'multiplier'],
+    stop_loss: ['stop_loss', 'stoploss', 'stop', 'sl'],
+    take_profit: ['take_profit', 'takeprofit', 'target', 'tp'],
+    exit_time: ['exit_time', 'exittime', 'close_time'],
+    session: ['session'],
+    setup_tags: ['setup_tags', 'setuptags', 'tags', 'setup'],
+    strategy: ['strategy'],
+    emotion: ['emotion', 'mood'],
+    exit_reason: ['exit_reason', 'exitreason', 'reason'],
+    notes: ['notes', 'note', 'comment', 'comments'],
+    net_pnl: ['net_pnl', 'netpnl', 'pnl', 'net_p&l', 'net p&l', 'profit', 'net'],
+    gross_pnl: ['gross_pnl', 'grosspnl', 'gross_p&l', 'gross p&l', 'gross'],
+    mae_price: ['mae_price', 'maeprice', 'mae'],
+    mfe_price: ['mfe_price', 'mfeprice', 'mfe'],
+  }
+  for (const [field, names] of Object.entries(aliases)) {
+    for (let i = 0; i < headers.length; i++) {
+      const h = headers[i].toLowerCase().replace(/[\s-]/g, '_')
+      if (names.includes(h)) { map.set(field, i); break }
+    }
+  }
+  return map
+}
+
+function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseResult {
+  const rows: ParsedRow[] = []
+  const warnings: string[] = []
+  const errors: string[] = []
+
+  const get = (row: string[], field: string): string => {
+    const idx = headerMap.get(field)
+    return idx !== undefined && idx < row.length ? row[idx] : ''
+  }
+  const num = (v: string): number | null => {
+    if (v === '') return null
+    const n = parseFloat(v)
+    return Number.isFinite(n) ? n : null
+  }
+
+  for (let i = 0; i < csvRows.length; i++) {
+    const row = csvRows[i]
+    const lineNum = i + 2 // +1 for 0-index, +1 for header row
+
+    const date = get(row, 'date')
+    const symbol = get(row, 'symbol')
+    if (!date) { errors.push(`Row ${lineNum}: missing date`); continue }
+    if (!symbol) { errors.push(`Row ${lineNum}: missing symbol`); continue }
+
+    const entryPrice = num(get(row, 'entry_price'))
+    const exitPrice = num(get(row, 'exit_price'))
+    if (entryPrice == null) { errors.push(`Row ${lineNum}: missing/invalid entry price`); continue }
+    if (exitPrice == null) { errors.push(`Row ${lineNum}: missing/invalid exit price`); continue }
+
+    let assetType = get(row, 'asset_type').toLowerCase()
+    if (!assetType) assetType = 'futures'
+    if (!VALID_ASSET_TYPES.includes(assetType)) {
+      warnings.push(`Row ${lineNum}: unknown asset type "${assetType}", defaulting to futures`)
+      assetType = 'futures'
+    }
+
+    let side = get(row, 'side').toLowerCase()
+    if (!side) {
+      // Infer from P&L or prices
+      const pnl = num(get(row, 'net_pnl'))
+      side = pnl != null ? (pnl >= 0 ? (exitPrice >= entryPrice ? 'long' : 'short') : (exitPrice < entryPrice ? 'long' : 'short')) : 'long'
+      warnings.push(`Row ${lineNum}: no side, inferred "${side}"`)
+    }
+    if (!VALID_SIDES.includes(side)) { side = 'long'; warnings.push(`Row ${lineNum}: invalid side, defaulting to long`) }
+
+    const entryQty = num(get(row, 'entry_qty')) ?? 1
+    const exitQty = num(get(row, 'exit_qty')) ?? entryQty
+    const fees = num(get(row, 'fees')) ?? 0
+    const pointValue = num(get(row, 'point_value')) ?? 1
+
+    const session = get(row, 'session').toLowerCase()
+    const emotion = get(row, 'emotion').toLowerCase()
+
+    rows.push({
+      date,
+      time: get(row, 'time') || null,
+      symbol: symbol.toUpperCase(),
+      asset_type: assetType,
+      side,
+      entry_price: entryPrice,
+      exit_price: exitPrice,
+      entry_qty: entryQty,
+      exit_qty: exitQty,
+      fees,
+      point_value: pointValue,
+      stop_loss: num(get(row, 'stop_loss')),
+      take_profit: num(get(row, 'take_profit')),
+      exit_time: get(row, 'exit_time') || null,
+      session: VALID_SESSIONS.includes(session) ? session : null,
+      setup_tags: get(row, 'setup_tags') || null,
+      strategy: get(row, 'strategy') || null,
+      emotion: VALID_EMOTIONS.includes(emotion) ? emotion : null,
+      exit_reason: get(row, 'exit_reason') || null,
+      notes: get(row, 'notes') || null,
+      mae_price: num(get(row, 'mae_price')),
+      mfe_price: num(get(row, 'mfe_price')),
+    })
+  }
+
+  return { rows, warnings, errors }
+}
+
+function computePnl(row: ParsedRow): { gross: number; net: number } {
+  const pv = row.point_value || 1
+  const gross = row.side === 'long'
+    ? (row.exit_price - row.entry_price) * row.exit_qty * pv
+    : (row.entry_price - row.exit_price) * row.exit_qty * pv
+  return { gross: Math.round(gross * 100) / 100, net: Math.round((gross - row.fees) * 100) / 100 }
+}
+
+export default function ImportModal({ onClose }: { onClose: () => void }) {
+  const supabase = createClient()
+  const router = useRouter()
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [parsed, setParsed] = useState<ParseResult | null>(null)
+  const [, setHeaderMap] = useState<Map<string, number> | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [done, setDone] = useState<{ count: number } | null>(null)
+  const [error, setError] = useState('')
+
+  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setError('')
+    setParsed(null)
+    const reader = new FileReader()
+    reader.onload = () => {
+      const text = reader.result as string
+      const csvRows = parseCSV(text)
+      if (csvRows.length < 2) { setError('CSV must have a header row and at least one data row'); return }
+      const headers = csvRows[0]
+      const hMap = normalize(headers)
+      if (!hMap.has('date') || !hMap.has('symbol')) {
+        setError('CSV must have at least "date" and "symbol" columns')
+        return
+      }
+      setHeaderMap(hMap)
+      setParsed(parseRows(csvRows.slice(1), hMap))
+    }
+    reader.readAsText(file)
+  }
+
+  async function handleImport() {
+    if (!parsed || parsed.rows.length === 0) return
+    setImporting(true)
+    setError('')
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { setError('Not authenticated'); setImporting(false); return }
+
+    const payloads = parsed.rows.map(row => {
+      const { gross, net } = computePnl(row)
+      return {
+        user_id: user.id,
+        ...row,
+        gross_pnl: gross,
+        net_pnl: net,
+      }
+    })
+
+    // Batch insert in chunks of 100
+    let inserted = 0
+    for (let i = 0; i < payloads.length; i += 100) {
+      const chunk = payloads.slice(i, i + 100)
+      const { error: err } = await supabase.from('trades').insert(chunk)
+      if (err) { setError(`Error at row ${i + 1}: ${err.message}`); setImporting(false); return }
+      inserted += chunk.length
+    }
+
+    setImporting(false)
+    setDone({ count: inserted })
+    router.refresh()
+  }
+
+  const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+  const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }} onClick={onClose}>
+      <div className="relative flex flex-col w-full max-w-2xl max-h-[85vh] rounded-xl overflow-hidden" style={cardStyle} onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 py-4 shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
+          <h2 className="font-semibold text-lg flex items-center gap-2"><Upload size={18} /> Import Trades</h2>
+          <button onClick={onClose} className="p-1 rounded hover:opacity-70"><X size={18} /></button>
+        </div>
+
+        <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4">
+          {done ? (
+            <div className="flex flex-col items-center py-8 text-center">
+              <CheckCircle2 size={48} style={{ color: 'var(--green)' }} />
+              <h3 className="text-lg font-semibold mt-4">Imported {done.count} trades</h3>
+              <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>Your trade log has been updated.</p>
+              <button onClick={onClose} className="mt-6 px-6 py-2 rounded-lg text-sm font-semibold" style={{ background: 'var(--green)', color: '#000' }}>
+                Done
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* File upload */}
+              <div className="space-y-2">
+                <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                  Upload a CSV with your trades. Required columns: <strong>date</strong>, <strong>symbol</strong>, <strong>entry_price</strong>, <strong>exit_price</strong>.
+                  Optional: time, side, asset_type, entry_qty, exit_qty, fees, point_value, stop_loss, take_profit, session, setup_tags, strategy, notes, mae_price, mfe_price.
+                </p>
+                <div
+                  className="flex flex-col items-center justify-center py-8 rounded-xl cursor-pointer transition-opacity hover:opacity-80"
+                  style={{ background: 'var(--bg)', border: '2px dashed var(--border)' }}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  <Upload size={24} style={{ color: 'var(--text-muted)' }} />
+                  <p className="text-sm mt-2 font-semibold">Click to select CSV file</p>
+                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>or drag and drop</p>
+                </div>
+                <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={handleFile} />
+              </div>
+
+              {/* Parse results */}
+              {parsed && (
+                <>
+                  {parsed.errors.length > 0 && (
+                    <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(248,113,113,0.1)', border: '1px solid var(--red)' }}>
+                      <p className="text-sm font-semibold flex items-center gap-1.5" style={{ color: 'var(--red)' }}>
+                        <AlertTriangle size={14} /> {parsed.errors.length} rows skipped
+                      </p>
+                      <div className="text-xs space-y-0.5 max-h-24 overflow-y-auto" style={{ color: 'var(--text-muted)' }}>
+                        {parsed.errors.slice(0, 10).map((e, i) => <p key={i}>{e}</p>)}
+                        {parsed.errors.length > 10 && <p>…and {parsed.errors.length - 10} more</p>}
+                      </div>
+                    </div>
+                  )}
+
+                  {parsed.warnings.length > 0 && (
+                    <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(250,204,21,0.1)', border: '1px solid #facc15' }}>
+                      <p className="text-sm font-semibold flex items-center gap-1.5" style={{ color: '#facc15' }}>
+                        <AlertTriangle size={14} /> {parsed.warnings.length} warnings
+                      </p>
+                      <div className="text-xs space-y-0.5 max-h-24 overflow-y-auto" style={{ color: 'var(--text-muted)' }}>
+                        {parsed.warnings.slice(0, 10).map((w, i) => <p key={i}>{w}</p>)}
+                        {parsed.warnings.length > 10 && <p>…and {parsed.warnings.length - 10} more</p>}
+                      </div>
+                    </div>
+                  )}
+
+                  {parsed.rows.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-sm font-semibold">{parsed.rows.length} trades ready to import</p>
+                      <div className="rounded-lg overflow-x-auto" style={{ border: '1px solid var(--border)' }}>
+                        <table className="w-full text-xs min-w-[600px]">
+                          <thead>
+                            <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                              {['Date', 'Symbol', 'Side', 'Entry', 'Exit', 'Qty', 'Fees', 'Net P&L'].map(h => (
+                                <th key={h} className="px-3 py-2 text-left" style={{ color: 'var(--text-muted)' }}>{h}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {parsed.rows.slice(0, 20).map((r, i) => {
+                              const { net } = computePnl(r)
+                              return (
+                                <tr key={i} style={{ borderBottom: '1px solid var(--border)' }}>
+                                  <td className="px-3 py-2">{r.date}</td>
+                                  <td className="px-3 py-2 font-semibold">{r.symbol}</td>
+                                  <td className="px-3 py-2 uppercase" style={{ color: r.side === 'long' ? 'var(--green)' : 'var(--red)' }}>{r.side}</td>
+                                  <td className="px-3 py-2">${r.entry_price}</td>
+                                  <td className="px-3 py-2">${r.exit_price}</td>
+                                  <td className="px-3 py-2">{r.exit_qty}</td>
+                                  <td className="px-3 py-2">${r.fees}</td>
+                                  <td className="px-3 py-2 font-semibold" style={{ color: net >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmt(net)}</td>
+                                </tr>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                        {parsed.rows.length > 20 && (
+                          <p className="text-xs text-center py-2" style={{ color: 'var(--text-muted)' }}>
+                            …and {parsed.rows.length - 20} more rows
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {error && <p className="text-sm" style={{ color: 'var(--red)' }}>{error}</p>}
+            </>
+          )}
+        </div>
+
+        {!done && (
+          <div className="flex justify-end gap-3 px-6 py-4 shrink-0" style={{ borderTop: '1px solid var(--border)' }}>
+            <button onClick={onClose} className="px-5 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>Cancel</button>
+            <button onClick={handleImport} disabled={importing || !parsed || parsed.rows.length === 0}
+              className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+              {importing ? 'Importing...' : `Import ${parsed?.rows.length ?? 0} Trades`}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
