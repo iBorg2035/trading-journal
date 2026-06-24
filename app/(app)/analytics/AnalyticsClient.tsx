@@ -4,7 +4,9 @@ import { useMemo } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, AreaChart, Area,
+  ScatterChart, Scatter, ZAxis,
 } from 'recharts'
+import { computeExecutionStats, computeCommissionDrag, type ExecutionTrade } from '@/lib/risk'
 
 interface AnalyticsTrade {
   date: string
@@ -23,6 +25,8 @@ interface AnalyticsTrade {
   point_value: number
   stop_loss: number | null
   take_profit: number | null
+  mae_price: number | null
+  mfe_price: number | null
   session: string | null
   setup_tags: string | null
 }
@@ -207,6 +211,10 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
     return { avg: Math.round(avg), shortest, longest, count: durations.length }
   }, [trades])
 
+  // Execution analytics — MAE/MFE, exit efficiency, commission drag
+  const execStats = useMemo(() => computeExecutionStats(trades as unknown as ExecutionTrade[]), [trades])
+  const commissionDrag = useMemo(() => computeCommissionDrag(trades as unknown as ExecutionTrade[]), [trades])
+
   const fmt = (n: number) => `${n >= 0 ? '+' : ''}$${n.toFixed(2)}`
   const tooltipStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }
 
@@ -269,6 +277,67 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
               <p className="text-2xl font-semibold">{s.value}</p>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Commission / slippage drag — always available (uses fees) */}
+      <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+        <h3 className="text-sm font-semibold mb-4">Commission Drag</h3>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {[
+            { label: 'Total Fees', value: `-$${commissionDrag.totalFees.toFixed(2)}`, color: 'var(--red)' },
+            { label: 'Gross P&L', value: fmt(commissionDrag.grossPnl), color: commissionDrag.grossPnl >= 0 ? 'var(--green)' : 'var(--red)' },
+            { label: 'Fees / Contract', value: commissionDrag.feesPerContract != null ? `$${commissionDrag.feesPerContract.toFixed(2)}` : 'N/A' },
+            { label: 'Drag on Gross', value: commissionDrag.dragPct != null ? `${(commissionDrag.dragPct * 100).toFixed(1)}%` : 'N/A', color: '#facc15' },
+          ].map(s => (
+            <div key={s.label} className="rounded-lg p-4" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+              <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>{s.label}</p>
+              <p className="text-xl font-semibold" style={{ color: s.color ?? 'var(--text)' }}>{s.value}</p>
+            </div>
+          ))}
+        </div>
+        <p className="text-xs mt-3" style={{ color: 'var(--text-muted)' }}>
+          Fees consumed {commissionDrag.dragPct != null ? `${(commissionDrag.dragPct * 100).toFixed(1)}%` : 'N/A'} of your gross P&amp;L across {commissionDrag.contracts} contracts.
+        </p>
+      </div>
+
+      {/* Execution quality — MAE / MFE / exit efficiency (needs MAE/MFE data) */}
+      {execStats.count > 0 && (
+        <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-sm font-semibold">Execution Quality (MAE / MFE)</h3>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{execStats.count} trades with excursion data</span>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+            {[
+              { label: 'Avg MFE', value: `$${execStats.avgMfe.toFixed(2)}`, color: 'var(--green)', sub: 'best move in favor' },
+              { label: 'Avg MAE', value: `$${execStats.avgMae.toFixed(2)}`, color: 'var(--red)', sub: 'worst move against' },
+              { label: 'Exit Efficiency', value: execStats.exitEfficiency != null ? `${(execStats.exitEfficiency * 100).toFixed(0)}%` : 'N/A', sub: 'of best move captured' },
+              { label: 'Edge Ratio', value: execStats.edgeRatio != null ? `${execStats.edgeRatio.toFixed(2)}×` : 'N/A', sub: 'MFE ÷ MAE' },
+            ].map(s => (
+              <div key={s.label} className="rounded-lg p-4" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+                <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>{s.label}</p>
+                <p className="text-xl font-semibold" style={{ color: s.color ?? 'var(--text)' }}>{s.value}</p>
+                <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{s.sub}</p>
+              </div>
+            ))}
+          </div>
+          {/* MAE vs MFE scatter — points above the diagonal had more room in favor than against */}
+          <ResponsiveContainer width="100%" height={240}>
+            <ScatterChart margin={{ top: 8, right: 16, bottom: 16, left: 8 }}>
+              <XAxis type="number" dataKey="mae" name="MAE" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={v => `$${v}`} />
+              <YAxis type="number" dataKey="mfe" name="MFE" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={55} tickFormatter={v => `$${v}`} />
+              <ZAxis range={[50, 50]} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ strokeDasharray: '3 3' }} formatter={(v, name) => [`$${Number(v).toFixed(2)}`, name === 'mae' ? 'MAE (against)' : 'MFE (favor)']} />
+              <Scatter data={execStats.perTrade} fill="#60a5fa">
+                {execStats.perTrade.map((p, i) => <Cell key={i} fill={p.win ? '#4ade80' : '#f87171'} />)}
+              </Scatter>
+            </ScatterChart>
+          </ResponsiveContainer>
+          <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>
+            Each point is a trade: heat to the right (MAE) is how far it went against you, height (MFE) is how far it ran in your favor.
+            Green = winner, red = loser. Low exit efficiency means you&apos;re leaving runs on the table.
+          </p>
         </div>
       )}
 

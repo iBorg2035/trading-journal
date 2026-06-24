@@ -1,0 +1,333 @@
+import type { AccountSettings } from './types'
+
+// Local-date string. toISOString() is UTC and rolls to tomorrow in the US evening,
+// which would attribute an evening-session trade to the wrong calendar day.
+export function localISO(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// Minimal shape the risk math needs. `date` is day-granularity, so `time` and
+// `created_at` are tiebreakers for a deterministic intraday equity sequence.
+export interface RiskTrade {
+  date: string
+  time: string | null
+  created_at: string | null
+  net_pnl: number
+}
+
+function chronoKey(t: RiskTrade): string {
+  return `${t.date} ${t.time ?? '00:00:00'} ${t.created_at ?? ''}`
+}
+
+export const DEFAULT_ACCOUNT: AccountSettings = {
+  user_id: '',
+  starting_balance: 50000,
+  prop_firm: null,
+  daily_loss_limit: null,
+  daily_profit_target: null,
+  trailing_drawdown: null,
+  trailing_locks_at_initial: true,
+  max_contracts: null,
+  risk_per_trade_pct: 1,
+  updated_at: null,
+}
+
+// Common prop-firm rule sets. These are STARTING POINTS — firms change rules and
+// run promos; every value stays user-editable. Apex trails with no daily limit;
+// Topstep adds an end-of-day daily loss limit. Both lock the trailing floor at the
+// starting balance once reached.
+export interface PropFirmPreset {
+  label: string
+  starting_balance: number
+  trailing_drawdown: number | null
+  daily_loss_limit: number | null
+  daily_profit_target: number | null
+  trailing_locks_at_initial: boolean
+}
+
+export const PROP_FIRM_PRESETS: PropFirmPreset[] = [
+  { label: 'Apex 50K', starting_balance: 50000, trailing_drawdown: 2500, daily_loss_limit: null, daily_profit_target: 3000, trailing_locks_at_initial: true },
+  { label: 'Apex 100K', starting_balance: 100000, trailing_drawdown: 3000, daily_loss_limit: null, daily_profit_target: 6000, trailing_locks_at_initial: true },
+  { label: 'Apex 150K', starting_balance: 150000, trailing_drawdown: 5000, daily_loss_limit: null, daily_profit_target: 9000, trailing_locks_at_initial: true },
+  { label: 'Topstep 50K', starting_balance: 50000, trailing_drawdown: 2000, daily_loss_limit: 1000, daily_profit_target: 3000, trailing_locks_at_initial: true },
+  { label: 'Topstep 100K', starting_balance: 100000, trailing_drawdown: 3000, daily_loss_limit: 2000, daily_profit_target: 6000, trailing_locks_at_initial: true },
+  { label: 'Topstep 150K', starting_balance: 150000, trailing_drawdown: 4500, daily_loss_limit: 3000, daily_profit_target: 9000, trailing_locks_at_initial: true },
+]
+
+export interface EquityPoint {
+  date: string
+  equity: number
+  floor: number | null // trailing-drawdown blow-up level at this point, if configured
+}
+
+export interface AccountStatus {
+  startingBalance: number
+  totalPnl: number
+  balance: number
+
+  // Trailing drawdown
+  hasTrailing: boolean
+  highWaterMark: number
+  drawdownFloor: number // equity level that fails the account
+  cushion: number       // dollars left before the floor is hit
+  cushionPct: number    // cushion as a fraction of the trailing-drawdown size (0..1+)
+  trailingLocked: boolean
+  trailingBreached: boolean
+
+  // Daily loss limit / profit target (today, local time)
+  hasDailyLimit: boolean
+  todayPnl: number
+  dailyLossLimit: number | null
+  dailyLossRemaining: number | null // dollars left before the limit; clamped at >= 0
+  dailyLossUsedPct: number | null   // 0..1+ of the limit consumed by today's loss
+  dailyLimitBreached: boolean
+  hasProfitTarget: boolean
+  dailyProfitTarget: number | null
+  dailyProfitHit: boolean
+
+  equityCurve: EquityPoint[]
+}
+
+export function computeAccountStatus(
+  trades: RiskTrade[],
+  settings: AccountSettings,
+  now: Date = new Date(),
+): AccountStatus {
+  const start = settings.starting_balance || 0
+  const sorted = [...trades].sort((a, b) => chronoKey(a).localeCompare(chronoKey(b)))
+
+  const trailing = settings.trailing_drawdown && settings.trailing_drawdown > 0 ? settings.trailing_drawdown : null
+
+  // Walk the equity curve once: cumulative P&L, running high-water mark, and the
+  // trailing floor (which only ever ratchets up, never down).
+  let equity = start
+  let hwm = start
+  const equityCurve: EquityPoint[] = []
+  for (const t of sorted) {
+    equity += t.net_pnl ?? 0
+    hwm = Math.max(hwm, equity)
+    let floor: number | null = null
+    if (trailing !== null) {
+      const raw = hwm - trailing
+      floor = settings.trailing_locks_at_initial ? Math.min(raw, start) : raw
+    }
+    equityCurve.push({
+      date: t.date,
+      equity: round2(equity),
+      floor: floor === null ? null : round2(floor),
+    })
+  }
+
+  const totalPnl = equity - start
+  const balance = equity
+
+  // Trailing floor at the present moment.
+  let drawdownFloor = start - (trailing ?? 0)
+  let trailingLocked = false
+  if (trailing !== null) {
+    const raw = hwm - trailing
+    if (settings.trailing_locks_at_initial) {
+      drawdownFloor = Math.min(raw, start)
+      trailingLocked = raw >= start
+    } else {
+      drawdownFloor = raw
+    }
+  }
+  const cushion = balance - drawdownFloor
+  const cushionPct = trailing ? cushion / trailing : 1
+
+  // Daily loss limit / profit target for today (local calendar day).
+  const today = localISO(now)
+  const todayPnl = trades.filter(t => t.date === today).reduce((s, t) => s + (t.net_pnl ?? 0), 0)
+  const dll = settings.daily_loss_limit && settings.daily_loss_limit > 0 ? settings.daily_loss_limit : null
+  const dpt = settings.daily_profit_target && settings.daily_profit_target > 0 ? settings.daily_profit_target : null
+
+  const dailyLossUsedPct = dll !== null ? Math.max(0, -todayPnl) / dll : null
+  const dailyLossRemaining = dll !== null ? Math.max(0, dll + Math.min(0, todayPnl)) : null
+
+  return {
+    startingBalance: start,
+    totalPnl: round2(totalPnl),
+    balance: round2(balance),
+
+    hasTrailing: trailing !== null,
+    highWaterMark: round2(hwm),
+    drawdownFloor: round2(drawdownFloor),
+    cushion: round2(cushion),
+    cushionPct,
+    trailingLocked,
+    trailingBreached: trailing !== null && balance <= drawdownFloor,
+
+    hasDailyLimit: dll !== null,
+    todayPnl: round2(todayPnl),
+    dailyLossLimit: dll,
+    dailyLossRemaining: dailyLossRemaining === null ? null : round2(dailyLossRemaining),
+    dailyLossUsedPct,
+    dailyLimitBreached: dll !== null && todayPnl <= -dll,
+    hasProfitTarget: dpt !== null,
+    dailyProfitTarget: dpt,
+    dailyProfitHit: dpt !== null && todayPnl >= dpt,
+
+    equityCurve,
+  }
+}
+
+// Position sizing: how many contracts to risk `risk_per_trade_pct` of the account
+// given a stop distance in price points and the contract's dollar-per-point value.
+export interface PositionSize {
+  riskDollars: number
+  stopPoints: number
+  riskPerContract: number
+  contracts: number       // capped by max_contracts, floored to whole contracts
+  uncappedContracts: number
+  cappedByMax: boolean
+}
+
+export function computePositionSize(
+  settings: AccountStatus | { balance: number; maxContracts?: number | null; riskPct: number },
+  entryPrice: number,
+  stopPrice: number,
+  pointValue: number,
+  maxContracts: number | null = null,
+  riskPct: number | null = null,
+): PositionSize | null {
+  const balance = 'balance' in settings ? settings.balance : 0
+  const pct = riskPct ?? ('riskPct' in settings ? settings.riskPct : 1)
+  const stopPoints = Math.abs(entryPrice - stopPrice)
+  const pv = pointValue || 1
+  if (!Number.isFinite(stopPoints) || stopPoints <= 0 || !Number.isFinite(balance) || balance <= 0) return null
+  const riskDollars = balance * (pct / 100)
+  const riskPerContract = stopPoints * pv
+  if (riskPerContract <= 0) return null
+  const uncapped = Math.floor(riskDollars / riskPerContract)
+  const cap = maxContracts && maxContracts > 0 ? maxContracts : null
+  const contracts = cap !== null ? Math.min(uncapped, cap) : uncapped
+  return {
+    riskDollars: round2(riskDollars),
+    stopPoints: round2(stopPoints),
+    riskPerContract: round2(riskPerContract),
+    contracts,
+    uncappedContracts: uncapped,
+    cappedByMax: cap !== null && uncapped > cap,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Execution analytics — Maximum Adverse / Favorable Excursion and exit efficiency.
+// ---------------------------------------------------------------------------
+export interface ExecutionTrade {
+  side: string
+  entry_price: number
+  exit_price: number
+  exit_qty: number
+  point_value: number
+  net_pnl: number
+  gross_pnl: number
+  fees: number
+  mae_price: number | null
+  mfe_price: number | null
+}
+
+export interface ExecutionStats {
+  count: number          // trades with MAE/MFE data
+  avgMae: number         // avg adverse excursion in dollars (positive number)
+  avgMfe: number         // avg favorable excursion in dollars (positive number)
+  avgCaptured: number    // avg captured gross move in dollars
+  exitEfficiency: number | null // captured / MFE, 0..1 (how much of the best move was kept)
+  edgeRatio: number | null      // avg MFE / avg MAE (>1 means setups go more for than against)
+  perTrade: ExecutionPoint[]
+}
+
+export interface ExecutionPoint {
+  mae: number        // adverse excursion $ (>= 0)
+  mfe: number        // favorable excursion $ (>= 0)
+  captured: number   // gross $ kept (can be negative)
+  efficiency: number | null // captured / mfe
+  win: boolean
+}
+
+// Dollar excursion from a price extreme. Direction-aware: for a long, adverse means
+// price below entry; for a short, adverse means price above entry.
+export function maeDollars(t: ExecutionTrade): number | null {
+  if (t.mae_price == null) return null
+  const qty = t.exit_qty || 1
+  const pv = t.point_value || 1
+  const adverse = t.side === 'long' ? t.entry_price - t.mae_price : t.mae_price - t.entry_price
+  return Math.max(0, adverse) * qty * pv
+}
+
+export function mfeDollars(t: ExecutionTrade): number | null {
+  if (t.mfe_price == null) return null
+  const qty = t.exit_qty || 1
+  const pv = t.point_value || 1
+  const favorable = t.side === 'long' ? t.mfe_price - t.entry_price : t.entry_price - t.mfe_price
+  return Math.max(0, favorable) * qty * pv
+}
+
+export function computeExecutionStats(trades: ExecutionTrade[]): ExecutionStats {
+  const perTrade: ExecutionPoint[] = []
+  for (const t of trades) {
+    const mae = maeDollars(t)
+    const mfe = mfeDollars(t)
+    if (mae === null && mfe === null) continue
+    const captured = t.gross_pnl ?? 0
+    perTrade.push({
+      mae: mae ?? 0,
+      mfe: mfe ?? 0,
+      captured,
+      efficiency: mfe && mfe > 0 ? Math.max(0, Math.min(captured / mfe, 1)) : null,
+      win: (t.net_pnl ?? 0) > 0,
+    })
+  }
+  const count = perTrade.length
+  if (count === 0) {
+    return { count: 0, avgMae: 0, avgMfe: 0, avgCaptured: 0, exitEfficiency: null, edgeRatio: null, perTrade }
+  }
+  const avgMae = perTrade.reduce((s, p) => s + p.mae, 0) / count
+  const avgMfe = perTrade.reduce((s, p) => s + p.mfe, 0) / count
+  const avgCaptured = perTrade.reduce((s, p) => s + p.captured, 0) / count
+  const effs = perTrade.map(p => p.efficiency).filter((e): e is number => e !== null)
+  const exitEfficiency = effs.length ? effs.reduce((s, e) => s + e, 0) / effs.length : null
+  return {
+    count,
+    avgMae: round2(avgMae),
+    avgMfe: round2(avgMfe),
+    avgCaptured: round2(avgCaptured),
+    exitEfficiency,
+    edgeRatio: avgMae > 0 ? avgMfe / avgMae : null,
+    perTrade,
+  }
+}
+
+// Commission / slippage drag — fees as a share of gross P&L and per contract.
+export interface CommissionDrag {
+  totalFees: number
+  grossPnl: number
+  netPnl: number
+  dragPct: number | null // fees / |gross|, 0..1+
+  feesPerContract: number | null
+  contracts: number
+}
+
+export function computeCommissionDrag(trades: ExecutionTrade[]): CommissionDrag {
+  let totalFees = 0, grossPnl = 0, netPnl = 0, contracts = 0
+  for (const t of trades) {
+    totalFees += t.fees ?? 0
+    grossPnl += t.gross_pnl ?? 0
+    netPnl += t.net_pnl ?? 0
+    contracts += t.exit_qty || 0
+  }
+  const absGross = Math.abs(grossPnl)
+  return {
+    totalFees: round2(totalFees),
+    grossPnl: round2(grossPnl),
+    netPnl: round2(netPnl),
+    dragPct: absGross > 0 ? totalFees / absGross : null,
+    feesPerContract: contracts > 0 ? round2(totalFees / contracts) : null,
+    contracts,
+  }
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100
+}
