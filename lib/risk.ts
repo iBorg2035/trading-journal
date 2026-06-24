@@ -52,6 +52,14 @@ export const PROP_FIRM_PRESETS: PropFirmPreset[] = [
   { label: 'Topstep 50K', starting_balance: 50000, trailing_drawdown: 2000, daily_loss_limit: 1000, daily_profit_target: 3000, trailing_locks_at_initial: true },
   { label: 'Topstep 100K', starting_balance: 100000, trailing_drawdown: 3000, daily_loss_limit: 2000, daily_profit_target: 6000, trailing_locks_at_initial: true },
   { label: 'Topstep 150K', starting_balance: 150000, trailing_drawdown: 4500, daily_loss_limit: 3000, daily_profit_target: 9000, trailing_locks_at_initial: true },
+  // Lucid Trading — EOD trailing drawdown (recalculates at 4:45 PM EST market close, not intraday).
+  // LucidFlex: no daily loss limit. LucidPro: has a daily loss limit.
+  { label: 'Lucid Flex 50K', starting_balance: 50000, trailing_drawdown: 2000, daily_loss_limit: null, daily_profit_target: 3000, trailing_locks_at_initial: true },
+  { label: 'Lucid Flex 100K', starting_balance: 100000, trailing_drawdown: 3000, daily_loss_limit: null, daily_profit_target: 6000, trailing_locks_at_initial: true },
+  { label: 'Lucid Flex 150K', starting_balance: 150000, trailing_drawdown: 4500, daily_loss_limit: null, daily_profit_target: 9000, trailing_locks_at_initial: true },
+  { label: 'Lucid Pro 50K', starting_balance: 50000, trailing_drawdown: 2000, daily_loss_limit: 600, daily_profit_target: 3000, trailing_locks_at_initial: true },
+  { label: 'Lucid Pro 100K', starting_balance: 100000, trailing_drawdown: 3000, daily_loss_limit: 1200, daily_profit_target: 6000, trailing_locks_at_initial: true },
+  { label: 'Lucid Pro 150K', starting_balance: 150000, trailing_drawdown: 4500, daily_loss_limit: 2700, daily_profit_target: 9000, trailing_locks_at_initial: true },
 ]
 
 export interface EquityPoint {
