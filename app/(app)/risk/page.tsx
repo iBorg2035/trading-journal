@@ -8,19 +8,23 @@ export default async function RiskPage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
-  const [{ data: settings }, { data: trades }] = await Promise.all([
-    supabase.from('account_settings').select('*').eq('user_id', user!.id).maybeSingle(),
-    supabase
-      .from('trades')
-      .select('date, time, created_at, net_pnl')
-      .eq('user_id', user!.id)
-      .order('date', { ascending: true })
-      .order('time', { ascending: true, nullsFirst: true })
-      .order('created_at', { ascending: true })
-      .limit(5000),
-  ])
+  const { data: settings } = await supabase
+    .from('account_settings').select('*').eq('user_id', user!.id).maybeSingle()
 
   const account: AccountSettings = settings ?? { ...DEFAULT_ACCOUNT, user_id: user!.id }
+
+  let tradesQuery = supabase
+    .from('trades')
+    .select('date, time, created_at, net_pnl')
+    .eq('user_id', user!.id)
+  if (account.eval_start_date) {
+    tradesQuery = tradesQuery.gte('date', account.eval_start_date)
+  }
+  const { data: trades } = await tradesQuery
+    .order('date', { ascending: true })
+    .order('time', { ascending: true, nullsFirst: true })
+    .order('created_at', { ascending: true })
+    .limit(5000)
 
   return (
     <>

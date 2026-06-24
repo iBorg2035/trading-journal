@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Check } from 'lucide-react'
+import { Check, RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PROP_FIRM_PRESETS, DEFAULT_ACCOUNT } from '@/lib/risk'
 import type { AccountSettings } from '@/lib/types'
@@ -45,6 +45,8 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
+  const [showResetConfirm, setShowResetConfirm] = useState(false)
+  const [resetting, setResetting] = useState(false)
 
   function set<K extends keyof FormState>(field: K, value: FormState[K]) {
     setForm(f => ({ ...f, [field]: value }))
@@ -84,12 +86,31 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
       trailing_locks_at_initial: form.trailing_locks_at_initial,
       max_contracts: optNum(form.max_contracts),
       risk_per_trade_pct: riskPct,
+      eval_start_date: initial.eval_start_date ?? null,
       updated_at: new Date().toISOString(),
     }
     const { error: err } = await supabase.from('account_settings').upsert(payload, { onConflict: 'user_id' })
     setSaving(false)
     if (err) { setError(err.message); return }
     setSaved(true)
+  }
+
+  async function handleNewEval() {
+    setResetting(true)
+    setError('')
+    const today = new Date()
+    const evalDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+    const { error: err } = await supabase
+      .from('account_settings')
+      .upsert({
+        user_id: userId,
+        eval_start_date: evalDate,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id' })
+    setResetting(false)
+    if (err) { setError(err.message); return }
+    setShowResetConfirm(false)
+    window.location.reload()
   }
 
   const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
@@ -191,6 +212,53 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
             </span>
           )}
         </div>
+      </div>
+
+      {/* Eval management */}
+      <div className="rounded-xl p-6" style={cardStyle}>
+        <h3 className="font-semibold mb-1 flex items-center gap-2"><RotateCcw size={16} /> Evaluation Period</h3>
+        <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>
+          The Risk page only shows trades from your current eval. Analytics and Trades show your full history.
+        </p>
+
+        {initial.eval_start_date ? (
+          <p className="text-sm mb-4">
+            Current eval started: <span className="font-semibold">{initial.eval_start_date}</span>
+          </p>
+        ) : (
+          <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>
+            No eval start date set — Risk page shows all trades.
+          </p>
+        )}
+
+        {!showResetConfirm ? (
+          <button onClick={() => setShowResetConfirm(true)}
+            className="px-4 py-2 rounded-lg text-sm font-semibold transition-opacity"
+            style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+            {initial.eval_start_date ? 'Start New Eval' : 'Set Eval Start Date'}
+          </button>
+        ) : (
+          <div className="rounded-lg p-4 space-y-3" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+            <p className="text-sm font-semibold">Start a new eval from today?</p>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Your Risk page will reset to only show trades from today onward.
+              All existing trades stay in the database — you can still see them in Analytics and Trades.
+              {initial.eval_start_date ? ' Export your current eval data first if you want a snapshot.' : ''}
+            </p>
+            <div className="flex gap-2">
+              <button onClick={handleNewEval} disabled={resetting}
+                className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50"
+                style={{ background: 'var(--green)', color: '#000' }}>
+                {resetting ? 'Resetting...' : 'Confirm — Start New Eval'}
+              </button>
+              <button onClick={() => setShowResetConfirm(false)}
+                className="px-4 py-2 rounded-lg text-sm"
+                style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="rounded-xl p-6" style={cardStyle}>
