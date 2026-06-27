@@ -4,8 +4,10 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Play, Pause, RotateCcw, ChevronLeft, ChevronRight, Gauge } from 'lucide-react'
 
 // One OHLCV candle, stored compactly as a tuple in the static month files:
-// [ "HH:MM" (ET), open, high, low, close, volume ]
-type Candle = [string, number, number, number, number, number]
+// [ "HH:MM" (ET), open, high, low, close, volume, ma50, ma200 ]
+// ma50/ma200 are continuous 50/200-period SMAs of the 5-min close; null until
+// enough prior bars exist at the very start of the dataset.
+type Candle = [string, number, number, number, number, number, number | null, number | null]
 type MonthData = Record<string, Candle[]>
 
 interface ReplayTrade {
@@ -231,7 +233,14 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Weekends, holidays, and dates outside {index?.first}–{index?.last} have no candles.</p>
           </div>
         ) : (
-          <CandleChart key={date} candles={candles} cursor={cursor} trades={dayTrades} selected={selectedTrade} />
+          <>
+            <CandleChart key={date} candles={candles} cursor={cursor} trades={dayTrades} selected={selectedTrade} />
+            <div className="flex items-center gap-4 mt-2 px-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+              <span className="flex items-center gap-1.5"><span style={{ width: 14, height: 2, background: '#ef4444', display: 'inline-block' }} /> MA 50</span>
+              <span className="flex items-center gap-1.5"><span style={{ width: 14, height: 2, background: '#ffffff', display: 'inline-block' }} /> MA 200</span>
+              <span className="ml-auto">Hover the chart for price, time &amp; OHLC</span>
+            </div>
+          </>
         )}
       </div>
 
@@ -337,6 +346,18 @@ const StaticLayers = memo(function StaticLayers({ candles, reveal, trades, selec
   const ticks: number[] = []
   for (let i = 0; i <= 6; i++) ticks.push(lo + (hi - lo) * (i / 6))
 
+  // 50/200-period SMA polylines over the revealed bars (baked into each candle at
+  // indices 6/7). Leading nulls are skipped; the series is continuous once seeded.
+  const maLine = (field: 6 | 7, color: string) => {
+    const pts: string[] = []
+    for (let i = 0; i < reveal; i++) {
+      const m = candles[i][field]
+      if (m != null) pts.push(`${x(i).toFixed(1)},${y(m).toFixed(1)}`)
+    }
+    if (pts.length < 2) return null
+    return <polyline points={pts.join(' ')} fill="none" stroke={color} strokeWidth={1.2} opacity={0.95} strokeLinejoin="round" />
+  }
+
   const marker = (t: ReplayTrade, role: 'entry' | 'exit') => {
     const time = role === 'entry' ? t.time : t.exit_time
     const price = role === 'entry' ? t.entry_price : t.exit_price
@@ -398,6 +419,10 @@ const StaticLayers = memo(function StaticLayers({ candles, reveal, trades, selec
           </g>
         )
       })}
+
+      {/* moving averages: 50 red, 200 white */}
+      {maLine(7, '#ffffff')}
+      {maLine(6, '#ef4444')}
 
       {/* selected trade levels */}
       {selected && (
