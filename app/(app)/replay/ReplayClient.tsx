@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Play, Pause, RotateCcw, ChevronLeft, ChevronRight, Gauge } from 'lucide-react'
 
 // One OHLCV candle, stored compactly as a tuple in the static month files:
@@ -164,8 +164,8 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
     return () => clearInterval(id)
   }, [playing, speedIdx, candles.length])
 
-  const dayTrades = tradesByDate[date] ?? []
-  const selectedTrade = dayTrades.find(t => t.id === selectedTradeId) ?? null
+  const dayTrades = useMemo(() => tradesByDate[date] ?? [], [tradesByDate, date])
+  const selectedTrade = useMemo(() => dayTrades.find(t => t.id === selectedTradeId) ?? null, [dayTrades, selectedTradeId])
 
   function shiftDate(dir: -1 | 1) {
     if (!index) return
@@ -231,7 +231,7 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Weekends, holidays, and dates outside {index?.first}–{index?.last} have no candles.</p>
           </div>
         ) : (
-          <CandleChart candles={candles} cursor={cursor} trades={dayTrades} selected={selectedTrade} />
+          <CandleChart key={date} candles={candles} cursor={cursor} trades={dayTrades} selected={selectedTrade} />
         )}
       </div>
 
@@ -300,45 +300,44 @@ const btn = { background: 'var(--bg)', border: '1px solid var(--border)', color:
 // ---------------------------------------------------------------------------
 // Custom SVG candlestick chart. Reveals candles[0..cursor) so playback animates.
 // Y-scale is fixed over the whole session so the chart doesn't jump while playing.
+// A crosshair tracks the pointer: the vertical line snaps to the hovered bar (with
+// a time tag + OHLC readout); the horizontal line follows the pointer price.
 // ---------------------------------------------------------------------------
-function CandleChart({ candles, cursor, trades, selected }: {
-  candles: Candle[]; cursor: number; trades: ReplayTrade[]; selected: ReplayTrade | null
-}) {
-  const W = 1000, H = 460
-  const mL = 8, mR = 70, mT = 16, mB = 26
-  const innerW = W - mL - mR
-  const innerH = H - mT - mB
-  const n = candles.length
+const W = 1000, H = 460, mL = 8, mR = 70, mT = 16, mB = 26
+const innerW = W - mL - mR
+const innerH = H - mT - mB
 
-  // Full-day price extent (+ any trade levels so markers always fit).
-  const { lo, hi } = useMemo(() => {
-    let lo = Infinity, hi = -Infinity
-    for (const c of candles) { if (c[3] < lo) lo = c[3]; if (c[2] > hi) hi = c[2] }
-    for (const t of trades) {
-      for (const v of [t.entry_price, t.exit_price, t.stop_loss, t.take_profit]) {
-        if (v != null) { if (v < lo) lo = v; if (v > hi) hi = v }
-      }
+const xOf = (i: number, n: number) => mL + (i + 0.5) * (innerW / Math.max(n, 1))
+const yOf = (p: number, lo: number, hi: number) => mT + (hi - p) / (hi - lo) * innerH
+
+// Full-session price extent (+ any trade levels so markers/lines always fit), padded.
+function priceExtent(candles: Candle[], trades: ReplayTrade[]): { lo: number; hi: number } {
+  let lo = Infinity, hi = -Infinity
+  for (const c of candles) { if (c[3] < lo) lo = c[3]; if (c[2] > hi) hi = c[2] }
+  for (const t of trades) {
+    for (const v of [t.entry_price, t.exit_price, t.stop_loss, t.take_profit]) {
+      if (v != null) { if (v < lo) lo = v; if (v > hi) hi = v }
     }
-    if (!isFinite(lo) || !isFinite(hi)) { lo = 0; hi = 1 }
-    const pad = (hi - lo) * 0.06 || 1
-    return { lo: lo - pad, hi: hi + pad }
-  }, [candles, trades])
+  }
+  if (!isFinite(lo) || !isFinite(hi)) { lo = 0; hi = 1 }
+  const pad = (hi - lo) * 0.06 || 1
+  return { lo: lo - pad, hi: hi + pad }
+}
 
-  const x = (i: number) => mL + (i + 0.5) * (innerW / Math.max(n, 1))
-  const y = (p: number) => mT + (hi - p) / (hi - lo) * innerH
+// Static chart layers (grid, candles, trade levels + markers). Memoized so pointer
+// moves — which only touch the crosshair overlay — don't re-render hundreds of bars.
+const StaticLayers = memo(function StaticLayers({ candles, reveal, trades, selected, lo, hi }: {
+  candles: Candle[]; reveal: number; trades: ReplayTrade[]; selected: ReplayTrade | null; lo: number; hi: number
+}) {
+  const n = candles.length
   const cw = Math.max(1, (innerW / Math.max(n, 1)) * 0.6)
+  const x = (i: number) => xOf(i, n)
+  const y = (p: number) => yOf(p, lo, hi)
 
-  // Price gridlines.
-  const ticks = useMemo(() => {
-    const out: number[] = []
-    const steps = 6
-    for (let i = 0; i <= steps; i++) out.push(lo + (hi - lo) * (i / steps))
-    return out
-  }, [lo, hi])
+  const ticks: number[] = []
+  for (let i = 0; i <= 6; i++) ticks.push(lo + (hi - lo) * (i / 6))
 
-  const reveal = Math.min(cursor, n)
-
-  function tradeMarker(t: ReplayTrade, role: 'entry' | 'exit') {
+  const marker = (t: ReplayTrade, role: 'entry' | 'exit') => {
     const time = role === 'entry' ? t.time : t.exit_time
     const price = role === 'entry' ? t.entry_price : t.exit_price
     const idx = candleIdxForMin(candles, toMin(time))
@@ -359,7 +358,7 @@ function CandleChart({ candles, cursor, trades, selected }: {
     return <circle key={`${t.id}-exit`} cx={cx} cy={cy} r={4} fill={win ? 'var(--green)' : 'var(--red)'} stroke="#000" strokeWidth={0.5} />
   }
 
-  function level(price: number | null, color: string, label: string) {
+  const level = (price: number | null, color: string, label: string) => {
     if (price == null) return null
     const cy = y(price)
     return (
@@ -371,10 +370,10 @@ function CandleChart({ candles, cursor, trades, selected }: {
   }
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}>
+    <>
       {/* price grid */}
       {ticks.map((p, i) => (
-        <g key={i}>
+        <g key={`g${i}`}>
           <line x1={mL} y1={y(p)} x2={mL + innerW} y2={y(p)} stroke="var(--border)" strokeWidth={0.5} opacity={0.5} />
           <text x={mL + innerW + 3} y={y(p) + 3} fontSize={9} fill="var(--text-muted)">{fmtPrice(p)}</text>
         </g>
@@ -382,7 +381,7 @@ function CandleChart({ candles, cursor, trades, selected }: {
 
       {/* time labels — roughly hourly (every 12 bars on 5-min) */}
       {candles.map((c, i) => (i % 12 === 0 && i < reveal ? (
-        <text key={i} x={x(i)} y={H - mB + 14} fontSize={8} fill="var(--text-muted)" textAnchor="middle">{c[0]}</text>
+        <text key={`t${i}`} x={x(i)} y={H - mB + 14} fontSize={8} fill="var(--text-muted)" textAnchor="middle">{c[0]}</text>
       ) : null))}
 
       {/* candles */}
@@ -393,7 +392,7 @@ function CandleChart({ candles, cursor, trades, selected }: {
         const bodyTop = y(Math.max(o, cl))
         const bodyH = Math.max(1, Math.abs(y(o) - y(cl)))
         return (
-          <g key={i}>
+          <g key={`c${i}`}>
             <line x1={x(i)} y1={y(h)} x2={x(i)} y2={y(l)} stroke={color} strokeWidth={0.75} />
             <rect x={x(i) - cw / 2} y={bodyTop} width={cw} height={bodyH} fill={color} />
           </g>
@@ -411,8 +410,99 @@ function CandleChart({ candles, cursor, trades, selected }: {
       )}
 
       {/* trade entry/exit markers (all trades on the day) */}
-      {trades.map(t => tradeMarker(t, 'entry'))}
-      {trades.map(t => tradeMarker(t, 'exit'))}
+      {trades.map(t => marker(t, 'entry'))}
+      {trades.map(t => marker(t, 'exit'))}
+    </>
+  )
+})
+
+function CandleChart({ candles, cursor, trades, selected }: {
+  candles: Candle[]; cursor: number; trades: ReplayTrade[]; selected: ReplayTrade | null
+}) {
+  const svgRef = useRef<SVGSVGElement>(null)
+  const [hover, setHover] = useState<{ idx: number; vy: number } | null>(null)
+  const n = candles.length
+  const reveal = Math.min(cursor, n)
+
+  const { lo, hi } = useMemo(() => priceExtent(candles, trades), [candles, trades])
+
+  // Map a screen point into viewBox units via the inverse screen CTM — robust to any
+  // CSS scaling/letterboxing. Snap x to the nearest revealed bar; clamp y to the plot.
+  function moveTo(clientX: number, clientY: number) {
+    const svg = svgRef.current
+    if (!svg || reveal <= 0) return
+    const ctm = svg.getScreenCTM()
+    if (!ctm) return
+    const p = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse())
+    let idx = Math.round((p.x - mL) / (innerW / Math.max(n, 1)) - 0.5)
+    idx = Math.max(0, Math.min(reveal - 1, idx))
+    const vy = Math.max(mT, Math.min(mT + innerH, p.y))
+    setHover({ idx, vy })
+  }
+
+  // Clamp the hovered bar to what's currently revealed, so scrubbing the slider
+  // backward pins the crosshair to the last visible bar instead of a hidden one.
+  const hIdx = hover ? Math.min(hover.idx, reveal - 1) : -1
+  const hoverCandle = hIdx >= 0 ? candles[hIdx] : null
+  const hoverPrice = hover ? hi - (hover.vy - mT) / innerH * (hi - lo) : 0
+  const cx = hIdx >= 0 ? xOf(hIdx, n) : 0
+  const timeTagX = Math.min(Math.max(cx - 20, mL), mL + innerW - 40)
+
+  return (
+    <svg
+      ref={svgRef}
+      viewBox={`0 0 ${W} ${H}`}
+      width="100%"
+      style={{ display: 'block', cursor: reveal > 0 ? 'crosshair' : 'default', touchAction: 'none' }}
+      onMouseMove={e => moveTo(e.clientX, e.clientY)}
+      onMouseLeave={() => setHover(null)}
+      onTouchStart={e => { const t = e.touches[0]; if (t) moveTo(t.clientX, t.clientY) }}
+      onTouchMove={e => { const t = e.touches[0]; if (t) moveTo(t.clientX, t.clientY) }}
+      onTouchEnd={() => setHover(null)}
+    >
+      <StaticLayers candles={candles} reveal={reveal} trades={trades} selected={selected} lo={lo} hi={hi} />
+
+      {hover && hoverCandle && (
+        <g pointerEvents="none">
+          {/* crosshair lines */}
+          <line x1={cx} y1={mT} x2={cx} y2={H - mB} stroke="var(--text-muted)" strokeWidth={0.6} strokeDasharray="3 3" opacity={0.9} />
+          <line x1={mL} y1={hover.vy} x2={mL + innerW} y2={hover.vy} stroke="var(--text-muted)" strokeWidth={0.6} strokeDasharray="3 3" opacity={0.9} />
+
+          {/* price tag on the right axis */}
+          <rect x={mL + innerW} y={hover.vy - 8} width={mR} height={16} fill="var(--text)" rx={2} />
+          <text x={mL + innerW + 4} y={hover.vy + 3.5} fontSize={9} fill="var(--bg-card)">{fmtPrice(hoverPrice)}</text>
+
+          {/* time tag on the bottom axis (clamped so it stays inside the plot) */}
+          <rect x={timeTagX} y={H - mB + 2} width={40} height={14} fill="var(--text)" rx={2} />
+          <text x={timeTagX + 20} y={H - mB + 12} fontSize={9} fill="var(--bg-card)" textAnchor="middle">{hoverCandle[0]}</text>
+
+          {/* OHLC readout panel, top-left */}
+          <OHLCPanel candle={hoverCandle} />
+        </g>
+      )}
     </svg>
+  )
+}
+
+// Top-left OHLC readout for the hovered bar. Monospace keeps the columns aligned.
+function OHLCPanel({ candle }: { candle: Candle }) {
+  const [time, o, h, l, c, v] = candle
+  const up = c >= o
+  const col = up ? 'var(--green)' : 'var(--red)'
+  const delta = Math.round((c - o) * 100) / 100
+  const sign = delta >= 0 ? '+' : ''
+  return (
+    <g fontFamily="ui-monospace, monospace">
+      <rect x={mL + 2} y={mT + 2} width={440} height={18} rx={3} fill="var(--bg)" opacity={0.85} stroke="var(--border)" strokeWidth={0.5} />
+      <text x={mL + 8} y={mT + 14.5} fontSize={9.5} fill="var(--text)">
+        <tspan fontWeight={700}>{time}</tspan>
+        <tspan dx={10} fill="var(--text-muted)">O</tspan><tspan dx={2} fill={col}>{fmtPrice(o)}</tspan>
+        <tspan dx={8} fill="var(--text-muted)">H</tspan><tspan dx={2} fill={col}>{fmtPrice(h)}</tspan>
+        <tspan dx={8} fill="var(--text-muted)">L</tspan><tspan dx={2} fill={col}>{fmtPrice(l)}</tspan>
+        <tspan dx={8} fill="var(--text-muted)">C</tspan><tspan dx={2} fill={col}>{fmtPrice(c)}</tspan>
+        <tspan dx={8} fill="var(--text-muted)">V</tspan><tspan dx={2} fill="var(--text)">{v.toLocaleString('en-US')}</tspan>
+        <tspan dx={8} fill={col}>{sign}{fmtPrice(delta)}</tspan>
+      </text>
+    </g>
   )
 }
