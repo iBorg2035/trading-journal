@@ -14,6 +14,7 @@ interface FormState {
   daily_profit_target: string
   trailing_drawdown: string
   trailing_locks_at_initial: boolean
+  trailing_mode: 'intraday' | 'eod'
   max_contracts: string
   risk_per_trade_pct: string
 }
@@ -27,6 +28,7 @@ function toForm(s: AccountSettings): FormState {
     daily_profit_target: numOrEmpty(s.daily_profit_target),
     trailing_drawdown: numOrEmpty(s.trailing_drawdown),
     trailing_locks_at_initial: s.trailing_locks_at_initial ?? true,
+    trailing_mode: s.trailing_mode ?? 'intraday',
     max_contracts: numOrEmpty(s.max_contracts),
     risk_per_trade_pct: String(s.risk_per_trade_pct ?? DEFAULT_ACCOUNT.risk_per_trade_pct),
   }
@@ -64,6 +66,7 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
       daily_loss_limit: p.daily_loss_limit == null ? '' : String(p.daily_loss_limit),
       daily_profit_target: p.daily_profit_target == null ? '' : String(p.daily_profit_target),
       trailing_locks_at_initial: p.trailing_locks_at_initial,
+      trailing_mode: p.trailing_mode,
     }))
     setSaved(false)
   }
@@ -97,6 +100,7 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
         daily_profit_target: dpt,
         trailing_drawdown: tdd,
         trailing_locks_at_initial: form.trailing_locks_at_initial,
+        trailing_mode: form.trailing_mode,
         max_contracts: maxC,
         risk_per_trade_pct: riskPct,
         updated_at: new Date().toISOString(),
@@ -219,6 +223,23 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
         <p className="text-xs mt-1 ml-6" style={{ color: 'var(--text-muted)' }}>
           On for Apex/Topstep-style accounts. Off for a pure trailing drawdown that keeps following your peak.
         </p>
+
+        <div className="mt-4 space-y-1.5">
+          <label style={labelStyle}>Trailing Drawdown Recalculates</label>
+          <div className="flex gap-1">
+            {([['intraday', 'Intraday'], ['eod', 'End of Day']] as const).map(([v, l]) => (
+              <button key={v} onClick={() => set('trailing_mode', v)}
+                className="flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors"
+                style={{ background: form.trailing_mode === v ? 'var(--green)' : 'var(--bg)', color: form.trailing_mode === v ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                {l}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Intraday for Apex/Topstep — the floor rises after every closed trade. End of Day for Lucid — a same-day run-up
+            isn&apos;t locked in until that day&apos;s close, so trades later the same day are still measured against yesterday&apos;s floor.
+          </p>
+        </div>
 
         {error && <p className="text-sm mt-4" style={{ color: 'var(--red)' }}>{error}</p>}
 

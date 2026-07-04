@@ -1,7 +1,7 @@
 'use client'
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Play, Pause, RotateCcw, ChevronLeft, ChevronRight, Gauge } from 'lucide-react'
+import { Play, Pause, RotateCcw, ChevronLeft, ChevronRight, Gauge, SkipBack, SkipForward, EyeOff, Clock } from 'lucide-react'
 
 // One OHLCV candle, stored compactly as a tuple in the static month files:
 // [ "HH:MM" (ET), open, high, low, close, volume, ma50, ma200 ]
@@ -21,6 +21,8 @@ interface ReplayTrade {
   exit_price: number
   stop_loss: number | null
   take_profit: number | null
+  mae_price: number | null
+  mfe_price: number | null
   net_pnl: number
   exit_qty: number
 }
@@ -42,6 +44,9 @@ const SPEEDS = [
   { label: '8×', ms: 45 },
 ]
 
+const RTH_START_MIN = 9 * 60 + 30
+const RTH_END_MIN = 16 * 60
+
 // "HH:MM:SS" or "HH:MM" -> minutes since midnight. Null on anything unparseable.
 function toMin(t: string | null): number | null {
   if (!t) return null
@@ -57,6 +62,10 @@ function candleIdxForMin(candles: Candle[], min: number | null): number | null {
   if (min == null || candles.length === 0) return null
   const firstMin = toMin(candles[0][0])
   if (firstMin != null && min < firstMin) return null
+  // More than one 5-min bar past the last close — outside this view's bars entirely
+  // (matters once RTH-only slicing means "the view" is a subset of the full day).
+  const lastMin = toMin(candles[candles.length - 1][0])
+  if (lastMin != null && min > lastMin + 5) return null
   let idx = 0
   for (let i = 0; i < candles.length; i++) {
     const cMin = toMin(candles[i][0])
@@ -86,6 +95,12 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
   const [playing, setPlaying] = useState(false)
   const [speedIdx, setSpeedIdx] = useState(0)
   const [selectedTradeId, setSelectedTradeId] = useState<string | null>(null)
+  // Spoiler-free: hide a trade's exit price/P&L (and MAE/MFE) until playback actually
+  // reaches its exit bar — re-experience the decision without hindsight.
+  const [spoilerFree, setSpoilerFree] = useState(true)
+  // RTH-only: files span the full 24h session, so 9:30-4:00 (where almost all day
+  // trades happen) is squeezed into a fraction of the chart width by default.
+  const [rthOnly, setRthOnly] = useState(false)
 
   const monthCache = useRef<Record<string, MonthData>>({})
 
@@ -189,6 +204,24 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
   const dayTrades = useMemo(() => tradesByDate[date] ?? [], [tradesByDate, date])
   const selectedTrade = useMemo(() => dayTrades.find(t => t.id === selectedTradeId) ?? null, [dayTrades, selectedTradeId])
 
+  // RTH-only view: slice to the 09:30-16:00 bars and remap the reveal cursor into that
+  // subset's index space (cursor is a prefix count over the FULL day's candles).
+  const rthRange = useMemo(() => {
+    if (!rthOnly) return null
+    let start = -1, end = -1
+    for (let i = 0; i < candles.length; i++) {
+      const m = toMin(candles[i][0])
+      if (m != null && m >= RTH_START_MIN && m < RTH_END_MIN) { if (start === -1) start = i; end = i }
+    }
+    return start === -1 ? null : { start, end }
+  }, [candles, rthOnly])
+  const displayCandles = useMemo(
+    () => (rthOnly && rthRange ? candles.slice(rthRange.start, rthRange.end + 1) : candles),
+    [candles, rthOnly, rthRange],
+  )
+  const displayCursor = rthOnly && rthRange ? Math.max(0, Math.min(displayCandles.length, cursor - rthRange.start)) : cursor
+  const noRthBars = rthOnly && !rthRange && candles.length > 0
+
   function shiftDate(dir: -1 | 1) {
     if (!index) return
     const dates = index.dates
@@ -207,11 +240,15 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
     if (j >= 0 && j < dates.length) setDateOverride(dates[j])
   }
 
-  function play() {
-    if (cursor >= candles.length) setCursor(1)
-    setPlaying(true)
+  function togglePlay() {
+    if (!playing && cursor >= candles.length) setCursor(1)
+    setPlaying(p => !p)
   }
   function restart() { setPlaying(false); setCursor(Math.min(1, candles.length)) }
+  function stepBar(delta: number) {
+    setPlaying(false)
+    setCursor(c => Math.max(1, Math.min(candles.length, c + delta)))
+  }
 
   function replayTrade(t: ReplayTrade) {
     setSelectedTradeId(t.id)
@@ -219,6 +256,29 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
     setCursor(entryIdx == null ? candles.length : Math.max(1, entryIdx - 12))
     setPlaying(false)
   }
+
+  // Spoiler gate for the trade list: hide a trade's exit/outcome until playback has
+  // actually reached its exit bar. No exit_time recorded means nothing to gate on.
+  function isExitRevealed(t: ReplayTrade): boolean {
+    if (!spoilerFree) return true
+    if (t.exit_time == null) return true
+    const idx = candleIdxForMin(candles, toMin(t.exit_time))
+    return idx != null && idx < Math.min(cursor, candles.length)
+  }
+
+  // Keyboard: Space play/pause, arrows step one bar — ignored while typing in a field.
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      const tag = (e.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement)?.isContentEditable) return
+      if (candles.length === 0) return
+      if (e.code === 'Space') { e.preventDefault(); togglePlay() }
+      else if (e.code === 'ArrowRight') { e.preventDefault(); stepBar(1) }
+      else if (e.code === 'ArrowLeft') { e.preventDefault(); stepBar(-1) }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  })
 
   return (
     <div className="space-y-5">
@@ -248,6 +308,17 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
         <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
           {index ? `MNQ · 5-min · ${index.first} → ${index.last}` : indexError || 'Loading price data…'}
         </span>
+
+        <div className="flex items-center gap-4 ml-auto text-xs" style={{ color: 'var(--text-muted)' }}>
+          <label className="flex items-center gap-1.5 cursor-pointer select-none">
+            <input type="checkbox" checked={spoilerFree} onChange={e => setSpoilerFree(e.target.checked)} />
+            <EyeOff size={13} /> Hide outcome until replayed
+          </label>
+          <label className="flex items-center gap-1.5 cursor-pointer select-none">
+            <input type="checkbox" checked={rthOnly} onChange={e => setRthOnly(e.target.checked)} />
+            <Clock size={13} /> RTH only (9:30–4:00)
+          </label>
+        </div>
       </div>
 
       {/* Chart */}
@@ -261,12 +332,19 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
             <p className="text-sm" style={{ color: 'var(--text-muted)' }}>{dayError}</p>
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Weekends, holidays, and dates outside {index?.first}–{index?.last} have no candles.</p>
           </div>
+        ) : noRthBars ? (
+          <div className="h-[460px] flex flex-col items-center justify-center text-center gap-2">
+            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No bars in the 9:30–4:00 window for this date.</p>
+            <button onClick={() => setRthOnly(false)} className="text-xs underline" style={{ color: 'var(--text-muted)' }}>Show full session</button>
+          </div>
         ) : (
           <>
-            <CandleChart key={date} candles={candles} cursor={cursor} trades={dayTrades} selected={selectedTrade} />
-            <div className="flex items-center gap-4 mt-2 px-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+            <CandleChart key={`${date}-${rthOnly}`} candles={displayCandles} cursor={displayCursor} trades={dayTrades} selected={selectedTrade} spoilerFree={spoilerFree} />
+            <div className="flex items-center gap-4 mt-2 px-1 text-xs flex-wrap" style={{ color: 'var(--text-muted)' }}>
               <span className="flex items-center gap-1.5"><span style={{ width: 14, height: 2, background: '#ef4444', display: 'inline-block' }} /> MA 50</span>
               <span className="flex items-center gap-1.5"><span style={{ width: 14, height: 2, background: '#ffffff', display: 'inline-block' }} /> MA 200</span>
+              <span className="flex items-center gap-1.5"><span style={{ width: 14, height: 2, background: '#fb923c', display: 'inline-block' }} /> MAE</span>
+              <span className="flex items-center gap-1.5"><span style={{ width: 14, height: 2, background: '#38bdf8', display: 'inline-block' }} /> MFE</span>
               <span className="ml-auto">Hover the chart for price, time &amp; OHLC</span>
             </div>
           </>
@@ -277,9 +355,11 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
       {candles.length > 0 && !dayError && (
         <div className="rounded-xl p-4 space-y-3" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <div className="flex items-center gap-3">
-            <button onClick={playing ? () => setPlaying(false) : play} className="px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2" style={{ background: 'var(--green)', color: '#000' }}>
+            <button onClick={() => stepBar(-1)} className="p-2 rounded-lg" style={btn} title="Step back one bar (←)"><SkipBack size={15} /></button>
+            <button onClick={togglePlay} className="px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2" style={{ background: 'var(--green)', color: '#000' }} title="Play/Pause (Space)">
               {playing ? <><Pause size={15} /> Pause</> : <><Play size={15} /> Play</>}
             </button>
+            <button onClick={() => stepBar(1)} className="p-2 rounded-lg" style={btn} title="Step forward one bar (→)"><SkipForward size={15} /></button>
             <button onClick={restart} className="p-2 rounded-lg" style={btn} title="Restart"><RotateCcw size={15} /></button>
             <button onClick={() => setSpeedIdx(i => (i + 1) % SPEEDS.length)} className="px-3 py-2 rounded-lg text-sm flex items-center gap-1.5" style={btn} title="Playback speed">
               <Gauge size={14} /> {SPEEDS[speedIdx].label}
@@ -304,6 +384,7 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
             {dayTrades.map(t => {
               const isSel = t.id === selectedTradeId
               const win = (t.net_pnl ?? 0) >= 0
+              const revealed = isExitRevealed(t)
               return (
                 <div key={t.id} onClick={() => setSelectedTradeId(t.id)}
                   className="flex flex-wrap items-center gap-x-4 gap-y-1 p-3 rounded-lg cursor-pointer text-sm"
@@ -311,11 +392,13 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
                   <span className="font-semibold px-2 py-0.5 rounded text-xs" style={{ background: t.side === 'long' ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.15)', color: t.side === 'long' ? 'var(--green)' : 'var(--red)' }}>
                     {t.side?.toUpperCase()}
                   </span>
-                  <span style={{ color: 'var(--text-muted)' }}>{t.time?.slice(0, 5) ?? '--:--'}{t.exit_time ? `→${t.exit_time.slice(0, 5)}` : ''}</span>
-                  <span>In {fmtPrice(t.entry_price)} · Out {fmtPrice(t.exit_price)}</span>
+                  <span style={{ color: 'var(--text-muted)' }}>{t.time?.slice(0, 5) ?? '--:--'}{t.exit_time ? `→${revealed ? t.exit_time.slice(0, 5) : '••:••'}` : ''}</span>
+                  <span>In {fmtPrice(t.entry_price)} · Out {revealed ? fmtPrice(t.exit_price) : '•••'}</span>
                   {t.stop_loss != null && <span style={{ color: 'var(--text-muted)' }}>SL {fmtPrice(t.stop_loss)}</span>}
                   {t.take_profit != null && <span style={{ color: 'var(--text-muted)' }}>TP {fmtPrice(t.take_profit)}</span>}
-                  <span className="font-semibold" style={{ color: win ? 'var(--green)' : 'var(--red)' }}>{fmtMoney(t.net_pnl ?? 0)}</span>
+                  <span className="font-semibold" style={{ color: revealed ? (win ? 'var(--green)' : 'var(--red)') : 'var(--text-muted)' }}>
+                    {revealed ? fmtMoney(t.net_pnl ?? 0) : '•••'}
+                  </span>
                   <button onClick={e => { e.stopPropagation(); replayTrade(t) }} className="ml-auto px-3 py-1 rounded text-xs font-semibold flex items-center gap-1" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
                     <Play size={12} /> Replay
                   </button>
@@ -353,7 +436,7 @@ function priceExtent(candles: Candle[], trades: ReplayTrade[]): { lo: number; hi
   let lo = Infinity, hi = -Infinity
   for (const c of candles) { if (c[3] < lo) lo = c[3]; if (c[2] > hi) hi = c[2] }
   for (const t of trades) {
-    for (const v of [t.entry_price, t.exit_price, t.stop_loss, t.take_profit]) {
+    for (const v of [t.entry_price, t.exit_price, t.stop_loss, t.take_profit, t.mae_price, t.mfe_price]) {
       if (v != null) { if (v < lo) lo = v; if (v > hi) hi = v }
     }
   }
@@ -364,8 +447,8 @@ function priceExtent(candles: Candle[], trades: ReplayTrade[]): { lo: number; hi
 
 // Static chart layers (grid, candles, trade levels + markers). Memoized so pointer
 // moves — which only touch the crosshair overlay — don't re-render hundreds of bars.
-const StaticLayers = memo(function StaticLayers({ candles, reveal, trades, selected, lo, hi }: {
-  candles: Candle[]; reveal: number; trades: ReplayTrade[]; selected: ReplayTrade | null; lo: number; hi: number
+const StaticLayers = memo(function StaticLayers({ candles, reveal, trades, selected, lo, hi, spoilerFree }: {
+  candles: Candle[]; reveal: number; trades: ReplayTrade[]; selected: ReplayTrade | null; lo: number; hi: number; spoilerFree: boolean
 }) {
   const n = candles.length
   const cw = Math.max(1, (innerW / Math.max(n, 1)) * 0.6)
@@ -419,6 +502,17 @@ const StaticLayers = memo(function StaticLayers({ candles, reveal, trades, selec
     )
   }
 
+  // Spoiler-free: the exit price and MAE/MFE (how far the trade actually ran) only
+  // resolve once playback has reached the exit bar — the whole point of a replay is
+  // re-living the decision without hindsight. Entry/SL/TP are the pre-trade PLAN, so
+  // those stay visible immediately. No exit_time recorded means nothing to gate on.
+  const exitRevealed = !spoilerFree || !selected || selected.exit_time == null
+    ? true
+    : (() => {
+        const idx = candleIdxForMin(candles, toMin(selected.exit_time))
+        return idx != null && idx < reveal
+      })()
+
   return (
     <>
       {/* price grid */}
@@ -453,13 +547,16 @@ const StaticLayers = memo(function StaticLayers({ candles, reveal, trades, selec
       {maLine(7, '#ffffff')}
       {maLine(6, '#ef4444')}
 
-      {/* selected trade levels */}
+      {/* selected trade levels — entry/SL/TP are the plan, always visible; exit and
+          MAE/MFE are the outcome, gated behind exitRevealed in spoiler-free mode */}
       {selected && (
         <>
           {level(selected.entry_price, 'var(--text)', `entry ${fmtPrice(selected.entry_price)}`)}
-          {level(selected.exit_price, 'var(--text-muted)', `exit ${fmtPrice(selected.exit_price)}`)}
           {level(selected.stop_loss, 'var(--red)', selected.stop_loss != null ? `SL ${fmtPrice(selected.stop_loss)}` : '')}
           {level(selected.take_profit, 'var(--green)', selected.take_profit != null ? `TP ${fmtPrice(selected.take_profit)}` : '')}
+          {exitRevealed && level(selected.exit_price, 'var(--text-muted)', `exit ${fmtPrice(selected.exit_price)}`)}
+          {exitRevealed && level(selected.mae_price, '#fb923c', selected.mae_price != null ? `MAE ${fmtPrice(selected.mae_price)}` : '')}
+          {exitRevealed && level(selected.mfe_price, '#38bdf8', selected.mfe_price != null ? `MFE ${fmtPrice(selected.mfe_price)}` : '')}
         </>
       )}
 
@@ -470,8 +567,8 @@ const StaticLayers = memo(function StaticLayers({ candles, reveal, trades, selec
   )
 })
 
-function CandleChart({ candles, cursor, trades, selected }: {
-  candles: Candle[]; cursor: number; trades: ReplayTrade[]; selected: ReplayTrade | null
+function CandleChart({ candles, cursor, trades, selected, spoilerFree }: {
+  candles: Candle[]; cursor: number; trades: ReplayTrade[]; selected: ReplayTrade | null; spoilerFree: boolean
 }) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [hover, setHover] = useState<{ idx: number; vy: number } | null>(null)
@@ -516,7 +613,7 @@ function CandleChart({ candles, cursor, trades, selected }: {
       onTouchMove={e => { const t = e.touches[0]; if (t) moveTo(t.clientX, t.clientY) }}
       onTouchEnd={() => setHover(null)}
     >
-      <StaticLayers candles={candles} reveal={reveal} trades={trades} selected={selected} lo={lo} hi={hi} />
+      <StaticLayers candles={candles} reveal={reveal} trades={trades} selected={selected} lo={lo} hi={hi} spoilerFree={spoilerFree} />
 
       {hover && hoverCandle && (
         <g pointerEvents="none">
