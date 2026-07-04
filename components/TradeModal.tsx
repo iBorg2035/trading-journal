@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { X, Trash2, AlertTriangle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { computePositionSize, localISO, FUTURES_POINT_VALUES } from '@/lib/risk'
+import { computePositionSize, localISO, FUTURES_POINT_VALUES, tradingDate, currentTradingDate } from '@/lib/risk'
 import type { AssetType, OptionType, Side, Emotion, Session, TradeFormData, Trade, AccountSettings } from '@/lib/types'
 
 interface Props {
@@ -130,10 +130,16 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
     ;(async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user || !active) return
-      const today = localISO(new Date())
+      // The current TRADING day rolls over at 6pm, not local midnight — a Sunday
+      // evening Globex trade (dated Sunday) counts toward Monday's daily limit. Fetch
+      // both calendar dates that could contain trades for today's trading day.
+      const now = new Date()
+      const todayCal = localISO(now)
+      const yesterdayCal = localISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
+      const tradingToday = currentTradingDate(now)
       const [{ data: acct, error: acctErr }, { data: todays, error: todaysErr }] = await Promise.all([
         supabase.from('account_settings').select('*').eq('user_id', user.id).maybeSingle(),
-        supabase.from('trades').select('id, net_pnl').eq('user_id', user.id).eq('date', today),
+        supabase.from('trades').select('id, date, time, net_pnl').eq('user_id', user.id).in('date', [yesterdayCal, todayCal]),
       ])
       if (!active) return
       // A failed fetch silently disables the circuit breaker + position sizer —
@@ -142,6 +148,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       if (acct) setAccount(acct)
       const prior = (todays ?? [])
         .filter(r => !trade || r.id !== trade.id) // exclude the trade being edited
+        .filter(r => tradingDate(r.date, r.time) === tradingToday)
         .reduce((s, r) => s + (r.net_pnl ?? 0), 0)
       setTodayPnlPrior(prior)
     })()
@@ -190,7 +197,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
 
   // Daily loss-limit circuit breaker — only relevant when this trade is dated today.
   const dll = account?.daily_loss_limit && account.daily_loss_limit > 0 ? account.daily_loss_limit : null
-  const isTodayTrade = form.date === localISO(new Date())
+  const isTodayTrade = tradingDate(form.date, form.time || null) === currentTradingDate(new Date())
   const projectedToday = todayPnlPrior + (previewValid ? preview.net : 0)
   const priorBreach = dll !== null && todayPnlPrior <= -dll
   const wouldBreach = dll !== null && previewValid && projectedToday <= -dll

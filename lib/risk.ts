@@ -19,6 +19,27 @@ function chronoKey(t: RiskTrade): string {
   return `${t.date} ${t.time ?? '00:00:00'} ${t.created_at ?? ''}`
 }
 
+// Futures trade on a session that starts at 6pm (Globex open), not local midnight.
+// A trade timestamped 18:00 or later belongs to the FOLLOWING calendar day's trading
+// day, so a Sunday-evening loss counts toward Monday's daily limit / EOD bucket,
+// not Sunday's. Trades with no time are assumed already dated to their trading day.
+export function tradingDate(date: string, time: string | null): string {
+  if (!time) return date
+  const h = parseInt(time.slice(0, 2), 10)
+  if (!Number.isFinite(h) || h < 18) return date
+  const d = new Date(`${date}T00:00:00`)
+  d.setDate(d.getDate() + 1)
+  return localISO(d)
+}
+
+// The trading day currently in progress, from a wall-clock `now`.
+export function currentTradingDate(now: Date): string {
+  if (now.getHours() < 18) return localISO(now)
+  const d = new Date(now)
+  d.setDate(d.getDate() + 1)
+  return localISO(d)
+}
+
 // Dollar value of a 1-point move for common futures contracts. Shared by the trade
 // modal (auto-fill) and the CSV importer (fallback when the file has no multiplier).
 export const FUTURES_POINT_VALUES: Record<string, number> = {
@@ -38,6 +59,7 @@ export const DEFAULT_ACCOUNT: AccountSettings = {
   daily_profit_target: null,
   trailing_drawdown: null,
   trailing_locks_at_initial: true,
+  trailing_mode: 'intraday',
   max_contracts: null,
   risk_per_trade_pct: 1,
   eval_start_date: null,
@@ -55,23 +77,24 @@ export interface PropFirmPreset {
   daily_loss_limit: number | null
   daily_profit_target: number | null
   trailing_locks_at_initial: boolean
+  trailing_mode: 'intraday' | 'eod'
 }
 
 export const PROP_FIRM_PRESETS: PropFirmPreset[] = [
-  { label: 'Apex 50K', starting_balance: 50000, trailing_drawdown: 2500, daily_loss_limit: null, daily_profit_target: 3000, trailing_locks_at_initial: true },
-  { label: 'Apex 100K', starting_balance: 100000, trailing_drawdown: 3000, daily_loss_limit: null, daily_profit_target: 6000, trailing_locks_at_initial: true },
-  { label: 'Apex 150K', starting_balance: 150000, trailing_drawdown: 5000, daily_loss_limit: null, daily_profit_target: 9000, trailing_locks_at_initial: true },
-  { label: 'Topstep 50K', starting_balance: 50000, trailing_drawdown: 2000, daily_loss_limit: 1000, daily_profit_target: 3000, trailing_locks_at_initial: true },
-  { label: 'Topstep 100K', starting_balance: 100000, trailing_drawdown: 3000, daily_loss_limit: 2000, daily_profit_target: 6000, trailing_locks_at_initial: true },
-  { label: 'Topstep 150K', starting_balance: 150000, trailing_drawdown: 4500, daily_loss_limit: 3000, daily_profit_target: 9000, trailing_locks_at_initial: true },
+  { label: 'Apex 50K', starting_balance: 50000, trailing_drawdown: 2500, daily_loss_limit: null, daily_profit_target: 3000, trailing_locks_at_initial: true, trailing_mode: 'intraday' },
+  { label: 'Apex 100K', starting_balance: 100000, trailing_drawdown: 3000, daily_loss_limit: null, daily_profit_target: 6000, trailing_locks_at_initial: true, trailing_mode: 'intraday' },
+  { label: 'Apex 150K', starting_balance: 150000, trailing_drawdown: 5000, daily_loss_limit: null, daily_profit_target: 9000, trailing_locks_at_initial: true, trailing_mode: 'intraday' },
+  { label: 'Topstep 50K', starting_balance: 50000, trailing_drawdown: 2000, daily_loss_limit: 1000, daily_profit_target: 3000, trailing_locks_at_initial: true, trailing_mode: 'intraday' },
+  { label: 'Topstep 100K', starting_balance: 100000, trailing_drawdown: 3000, daily_loss_limit: 2000, daily_profit_target: 6000, trailing_locks_at_initial: true, trailing_mode: 'intraday' },
+  { label: 'Topstep 150K', starting_balance: 150000, trailing_drawdown: 4500, daily_loss_limit: 3000, daily_profit_target: 9000, trailing_locks_at_initial: true, trailing_mode: 'intraday' },
   // Lucid Trading — EOD trailing drawdown (recalculates at 4:45 PM EST market close, not intraday).
   // LucidFlex: no daily loss limit. LucidPro: has a daily loss limit.
-  { label: 'Lucid Flex 50K', starting_balance: 50000, trailing_drawdown: 2000, daily_loss_limit: null, daily_profit_target: 3000, trailing_locks_at_initial: true },
-  { label: 'Lucid Flex 100K', starting_balance: 100000, trailing_drawdown: 3000, daily_loss_limit: null, daily_profit_target: 6000, trailing_locks_at_initial: true },
-  { label: 'Lucid Flex 150K', starting_balance: 150000, trailing_drawdown: 4500, daily_loss_limit: null, daily_profit_target: 9000, trailing_locks_at_initial: true },
-  { label: 'Lucid Pro 50K', starting_balance: 50000, trailing_drawdown: 2000, daily_loss_limit: 600, daily_profit_target: 3000, trailing_locks_at_initial: true },
-  { label: 'Lucid Pro 100K', starting_balance: 100000, trailing_drawdown: 3000, daily_loss_limit: 1200, daily_profit_target: 6000, trailing_locks_at_initial: true },
-  { label: 'Lucid Pro 150K', starting_balance: 150000, trailing_drawdown: 4500, daily_loss_limit: 2700, daily_profit_target: 9000, trailing_locks_at_initial: true },
+  { label: 'Lucid Flex 50K', starting_balance: 50000, trailing_drawdown: 2000, daily_loss_limit: null, daily_profit_target: 3000, trailing_locks_at_initial: true, trailing_mode: 'eod' },
+  { label: 'Lucid Flex 100K', starting_balance: 100000, trailing_drawdown: 3000, daily_loss_limit: null, daily_profit_target: 6000, trailing_locks_at_initial: true, trailing_mode: 'eod' },
+  { label: 'Lucid Flex 150K', starting_balance: 150000, trailing_drawdown: 4500, daily_loss_limit: null, daily_profit_target: 9000, trailing_locks_at_initial: true, trailing_mode: 'eod' },
+  { label: 'Lucid Pro 50K', starting_balance: 50000, trailing_drawdown: 2000, daily_loss_limit: 600, daily_profit_target: 3000, trailing_locks_at_initial: true, trailing_mode: 'eod' },
+  { label: 'Lucid Pro 100K', starting_balance: 100000, trailing_drawdown: 3000, daily_loss_limit: 1200, daily_profit_target: 6000, trailing_locks_at_initial: true, trailing_mode: 'eod' },
+  { label: 'Lucid Pro 150K', starting_balance: 150000, trailing_drawdown: 4500, daily_loss_limit: 2700, daily_profit_target: 9000, trailing_locks_at_initial: true, trailing_mode: 'eod' },
 ]
 
 export interface EquityPoint {
@@ -117,18 +140,32 @@ export function computeAccountStatus(
   const sorted = [...trades].sort((a, b) => chronoKey(a).localeCompare(chronoKey(b)))
 
   const trailing = settings.trailing_drawdown && settings.trailing_drawdown > 0 ? settings.trailing_drawdown : null
+  const eodMode = settings.trailing_mode === 'eod'
 
   // Walk the equity curve once: cumulative P&L, running high-water mark, and the
   // trailing floor (which only ever ratchets up, never down). A breach is permanent:
   // prop firms fail the account the moment equity touches the floor, so a later
   // recovery must NOT clear the flag — check every point, not just the final balance.
+  //
+  // Intraday mode (Apex/Topstep): the HWM ratchets after every closed trade.
+  // EOD mode (Lucid): the HWM only ratchets once a trading day is fully closed out —
+  // an intraday run-up isn't "locked in" until that day's close, so trades placed
+  // later the same day are still measured against the PRIOR day's floor.
   let equity = start
   let hwm = start
   let breached = false
+  let pendingDayClose: number | null = null // this trading day's running equity, not yet folded into hwm (eod only)
+  let lastTradingDay: string | null = null
   const equityCurve: EquityPoint[] = []
   for (const t of sorted) {
+    const td = tradingDate(t.date, t.time)
+    if (eodMode && lastTradingDay !== null && td !== lastTradingDay && pendingDayClose !== null) {
+      hwm = Math.max(hwm, pendingDayClose)
+      pendingDayClose = null
+    }
     equity += t.net_pnl ?? 0
-    hwm = Math.max(hwm, equity)
+    if (eodMode) pendingDayClose = equity
+    else hwm = Math.max(hwm, equity)
     let floor: number | null = null
     if (trailing !== null) {
       const raw = hwm - trailing
@@ -140,6 +177,7 @@ export function computeAccountStatus(
       equity: round2(equity),
       floor: floor === null ? null : round2(floor),
     })
+    lastTradingDay = td
   }
 
   const totalPnl = equity - start
@@ -160,9 +198,10 @@ export function computeAccountStatus(
   const cushion = balance - drawdownFloor
   const cushionPct = trailing ? cushion / trailing : 1
 
-  // Daily loss limit / profit target for today (local calendar day).
-  const today = localISO(now)
-  const todayPnl = trades.filter(t => t.date === today).reduce((s, t) => s + (t.net_pnl ?? 0), 0)
+  // Daily loss limit / profit target for the current TRADING day (rolls over at 6pm,
+  // not local midnight) — a Sunday-evening Globex loss counts toward Monday's limit.
+  const today = currentTradingDate(now)
+  const todayPnl = trades.filter(t => tradingDate(t.date, t.time) === today).reduce((s, t) => s + (t.net_pnl ?? 0), 0)
   const dll = settings.daily_loss_limit && settings.daily_loss_limit > 0 ? settings.daily_loss_limit : null
   const dpt = settings.daily_profit_target && settings.daily_profit_target > 0 ? settings.daily_profit_target : null
 

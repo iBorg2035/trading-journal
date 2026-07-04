@@ -133,9 +133,14 @@ export default function RiskClient({ trades, account, configured }: { trades: Ri
         <div className="rounded-xl p-6" style={cardStyle}>
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-semibold flex items-center gap-2"><TrendingDown size={15} /> Trailing Drawdown</h3>
-            {status.trailingLocked && (
-              <span className="text-xs px-2 py-1 rounded-full font-semibold" style={{ background: 'rgba(96,165,250,0.15)', color: '#60a5fa' }}>LOCKED AT START</span>
-            )}
+            <div className="flex items-center gap-2">
+              {account.trailing_mode === 'eod' && (
+                <span className="text-xs px-2 py-1 rounded-full font-semibold" style={{ background: 'rgba(250,204,21,0.15)', color: '#facc15' }} title="Floor recalculates at end of day, not after every trade">EOD</span>
+              )}
+              {status.trailingLocked && (
+                <span className="text-xs px-2 py-1 rounded-full font-semibold" style={{ background: 'rgba(96,165,250,0.15)', color: '#60a5fa' }}>LOCKED AT START</span>
+              )}
+            </div>
           </div>
           <Bar pct={status.cushionPct} color={ddCushionColor} />
           <div className="flex justify-between mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>

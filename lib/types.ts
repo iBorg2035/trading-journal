@@ -46,6 +46,7 @@ export interface AccountSettings {
   daily_profit_target: number | null
   trailing_drawdown: number | null
   trailing_locks_at_initial: boolean
+  trailing_mode: 'intraday' | 'eod'
   max_contracts: number | null
   risk_per_trade_pct: number
   eval_start_date: string | null

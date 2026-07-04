@@ -8,7 +8,7 @@ export default async function ReplayPage() {
 
   const { data: trades } = await supabase
     .from('trades')
-    .select('id, date, time, exit_time, symbol, side, entry_price, exit_price, stop_loss, take_profit, net_pnl, exit_qty')
+    .select('id, date, time, exit_time, symbol, side, entry_price, exit_price, stop_loss, take_profit, mae_price, mfe_price, net_pnl, exit_qty')
     .eq('user_id', user!.id)
     .order('date', { ascending: false })
     .order('time', { ascending: false, nullsFirst: false })
