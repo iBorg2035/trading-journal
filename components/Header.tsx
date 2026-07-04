@@ -2,7 +2,7 @@
 
 import { Download, Upload, FileText, Plus } from 'lucide-react'
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import TradeModal from './TradeModal'
 import ExportModal from './ExportModal'
@@ -17,6 +17,18 @@ export default function Header({ title }: Props) {
   const [showExport, setShowExport] = useState(false)
   const [showImport, setShowImport] = useState(false)
   const router = useRouter()
+  const pathname = usePathname()
+
+  // Header stays mounted across soft navigations, so an open modal would survive
+  // browser Back/Forward and reopen over a different page. Adjust-state-during-render
+  // (not an effect) closes them the moment the route changes.
+  const [lastPath, setLastPath] = useState(pathname)
+  if (pathname !== lastPath) {
+    setLastPath(pathname)
+    setShowTrade(false)
+    setShowExport(false)
+    setShowImport(false)
+  }
 
   const btnStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-muted)' }
 

@@ -70,6 +70,7 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
 
     const range = useCustom ? { from: fromDate, to: toDate } : monthRange(year, month)
     if (!range.from || !range.to) { setError('Select a date range'); setExporting(false); return }
+    if (range.from > range.to) { setError('"From" date is after "To" date'); setExporting(false); return }
 
     const result: Record<string, unknown> = { exported_at: new Date().toISOString(), from: range.from, to: range.to }
 
@@ -99,6 +100,16 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
       result.journal = entries ?? []
     }
 
+    // Nothing in range → say so instead of downloading a 0-byte file that reads as
+    // "my data is gone". Keep the modal open so the user can adjust the range.
+    const tradeCount = (result.trades as unknown[] | undefined)?.length ?? 0
+    const journalCount = (result.journal as unknown[] | undefined)?.length ?? 0
+    if (tradeCount === 0 && journalCount === 0) {
+      setError(`No ${scope === 'journal' ? 'journal entries' : scope === 'trades' ? 'trades' : 'trades or journal entries'} between ${range.from} and ${range.to}`)
+      setExporting(false)
+      return
+    }
+
     const label = useCustom ? `${range.from}_${range.to}` : `${year}-${String(month + 1).padStart(2, '0')}`
 
     if (format === 'json') {
@@ -107,12 +118,15 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
       if (scope === 'journal') {
         triggerDownload(toCSV(result.journal as Record<string, unknown>[]), `journal-${label}.csv`, 'text/csv')
       } else {
-        triggerDownload(toCSV(result.trades as Record<string, unknown>[]), `trades-${label}.csv`, 'text/csv')
-        if (scope === 'both' && (result.journal as unknown[]).length > 0) {
+        // Skip an empty trades file ('both' can have journal-only ranges).
+        if (tradeCount > 0) {
+          triggerDownload(toCSV(result.trades as Record<string, unknown>[]), `trades-${label}.csv`, 'text/csv')
+        }
+        if (scope === 'both' && journalCount > 0) {
           // Stagger the second download — back-to-back programmatic downloads in the
           // same tick get suppressed by browsers. Journal lands as a separate CSV.
           const journalCsv = toCSV(result.journal as Record<string, unknown>[])
-          setTimeout(() => triggerDownload(journalCsv, `journal-${label}.csv`, 'text/csv'), 350)
+          setTimeout(() => triggerDownload(journalCsv, `journal-${label}.csv`, 'text/csv'), tradeCount > 0 ? 350 : 0)
         }
       }
     }

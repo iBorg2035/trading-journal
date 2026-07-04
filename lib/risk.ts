@@ -19,6 +19,17 @@ function chronoKey(t: RiskTrade): string {
   return `${t.date} ${t.time ?? '00:00:00'} ${t.created_at ?? ''}`
 }
 
+// Dollar value of a 1-point move for common futures contracts. Shared by the trade
+// modal (auto-fill) and the CSV importer (fallback when the file has no multiplier).
+export const FUTURES_POINT_VALUES: Record<string, number> = {
+  MES: 5, ES: 50,
+  MNQ: 2, NQ: 20,
+  MYM: 0.5, YM: 5,
+  M2K: 5, RTY: 50,
+  MCL: 100, CL: 1000,
+  MGC: 10, GC: 100,
+}
+
 export const DEFAULT_ACCOUNT: AccountSettings = {
   user_id: '',
   starting_balance: 50000,
@@ -108,9 +119,12 @@ export function computeAccountStatus(
   const trailing = settings.trailing_drawdown && settings.trailing_drawdown > 0 ? settings.trailing_drawdown : null
 
   // Walk the equity curve once: cumulative P&L, running high-water mark, and the
-  // trailing floor (which only ever ratchets up, never down).
+  // trailing floor (which only ever ratchets up, never down). A breach is permanent:
+  // prop firms fail the account the moment equity touches the floor, so a later
+  // recovery must NOT clear the flag — check every point, not just the final balance.
   let equity = start
   let hwm = start
+  let breached = false
   const equityCurve: EquityPoint[] = []
   for (const t of sorted) {
     equity += t.net_pnl ?? 0
@@ -119,6 +133,7 @@ export function computeAccountStatus(
     if (trailing !== null) {
       const raw = hwm - trailing
       floor = settings.trailing_locks_at_initial ? Math.min(raw, start) : raw
+      if (equity <= floor) breached = true
     }
     equityCurve.push({
       date: t.date,
@@ -152,7 +167,9 @@ export function computeAccountStatus(
   const dpt = settings.daily_profit_target && settings.daily_profit_target > 0 ? settings.daily_profit_target : null
 
   const dailyLossUsedPct = dll !== null ? Math.max(0, -todayPnl) / dll : null
-  const dailyLossRemaining = dll !== null ? Math.max(0, dll + Math.min(0, todayPnl)) : null
+  // Distance to the breach condition (todayPnl <= -dll). When the day is green this
+  // exceeds the limit itself — you can give back today's gain plus the full limit.
+  const dailyLossRemaining = dll !== null ? Math.max(0, dll + todayPnl) : null
 
   return {
     startingBalance: start,
@@ -165,7 +182,7 @@ export function computeAccountStatus(
     cushion: round2(cushion),
     cushionPct,
     trailingLocked,
-    trailingBreached: trailing !== null && balance <= drawdownFloor,
+    trailingBreached: breached,
 
     hasDailyLimit: dll !== null,
     todayPnl: round2(todayPnl),
@@ -193,15 +210,15 @@ export interface PositionSize {
 }
 
 export function computePositionSize(
-  settings: AccountStatus | { balance: number; maxContracts?: number | null; riskPct: number },
+  settings: { balance: number; maxContracts?: number | null; riskPct: number },
   entryPrice: number,
   stopPrice: number,
   pointValue: number,
   maxContracts: number | null = null,
   riskPct: number | null = null,
 ): PositionSize | null {
-  const balance = 'balance' in settings ? settings.balance : 0
-  const pct = riskPct ?? ('riskPct' in settings ? settings.riskPct : 1)
+  const balance = settings.balance
+  const pct = riskPct ?? settings.riskPct
   const stopPoints = Math.abs(entryPrice - stopPrice)
   const pv = pointValue || 1
   if (!Number.isFinite(stopPoints) || stopPoints <= 0 || !Number.isFinite(balance) || balance <= 0) return null
@@ -210,9 +227,9 @@ export function computePositionSize(
   if (riskPerContract <= 0) return null
   const uncapped = Math.floor(riskDollars / riskPerContract)
   // Cap can come from the positional arg or the settings object's maxContracts field.
-  const settingsCap = 'maxContracts' in settings ? settings.maxContracts ?? null : null
-  const effMax = maxContracts ?? settingsCap
-  const cap = effMax && effMax > 0 ? effMax : null
+  // Floor it — a fractional max (bad settings input) must not suggest 2.5 contracts.
+  const effMax = maxContracts ?? settings.maxContracts ?? null
+  const cap = effMax && effMax > 0 ? Math.floor(effMax) : null
   const contracts = cap !== null ? Math.min(uncapped, cap) : uncapped
   return {
     riskDollars: round2(riskDollars),

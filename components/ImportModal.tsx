@@ -4,8 +4,10 @@ import { useState, useRef } from 'react'
 import { X, Upload, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
+import { FUTURES_POINT_VALUES } from '@/lib/risk'
 
 interface ParsedRow {
+  line: number // original CSV line number, for actionable error messages
   date: string
   time: string | null
   symbol: string
@@ -77,8 +79,10 @@ function normalize(headers: string[]): Map<string, number> {
     date: ['date', 'trade_date', 'tradedate'],
     time: ['time', 'entry_time', 'entrytime'],
     symbol: ['symbol', 'ticker', 'instrument'],
-    asset_type: ['asset_type', 'assettype', 'type', 'asset'],
-    side: ['side', 'direction'],
+    // NOTE: no bare 'type' alias — broker exports commonly use "Type" for Buy/Sell,
+    // which would silently land in asset_type and leave side to a wrong inference.
+    asset_type: ['asset_type', 'assettype', 'asset'],
+    side: ['side', 'direction', 'type', 'buy_sell', 'buy/sell', 'b/s', 'action'],
     entry_price: ['entry_price', 'entryprice', 'entry', 'open_price', 'openprice'],
     exit_price: ['exit_price', 'exitprice', 'exit', 'close_price', 'closeprice'],
     entry_qty: ['entry_qty', 'entryqty', 'qty', 'quantity', 'contracts', 'size'],
@@ -99,10 +103,13 @@ function normalize(headers: string[]): Map<string, number> {
     mae_price: ['mae_price', 'maeprice', 'mae'],
     mfe_price: ['mfe_price', 'mfeprice', 'mfe'],
   }
+  // Match by ALIAS priority, not header position: 'side' must beat 'type' even when
+  // the type column appears first in the file.
+  const normalized = headers.map(h => h.toLowerCase().replace(/[\s-]/g, '_'))
   for (const [field, names] of Object.entries(aliases)) {
-    for (let i = 0; i < headers.length; i++) {
-      const h = headers[i].toLowerCase().replace(/[\s-]/g, '_')
-      if (names.includes(h)) { map.set(field, i); break }
+    for (const name of names) {
+      const idx = normalized.indexOf(name)
+      if (idx !== -1) { map.set(field, idx); break }
     }
   }
   return map
@@ -117,10 +124,24 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
     const idx = headerMap.get(field)
     return idx !== undefined && idx < row.length ? row[idx] : ''
   }
+  // Broker/Excel numbers arrive as "4,512.25", "$4.52", "(4.50)" — parseFloat alone
+  // truncates at the comma (4,512.25 → 4) or NaNs out. Sanitize, then require the
+  // WHOLE string to be numeric so partial parses can never slip through.
   const num = (v: string): number | null => {
     if (v === '') return null
-    const n = parseFloat(v)
+    let s = v.replace(/[$,\s]/g, '')
+    const paren = /^\((.*)\)$/.exec(s)
+    if (paren) s = `-${paren[1]}`
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) return null
+    const n = parseFloat(s)
     return Number.isFinite(n) ? n : null
+  }
+  // The ISO regex alone accepts 2026-02-30; round-trip through Date to reject
+  // impossible dates BEFORE they blow up an entire insert batch at import time.
+  const isRealDate = (d: string): boolean => {
+    const [y, m, day] = d.split('-').map(Number)
+    const dt = new Date(Date.UTC(y, m - 1, day))
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === day
   }
 
   for (let i = 0; i < csvRows.length; i++) {
@@ -133,8 +154,8 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
     if (!symbol) { errors.push(`Row ${lineNum}: missing symbol`); continue }
     // Postgres date columns need ISO YYYY-MM-DD. A non-ISO date (e.g. 06/24/2026)
     // would otherwise reject the entire 100-row insert batch, not just its row.
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      errors.push(`Row ${lineNum}: date "${date}" must be YYYY-MM-DD`)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !isRealDate(date)) {
+      errors.push(`Row ${lineNum}: date "${date}" must be a valid YYYY-MM-DD date`)
       continue
     }
 
@@ -150,14 +171,33 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
       assetType = 'futures'
     }
 
-    let side = get(row, 'side').toLowerCase()
-    if (!side) {
-      // Infer from P&L or prices
-      const pnl = num(get(row, 'net_pnl'))
-      side = pnl != null ? (pnl >= 0 ? (exitPrice >= entryPrice ? 'long' : 'short') : (exitPrice < entryPrice ? 'long' : 'short')) : 'long'
-      warnings.push(`Row ${lineNum}: no side, inferred "${side}"`)
+    // Fees before side inference — inference needs them to reconstruct gross P&L.
+    // Several platforms export commissions as negatives; costs are positive here.
+    let fees = num(get(row, 'fees')) ?? 0
+    if (fees < 0) {
+      fees = Math.abs(fees)
+      warnings.push(`Row ${lineNum}: negative fees interpreted as a cost of $${fees.toFixed(2)}`)
     }
-    if (!VALID_SIDES.includes(side)) { side = 'long'; warnings.push(`Row ${lineNum}: invalid side, defaulting to long`) }
+
+    let side = get(row, 'side').toLowerCase().trim()
+    // Broker order conventions → our long/short.
+    if (side === 'buy' || side === 'b' || side === 'bought') side = 'long'
+    if (side === 'sell' || side === 's' || side === 'sold') side = 'short'
+    if (!side) {
+      // Infer from GROSS P&L vs price direction. Net is poisoned by fees: a small
+      // winner whose fees exceed the gross gain has negative net and would flip sides.
+      const gross = num(get(row, 'gross_pnl'))
+      const net = num(get(row, 'net_pnl'))
+      const grossEst = gross ?? (net != null ? net + fees : null)
+      if (grossEst != null && Math.abs(grossEst) > 0.005 && exitPrice !== entryPrice) {
+        side = grossEst >= 0 ? (exitPrice > entryPrice ? 'long' : 'short') : (exitPrice < entryPrice ? 'long' : 'short')
+        warnings.push(`Row ${lineNum}: no side, inferred "${side}" from P&L`)
+      } else {
+        side = 'long'
+        warnings.push(`Row ${lineNum}: no side and none inferable, defaulting to long — verify this row`)
+      }
+    }
+    if (!VALID_SIDES.includes(side)) { side = 'long'; warnings.push(`Row ${lineNum}: invalid side "${get(row, 'side')}", defaulting to long`) }
 
     const entryQty = num(get(row, 'entry_qty')) ?? 1
     const exitQty = num(get(row, 'exit_qty')) ?? entryQty
@@ -170,13 +210,24 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
     if (entryQty !== exitQty) {
       warnings.push(`Row ${lineNum}: entry qty (${entryQty}) ≠ exit qty (${exitQty}); P&L uses exit qty`)
     }
-    const fees = num(get(row, 'fees')) ?? 0
-    const pointValue = num(get(row, 'point_value')) ?? 1
+    // Futures P&L is per-point-value; without a multiplier column, fall back to the
+    // known contract specs — else an ES trade imports at 1/50th of its real P&L.
+    let pointValue = num(get(row, 'point_value'))
+    if (pointValue == null && assetType === 'futures') {
+      const preset = FUTURES_POINT_VALUES[symbol.toUpperCase()]
+      if (preset) {
+        pointValue = preset
+      } else {
+        warnings.push(`Row ${lineNum}: no point_value for futures symbol "${symbol.toUpperCase()}" — using 1, P&L may be understated`)
+      }
+    }
+    pointValue = pointValue ?? 1
 
     const session = get(row, 'session').toLowerCase()
     const emotion = get(row, 'emotion').toLowerCase()
 
-    rows.push({
+    const parsedRow: ParsedRow = {
+      line: lineNum,
       date,
       time: get(row, 'time') || null,
       symbol: symbol.toUpperCase(),
@@ -199,7 +250,19 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
       notes: get(row, 'notes') || null,
       mae_price: num(get(row, 'mae_price')),
       mfe_price: num(get(row, 'mfe_price')),
-    })
+    }
+
+    // If the CSV states its own net P&L, cross-check the recomputed value — a material
+    // mismatch usually means a wrong side or missing multiplier, never silently ignore it.
+    const statedNet = num(get(row, 'net_pnl'))
+    if (statedNet != null) {
+      const { net } = computePnl(parsedRow)
+      if (Math.abs(net - statedNet) > Math.max(1, Math.abs(statedNet) * 0.05)) {
+        warnings.push(`Row ${lineNum}: CSV says net ${statedNet.toFixed(2)} but computed ${net.toFixed(2)} — check side/point_value`)
+      }
+    }
+
+    rows.push(parsedRow)
   }
 
   return { rows, warnings, errors }
@@ -223,9 +286,7 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
   const [done, setDone] = useState<{ count: number } | null>(null)
   const [error, setError] = useState('')
 
-  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
+  function processFile(file: File) {
     setError('')
     setParsed(null)
     const reader = new FileReader()
@@ -245,6 +306,15 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
     reader.readAsText(file)
   }
 
+  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    // Reset so re-selecting the SAME (fixed) file fires onChange again — otherwise the
+    // stale parse stays on screen and the user's corrections appear ignored.
+    e.target.value = ''
+    if (!file) return
+    processFile(file)
+  }
+
   async function handleImport() {
     if (!parsed || parsed.rows.length === 0) return
     setImporting(true)
@@ -254,25 +324,43 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
 
     const payloads = parsed.rows.map(row => {
       const { gross, net } = computePnl(row)
+      // Strip the CSV line number — it's for error reporting, not a trades column.
+      const { line: _line, ...cols } = row
+      void _line
       return {
         user_id: user.id,
-        ...row,
+        ...cols,
         gross_pnl: gross,
         net_pnl: net,
       }
     })
 
-    // Batch insert in chunks of 100
-    let inserted = 0
+    // Batch insert in chunks of 100, collecting inserted ids so a mid-import failure
+    // can be rolled back — otherwise a retry after fixing the file duplicates every
+    // row that made it in before the error.
+    const insertedIds: string[] = []
     for (let i = 0; i < payloads.length; i += 100) {
       const chunk = payloads.slice(i, i + 100)
-      const { error: err } = await supabase.from('trades').insert(chunk)
-      if (err) { setError(`Error at row ${i + 1}: ${err.message}`); setImporting(false); return }
-      inserted += chunk.length
+      const { data: ins, error: err } = await supabase.from('trades').insert(chunk).select('id')
+      if (err) {
+        const fromLine = parsed.rows[i]?.line
+        const toLine = parsed.rows[Math.min(i + 99, parsed.rows.length - 1)]?.line
+        let rollbackNote = ''
+        if (insertedIds.length > 0) {
+          const { error: delErr } = await supabase.from('trades').delete().in('id', insertedIds)
+          rollbackNote = delErr
+            ? ` WARNING: ${insertedIds.length} rows were already imported and could not be removed — do NOT re-import the full file.`
+            : ` The ${insertedIds.length} rows imported before the error were removed — fix the file and re-import it whole.`
+        }
+        setError(`Import failed in CSV lines ${fromLine}–${toLine}: ${err.message}.${rollbackNote}`)
+        setImporting(false)
+        return
+      }
+      insertedIds.push(...(ins ?? []).map(r => r.id))
     }
 
     setImporting(false)
-    setDone({ count: inserted })
+    setDone({ count: insertedIds.length })
     router.refresh()
   }
 
@@ -309,6 +397,12 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
                   className="flex flex-col items-center justify-center py-8 rounded-xl cursor-pointer transition-opacity hover:opacity-80"
                   style={{ background: 'var(--bg)', border: '2px dashed var(--border)' }}
                   onClick={() => fileRef.current?.click()}
+                  onDragOver={e => e.preventDefault()}
+                  onDrop={e => {
+                    e.preventDefault()
+                    const file = e.dataTransfer.files?.[0]
+                    if (file) processFile(file)
+                  }}
                 >
                   <Upload size={24} style={{ color: 'var(--text-muted)' }} />
                   <p className="text-sm mt-2 font-semibold">Click to select CSV file</p>

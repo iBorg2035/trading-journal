@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X, Trash2, AlertTriangle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { computePositionSize, localISO } from '@/lib/risk'
+import { computePositionSize, localISO, FUTURES_POINT_VALUES } from '@/lib/risk'
 import type { AssetType, OptionType, Side, Emotion, Session, TradeFormData, Trade, AccountSettings } from '@/lib/types'
 
 interface Props {
@@ -28,15 +28,8 @@ const EMOTIONS: { value: Emotion; label: string }[] = [
   { value: 'terrible', label: '😣' },
 ]
 
-// Common futures point values
-const FUTURES_PRESETS: Record<string, number> = {
-  MES: 5, ES: 50,
-  MNQ: 2, NQ: 20,
-  MYM: 0.5, YM: 5,
-  M2K: 5, RTY: 50,
-  MCL: 100, CL: 1000,
-  MGC: 10, GC: 100,
-}
+// Common futures point values — shared with the CSV importer via lib/risk.
+const FUTURES_PRESETS = FUTURES_POINT_VALUES
 
 function defaultForm(trade?: Trade): TradeFormData {
   if (trade) {
@@ -123,6 +116,10 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   const [error, setError] = useState('')
   const [account, setAccount] = useState<AccountSettings | null>(null)
   const [todayPnlPrior, setTodayPnlPrior] = useState(0) // realized P&L from OTHER trades today
+  const [riskDataFailed, setRiskDataFailed] = useState(false)
+  // Remember a manually entered futures point value so brushing the asset-type tabs
+  // doesn't silently reset it to 1 (which corrupts P&L by orders of magnitude).
+  const lastFuturesPv = useRef<string | null>(null)
   const supabase = createClient()
   const isEditing = !!trade
 
@@ -134,11 +131,14 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       const { data: { user } } = await supabase.auth.getUser()
       if (!user || !active) return
       const today = localISO(new Date())
-      const [{ data: acct }, { data: todays }] = await Promise.all([
+      const [{ data: acct, error: acctErr }, { data: todays, error: todaysErr }] = await Promise.all([
         supabase.from('account_settings').select('*').eq('user_id', user.id).maybeSingle(),
         supabase.from('trades').select('id, net_pnl').eq('user_id', user.id).eq('date', today),
       ])
       if (!active) return
+      // A failed fetch silently disables the circuit breaker + position sizer —
+      // surface it instead of letting the trader believe there's nothing to warn about.
+      if (acctErr || todaysErr) setRiskDataFailed(true)
       if (acct) setAccount(acct)
       const prior = (todays ?? [])
         .filter(r => !trade || r.id !== trade.id) // exclude the trade being edited
@@ -156,10 +156,15 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
         const preset = FUTURES_PRESETS[value.toUpperCase()]
         if (preset) next.point_value = String(preset)
       }
-      if (field === 'asset_type') {
+      if (field === 'asset_type' && value !== f.asset_type) {
+        if (f.asset_type === 'futures') lastFuturesPv.current = f.point_value
         if (value === 'futures') {
           const preset = FUTURES_PRESETS[next.symbol.toUpperCase()]
-          if (preset) next.point_value = String(preset)
+          next.point_value = preset ? String(preset) : (lastFuturesPv.current ?? f.point_value)
+        } else if (value === 'options') {
+          // Equity options settle 100 shares per contract — a multiplier of 1 would
+          // understate P&L 100x and poison every downstream analytic.
+          next.point_value = '100'
         } else {
           next.point_value = '1'
         }
@@ -169,6 +174,9 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   }
 
   const preview = computePnl(form)
+  // Only trust the preview once BOTH legs parse — computePnl coerces a blank exit to 0,
+  // which fabricates a huge fake loss mid-typing and cry-wolfs the loss-limit banner.
+  const previewValid = Number.isFinite(parseFloat(form.entry_price)) && Number.isFinite(parseFloat(form.exit_price))
 
   // Position sizing off the configured risk profile (sized on starting balance,
   // standard for prop accounts where you don't compound an eval).
@@ -183,9 +191,9 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   // Daily loss-limit circuit breaker — only relevant when this trade is dated today.
   const dll = account?.daily_loss_limit && account.daily_loss_limit > 0 ? account.daily_loss_limit : null
   const isTodayTrade = form.date === localISO(new Date())
-  const projectedToday = todayPnlPrior + preview.net
+  const projectedToday = todayPnlPrior + (previewValid ? preview.net : 0)
   const priorBreach = dll !== null && todayPnlPrior <= -dll
-  const wouldBreach = dll !== null && projectedToday <= -dll
+  const wouldBreach = dll !== null && previewValid && projectedToday <= -dll
 
   async function handleSave() {
     if (!form.symbol.trim()) { setError('Symbol is required'); return }
@@ -197,10 +205,26 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
     const exitQty = parseFloat(form.exit_qty)
     if (!Number.isFinite(entryPrice)) { setError('Entry price is required'); return }
     if (!Number.isFinite(exitPrice)) { setError('Exit price is required (closed trades only)'); return }
-    if (!Number.isFinite(entryQty) || entryQty < 1) { setError('Entry quantity must be at least 1'); return }
-    if (!Number.isFinite(exitQty) || exitQty < 1) { setError('Exit quantity must be at least 1'); return }
+    // Fractional sizes are legitimate for crypto/fractional shares; contracts must be whole.
+    if (!Number.isFinite(entryQty) || entryQty <= 0) { setError('Entry quantity must be greater than 0'); return }
+    if (!Number.isFinite(exitQty) || exitQty <= 0) { setError('Exit quantity must be greater than 0'); return }
+    if ((form.asset_type === 'futures' || form.asset_type === 'options') && (!Number.isInteger(entryQty) || !Number.isInteger(exitQty))) {
+      setError('Contract quantity must be a whole number'); return
+    }
     // Partial scale-in/out is not representable in the single-leg model; require a matched round-trip.
     if (entryQty !== exitQty) { setError('Entry and exit quantity must match for a closed trade'); return }
+    // Fees: blank means 0, but a typed value must parse and be non-negative — a fat-fingered
+    // minus sign would silently ADD phantom profit to net P&L.
+    if (form.fees.trim() !== '') {
+      const feesNum = parseFloat(form.fees)
+      if (!Number.isFinite(feesNum)) { setError('Fees must be a number'); return }
+      if (feesNum < 0) { setError('Fees must be 0 or greater'); return }
+    }
+    // Same-day exit before entry produces negative durations and a garbled intraday
+    // equity sequence; overnight holds are the legitimate exception.
+    if (form.time && form.exit_time && form.session !== 'overnight' && form.exit_time < form.time) {
+      setError('Exit time is before entry time — select the Overnight session if the trade held past midnight'); return
+    }
     setSaving(true)
     setError('')
     const { data: { user } } = await supabase.auth.getUser()
@@ -240,6 +264,12 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       payload.option_type = form.option_type
       payload.strike = parseFloat(form.strike) || null
       payload.expiration = form.expiration || null
+    } else {
+      // Explicitly clear on update — switching an options trade to another asset type
+      // must not leave a stale strike/expiration on the row.
+      payload.option_type = null
+      payload.strike = null
+      payload.expiration = null
     }
 
     let err
@@ -271,19 +301,26 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   const labelStyle = { color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }
   const sectionStyle = { borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 4 }
 
+  // While a save/delete is in flight, dismissing the modal would unmount it before the
+  // result lands — a failed insert would then be reported to nobody and the trade
+  // silently lost. Block dismissal until the operation resolves.
+  function safeClose() {
+    if (!saving && !deleting) onClose()
+  }
+
   function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key === 'Escape') { onClose() }
+    if (e.key === 'Escape') { safeClose() }
     // Cmd/Ctrl+Enter saves (plain Enter is unsafe amid number inputs)
     else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving) { handleSave() }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }} onClick={onClose} onKeyDown={handleKeyDown}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }} onClick={safeClose} onKeyDown={handleKeyDown}>
       <div className="relative flex flex-col w-full max-w-lg max-h-[90vh] rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }} onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
           <h2 className="font-semibold text-lg">{isEditing ? 'Edit Trade' : 'New Trade'}</h2>
-          <button onClick={onClose} className="p-1 rounded hover:opacity-70"><X size={18} /></button>
+          <button onClick={safeClose} className="p-1 rounded hover:opacity-70"><X size={18} /></button>
         </div>
 
         {/* Body */}
@@ -408,7 +445,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label style={labelStyle}>Fees</label>
-                <input type="number" step="0.01" value={form.fees} onChange={e => set('fees', e.target.value)} placeholder="0.00" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                <input type="number" step="0.01" min="0" value={form.fees} onChange={e => set('fees', e.target.value)} placeholder="0.00" className="w-full px-3 py-2 text-sm" style={inputStyle} />
               </div>
               {form.asset_type === 'futures' && (
                 <div className="space-y-1">
@@ -420,6 +457,13 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                     </span>
                   </div>
                   <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Auto-filled for MES($5), ES($50), MNQ($2), NQ($20), MYM($0.5), YM($5)</p>
+                </div>
+              )}
+              {form.asset_type === 'options' && (
+                <div className="space-y-1">
+                  <label style={labelStyle}>Contract Multiplier</label>
+                  <input type="number" step="1" value={form.point_value} onChange={e => set('point_value', e.target.value)} placeholder="100" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>100 for standard equity options.</p>
                 </div>
               )}
             </div>
@@ -465,8 +509,15 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
               </div>
             )}
 
-            {/* P&L + R-Multiple Preview */}
-            {(form.entry_price || form.exit_price) && (
+            {riskDataFailed && (
+              <p className="text-xs" style={{ color: '#facc15' }}>
+                Risk data unavailable — position sizing and the daily loss-limit warning are disabled for this entry.
+              </p>
+            )}
+
+            {/* P&L + R-Multiple Preview — only once both legs parse, so a half-filled
+                form doesn't flash a fabricated -$250k loss */}
+            {previewValid && (
               <div className="px-4 py-3 rounded-lg space-y-2" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Net P&L</span>
@@ -567,7 +618,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
             )}
           </div>
           <div className="flex items-center gap-3">
-            <button onClick={onClose} className="px-5 py-2 rounded-lg text-sm transition-opacity hover:opacity-70" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+            <button onClick={safeClose} className="px-5 py-2 rounded-lg text-sm transition-opacity hover:opacity-70" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
               Cancel
             </button>
             <button onClick={handleSave} disabled={saving} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>

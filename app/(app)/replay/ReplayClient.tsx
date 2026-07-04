@@ -51,8 +51,12 @@ function toMin(t: string | null): number | null {
 }
 
 // Index of the candle whose 5-min bucket contains the given time (last bar at/under it).
+// Times BEFORE the first bar return null — mapping them to bar 0 would draw a
+// confidently wrong marker (e.g. an 09:30 trade on a Sunday session that opens 18:00).
 function candleIdxForMin(candles: Candle[], min: number | null): number | null {
   if (min == null || candles.length === 0) return null
+  const firstMin = toMin(candles[0][0])
+  if (firstMin != null && min < firstMin) return null
   let idx = 0
   for (let i = 0; i < candles.length; i++) {
     const cMin = toMin(candles[i][0])
@@ -85,10 +89,13 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
 
   const monthCache = useRef<Record<string, MonthData>>({})
 
-  // Trades grouped by date, and the set of dates that have candle coverage.
+  // Trades grouped by date, and the set of dates that have candle coverage. Each day's
+  // list is sorted chronologically — the server sends newest-first, but a replay reads
+  // top-to-bottom in session order and defaults to the day's FIRST trade.
   const tradesByDate = useMemo(() => {
     const m: Record<string, ReplayTrade[]> = {}
     for (const t of trades) (m[t.date] ??= []).push(t)
+    for (const d of Object.keys(m)) m[d].sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''))
     return m
   }, [trades])
 
@@ -133,17 +140,30 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
           const r = await fetch(`/data/mnq-5m/${month}.json`)
           if (!r.ok) throw new Error(`month ${r.status}`)
           data = await r.json() as MonthData
+          // Cap the cache — a session browsing across years would otherwise retain
+          // tens of MB of parsed candles (enough to reload a mobile tab). Insertion
+          // order approximates LRU well enough here.
+          const keys = Object.keys(monthCache.current)
+          if (keys.length >= 6) delete monthCache.current[keys[0]]
           monthCache.current[month] = data
         }
         if (!active) return
         const day = data[date] ?? []
+        // Session order: the server sends newest-first; the trade list and default
+        // selection should read chronologically (first trade of the day first).
         setCandles(day)
         setCursor(day.length)
         setPlaying(false)
         setSelectedTradeId(tradesByDate[date]?.[0]?.id ?? null)
         setDayError(day.length === 0 ? 'No price data for this date.' : '')
       } catch {
-        if (active) { setCandles([]); setDayError('No price data for this date.') }
+        // Fetch failure ≠ weekend/holiday: say so, and stop a running playback that
+        // would otherwise keep ticking no-ops against the failed day.
+        if (active) {
+          setCandles([])
+          setPlaying(false)
+          setDayError('Could not load price data — check your connection and reselect the date to retry.')
+        }
       } finally {
         if (active) setLoadingDay(false)
       }
@@ -172,8 +192,17 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
   function shiftDate(dir: -1 | 1) {
     if (!index) return
     const dates = index.dates
-    const i = dates.indexOf(date)
-    if (i === -1) return
+    let i = dates.indexOf(date)
+    if (i === -1) {
+      // Current date isn't a trading day (weekend/holiday picked in the input) — the
+      // chevrons must still move to the nearest trading day, not silently no-op.
+      // dates is sorted ascending; find the first entry past the current date.
+      let insert = dates.length
+      for (let k = 0; k < dates.length; k++) {
+        if (dates[k] > date) { insert = k; break }
+      }
+      i = dir === 1 ? insert - 1 : insert // step lands on the adjacent trading day
+    }
     const j = i + dir
     if (j >= 0 && j < dates.length) setDateOverride(dates[j])
   }
@@ -478,7 +507,9 @@ function CandleChart({ candles, cursor, trades, selected }: {
       ref={svgRef}
       viewBox={`0 0 ${W} ${H}`}
       width="100%"
-      style={{ display: 'block', cursor: reveal > 0 ? 'crosshair' : 'default', touchAction: 'none' }}
+      // pan-y (not none): the chart fills a phone viewport, and swallowing vertical
+      // swipes would trap the user on the chart card, unable to scroll to the controls.
+      style={{ display: 'block', cursor: reveal > 0 ? 'crosshair' : 'default', touchAction: 'pan-y' }}
       onMouseMove={e => moveTo(e.clientX, e.clientY)}
       onMouseLeave={() => setHover(null)}
       onTouchStart={e => { const t = e.touches[0]; if (t) moveTo(t.clientX, t.clientY) }}

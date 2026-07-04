@@ -6,7 +6,10 @@ export default async function JournalPage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
-  const today = new Date().toISOString().split('T')[0]
+  // "Today" in US-Eastern trading time, not server UTC — toISOString() rolls to
+  // tomorrow from 8pm ET onward, which would open the journal on the wrong day and
+  // save evening reflections under tomorrow's date. ('en-CA' formats as YYYY-MM-DD.)
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date())
 
   const [{ data: entries }, { data: rules }, { data: trades }, { data: screenshots }] = await Promise.all([
     supabase.from('journal_entries').select('*').eq('user_id', user!.id).limit(5000),

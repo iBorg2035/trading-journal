@@ -7,9 +7,14 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
-  // Default to current month
-  const now = new Date()
-  const monthParam = params.month || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  // Default to the current month in US-Eastern (trading) time — the server clock is
+  // UTC, which is already "next month" on month-end evenings ET and would open the
+  // review on an empty month. Validate the param: garbage like ?month=NaN-13 would
+  // otherwise render an 'undefined NaN' page with broken navigation.
+  const etToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date())
+  const monthParam = params.month && /^\d{4}-(0[1-9]|1[0-2])$/.test(params.month)
+    ? params.month
+    : etToday.slice(0, 7)
   const [yearStr, monStr] = monthParam.split('-')
   const year = parseInt(yearStr, 10)
   const mon = parseInt(monStr, 10) - 1

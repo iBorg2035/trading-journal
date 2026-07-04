@@ -6,20 +6,27 @@ export default async function AnalyticsPage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
-  const { data: trades } = await supabase
+  // Fetch newest-first so the 5000-row cap trims OLD history, not this week's trades
+  // (ascending + limit would freeze analytics in the past for high-volume accounts),
+  // then restore chronological order for streak/equity math.
+  const { data } = await supabase
     .from('trades')
     .select('date, time, exit_time, net_pnl, gross_pnl, fees, asset_type, side, symbol, entry_price, exit_price, entry_qty, exit_qty, point_value, stop_loss, take_profit, mae_price, mfe_price, session, setup_tags')
     .eq('user_id', user!.id)
-    .order('date', { ascending: true })
-    .order('time', { ascending: true, nullsFirst: true })
-    .order('created_at', { ascending: true })
+    .order('date', { ascending: false })
+    .order('time', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: false })
     .limit(5000)
+  const trades = (data ?? []).reverse()
 
   return (
     <>
       <Header title="Analytics" />
       <div className="flex-1 overflow-y-auto p-8">
-        <AnalyticsClient trades={trades ?? []} />
+        {trades.length === 5000 && (
+          <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>Showing your most recent 5,000 trades.</p>
+        )}
+        <AnalyticsClient trades={trades} />
       </div>
     </>
   )

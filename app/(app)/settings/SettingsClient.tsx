@@ -68,45 +68,65 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
     setSaved(false)
   }
 
-  async function handleSave() {
+  // Validate the form and build the upsert payload. Note: eval_start_date is
+  // deliberately ABSENT — Supabase upsert only touches provided columns, and writing
+  // the page-load snapshot back would silently revert an eval reset made in another
+  // tab (or in the window before this page reloads after "Start New Eval").
+  function buildPayload(): { payload: Record<string, unknown> } | { error: string } {
     const startingBalance = parseFloat(form.starting_balance)
-    if (!Number.isFinite(startingBalance) || startingBalance <= 0) { setError('Starting balance must be a positive number'); return }
+    if (!Number.isFinite(startingBalance) || startingBalance <= 0) return { error: 'Starting balance must be a positive number' }
     const riskPct = parseFloat(form.risk_per_trade_pct)
-    if (!Number.isFinite(riskPct) || riskPct < 0) { setError('Risk per trade must be 0 or greater'); return }
+    if (!Number.isFinite(riskPct) || riskPct < 0) return { error: 'Risk per trade must be 0 or greater' }
+    if (riskPct > 100) return { error: 'Risk per trade is a percent of your balance — over 100% is almost certainly not intended' }
+    // The DB rejects negatives with a raw check-constraint error; catch them here
+    // with plain English instead.
+    const dll = optNum(form.daily_loss_limit)
+    const dpt = optNum(form.daily_profit_target)
+    const tdd = optNum(form.trailing_drawdown)
+    const maxC = optNum(form.max_contracts)
+    if (dll !== null && dll < 0) return { error: 'Daily loss limit must be a positive dollar amount (it is subtracted for you)' }
+    if (dpt !== null && dpt < 0) return { error: 'Daily profit target must be 0 or greater' }
+    if (tdd !== null && tdd < 0) return { error: 'Trailing drawdown must be a positive dollar amount' }
+    if (maxC !== null && (maxC < 0 || !Number.isInteger(maxC))) return { error: 'Max contracts must be a whole number' }
+    return {
+      payload: {
+        user_id: userId,
+        starting_balance: startingBalance,
+        prop_firm: form.prop_firm.trim() || null,
+        daily_loss_limit: dll,
+        daily_profit_target: dpt,
+        trailing_drawdown: tdd,
+        trailing_locks_at_initial: form.trailing_locks_at_initial,
+        max_contracts: maxC,
+        risk_per_trade_pct: riskPct,
+        updated_at: new Date().toISOString(),
+      },
+    }
+  }
 
+  async function handleSave() {
+    const built = buildPayload()
+    if ('error' in built) { setError(built.error); return }
     setSaving(true)
     setError('')
-    const payload = {
-      user_id: userId,
-      starting_balance: startingBalance,
-      prop_firm: form.prop_firm.trim() || null,
-      daily_loss_limit: optNum(form.daily_loss_limit),
-      daily_profit_target: optNum(form.daily_profit_target),
-      trailing_drawdown: optNum(form.trailing_drawdown),
-      trailing_locks_at_initial: form.trailing_locks_at_initial,
-      max_contracts: optNum(form.max_contracts),
-      risk_per_trade_pct: riskPct,
-      eval_start_date: initial.eval_start_date ?? null,
-      updated_at: new Date().toISOString(),
-    }
-    const { error: err } = await supabase.from('account_settings').upsert(payload, { onConflict: 'user_id' })
+    const { error: err } = await supabase.from('account_settings').upsert(built.payload, { onConflict: 'user_id' })
     setSaving(false)
     if (err) { setError(err.message); return }
     setSaved(true)
   }
 
   async function handleNewEval() {
+    // Save the whole form along with the new eval date — traders typically apply the
+    // new account's preset first, and a bare reload would silently discard those edits.
+    const built = buildPayload()
+    if ('error' in built) { setError(built.error); setShowResetConfirm(false); return }
     setResetting(true)
     setError('')
     const today = new Date()
     const evalDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
     const { error: err } = await supabase
       .from('account_settings')
-      .upsert({
-        user_id: userId,
-        eval_start_date: evalDate,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'user_id' })
+      .upsert({ ...built.payload, eval_start_date: evalDate }, { onConflict: 'user_id' })
     setResetting(false)
     if (err) { setError(err.message); return }
     setShowResetConfirm(false)
@@ -169,25 +189,25 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
           </div>
           <div className="space-y-1">
             <label style={labelStyle}>Daily Loss Limit ($)</label>
-            <input type="number" step="0.01" value={form.daily_loss_limit} onChange={e => set('daily_loss_limit', e.target.value)} placeholder="none" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            <input type="number" step="0.01" min="0" value={form.daily_loss_limit} onChange={e => set('daily_loss_limit', e.target.value)} placeholder="none" className="w-full px-3 py-2 text-sm" style={inputStyle} />
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Leave blank for no limit.</p>
           </div>
           <div className="space-y-1">
             <label style={labelStyle}>Daily Profit Target ($)</label>
-            <input type="number" step="0.01" value={form.daily_profit_target} onChange={e => set('daily_profit_target', e.target.value)} placeholder="none" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            <input type="number" step="0.01" min="0" value={form.daily_profit_target} onChange={e => set('daily_profit_target', e.target.value)} placeholder="none" className="w-full px-3 py-2 text-sm" style={inputStyle} />
           </div>
           <div className="space-y-1">
             <label style={labelStyle}>Trailing Drawdown ($)</label>
-            <input type="number" step="0.01" value={form.trailing_drawdown} onChange={e => set('trailing_drawdown', e.target.value)} placeholder="none" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            <input type="number" step="0.01" min="0" value={form.trailing_drawdown} onChange={e => set('trailing_drawdown', e.target.value)} placeholder="none" className="w-full px-3 py-2 text-sm" style={inputStyle} />
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Max drawdown from your high-water mark.</p>
           </div>
           <div className="space-y-1">
             <label style={labelStyle}>Max Contracts</label>
-            <input type="number" step="1" value={form.max_contracts} onChange={e => set('max_contracts', e.target.value)} placeholder="none" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            <input type="number" step="1" min="0" value={form.max_contracts} onChange={e => set('max_contracts', e.target.value)} placeholder="none" className="w-full px-3 py-2 text-sm" style={inputStyle} />
           </div>
           <div className="space-y-1">
             <label style={labelStyle}>Risk Per Trade (%)</label>
-            <input type="number" step="0.1" value={form.risk_per_trade_pct} onChange={e => set('risk_per_trade_pct', e.target.value)} placeholder="1" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            <input type="number" step="0.1" min="0" value={form.risk_per_trade_pct} onChange={e => set('risk_per_trade_pct', e.target.value)} placeholder="1" className="w-full px-3 py-2 text-sm" style={inputStyle} />
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Used by the position-sizing calculator.</p>
           </div>
         </div>
