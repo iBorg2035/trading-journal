@@ -144,8 +144,21 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '' 
       <div className="rounded-xl overflow-x-auto" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            <p className="font-semibold mb-1">No trades yet</p>
-            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Add your first trade to get started</p>
+            {trades.length > 0 ? (
+              <>
+                <p className="font-semibold mb-1">No trades match these filters</p>
+                <button
+                  onClick={() => { setPeriod(null); setSymbol(''); setAssetType('All'); setSide('All'); setFromDate(''); setToDate('') }}
+                  className="text-sm underline" style={{ color: 'var(--text-muted)' }}>
+                  Clear filters
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="font-semibold mb-1">No trades yet</p>
+                <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Add your first trade to get started</p>
+              </>
+            )}
           </div>
         ) : (
           <table className="w-full text-sm min-w-[720px]">

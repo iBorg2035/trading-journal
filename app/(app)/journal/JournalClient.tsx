@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
-import { ChevronLeft, ChevronRight, Plus, Trash2, Image, Upload, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, Trash2, Image as ImageIcon, Upload, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import type { JournalEntry, JournalScreenshot, Rule } from '@/lib/types'
 
@@ -27,16 +27,13 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
   const [localScreenshots, setLocalScreenshots] = useState<JournalScreenshot[]>(initScreenshots)
   const [newRule, setNewRule] = useState('')
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [savedFlash, setSavedFlash] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [viewImage, setViewImage] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const supabase = createClient()
-
-  const currentEntry = useMemo(
-    () => localEntries.find(e => e.date === selectedDate),
-    [localEntries, selectedDate]
-  )
 
   const todayEntry = entries.find(e => e.date === today)
   const [mood, setMood] = useState<number | null>(todayEntry?.mood ?? null)
@@ -112,16 +109,24 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
-  async function handlePaste(e: React.ClipboardEvent) {
-    const items = e.clipboardData.items
-    for (const item of Array.from(items)) {
-      if (item.type.startsWith('image/')) {
-        e.preventDefault()
-        const file = item.getAsFile()
-        if (file) await uploadScreenshot(file)
+  // Window-level paste: the advertised "copy a chart, hit Ctrl+V" flow must work no
+  // matter where focus sits — a paste handler on the screenshots card only fires when
+  // focus happens to be inside that card. Text pastes pass through untouched.
+  useEffect(() => {
+    function onWindowPaste(e: ClipboardEvent) {
+      const items = e.clipboardData?.items
+      if (!items) return
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          e.preventDefault()
+          const file = item.getAsFile()
+          if (file) uploadScreenshot(file)
+        }
       }
     }
-  }
+    window.addEventListener('paste', onWindowPaste)
+    return () => window.removeEventListener('paste', onWindowPaste)
+  })
 
   async function deleteScreenshot(screenshot: JournalScreenshot) {
     const { error: storageErr } = await supabase.storage.from('journal-screenshots').remove([screenshot.storage_path])
@@ -132,13 +137,17 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
   }
 
   async function getSignedUrl(path: string): Promise<string | null> {
-    const { data, error } = await supabase.storage.from('journal-screenshots').createSignedUrl(path, 3600)
+    // 24h TTL — day traders keep this tab open all session; a 1h URL breaks thumbnails
+    // mid-day with no retry path short of a hard reload.
+    const { data, error } = await supabase.storage.from('journal-screenshots').createSignedUrl(path, 86400)
     if (error || !data?.signedUrl) return null
     return data.signedUrl
   }
 
   async function saveEntry() {
     setSaving(true)
+    setSaveError(null)
+    setSavedFlash(false)
     const payload = {
       user_id: userId,
       date: selectedDate,
@@ -158,6 +167,11 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
         if (idx >= 0) { const n = [...prev]; n[idx] = data; return n }
         return [...prev, data]
       })
+      setSavedFlash(true)
+      setTimeout(() => setSavedFlash(false), 2500)
+    } else {
+      // A swallowed failure here means a lost reflection the trader believes was saved.
+      setSaveError('Could not save entry — please retry')
     }
     setSaving(false)
   }
@@ -241,7 +255,8 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
           ) : (
             <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
               {dayTrades.map((t, i) => {
-                const win = t.net_pnl > 0
+                const pnl = t.net_pnl ?? 0
+                const win = pnl > 0
                 return (
                   <div key={i} className="px-4 py-3 flex items-center justify-between">
                     <div>
@@ -249,7 +264,7 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
                       <span className="ml-2 text-xs capitalize" style={{ color: 'var(--text-muted)' }}>{t.side}</span>
                     </div>
                     <span className="text-sm font-semibold" style={{ color: win ? 'var(--green)' : 'var(--red)' }}>
-                      {win ? '+' : ''}${t.net_pnl.toFixed(2)}
+                      {win ? '+' : ''}${pnl.toFixed(2)}
                     </span>
                   </div>
                 )
@@ -303,7 +318,7 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
         </div>
 
         {/* Screenshots */}
-        <div className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }} onPaste={handlePaste}>
+        <div className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <div className="flex items-center justify-between mb-3">
             <p className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Screenshots</p>
             <button onClick={() => fileInputRef.current?.click()} disabled={uploading}
@@ -326,7 +341,7 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
                   if (file.type.startsWith('image/')) uploadScreenshot(file)
                 }
               }}>
-              <Image size={24} style={{ color: 'var(--text-muted)' }} />
+              <ImageIcon size={24} style={{ color: 'var(--text-muted)' }} />
               <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>Drag & drop, paste, or click Upload</p>
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Charts, setups, annotated screenshots</p>
             </div>
@@ -384,7 +399,9 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
           </div>
         </div>
 
-        <div className="flex justify-end">
+        <div className="flex justify-end items-center gap-3">
+          {saveError && <p className="text-sm" style={{ color: 'var(--red)' }}>{saveError}</p>}
+          {savedFlash && <p className="text-sm" style={{ color: 'var(--green)' }}>Saved ✓</p>}
           <button onClick={saveEntry} disabled={saving}
             className="px-6 py-2.5 rounded-lg text-sm font-semibold disabled:opacity-50"
             style={{ background: 'var(--green)', color: '#000' }}>
@@ -408,23 +425,35 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
 
 function ScreenshotThumb({ screenshot, onView, onDelete }: { screenshot: JournalScreenshot; onView: () => void; onDelete: () => void }) {
   const [url, setUrl] = useState<string | null>(null)
+  const retried = useRef(false)
 
   useEffect(() => {
     let active = true
     const supabase = createClient()
-    supabase.storage.from('journal-screenshots').createSignedUrl(screenshot.storage_path, 3600).then(({ data }) => {
+    supabase.storage.from('journal-screenshots').createSignedUrl(screenshot.storage_path, 86400).then(({ data }) => {
       if (active && data?.signedUrl) setUrl(data.signedUrl)
     })
     return () => { active = false }
   }, [screenshot.storage_path])
 
+  // If the signed URL expires while the tab is open, re-sign once instead of showing
+  // a broken image for the rest of the session.
+  function handleImgError() {
+    if (retried.current) return
+    retried.current = true
+    const supabase = createClient()
+    supabase.storage.from('journal-screenshots').createSignedUrl(screenshot.storage_path, 86400).then(({ data }) => {
+      if (data?.signedUrl) setUrl(data.signedUrl)
+    })
+  }
+
   return (
     <div className="relative group aspect-video rounded-lg overflow-hidden cursor-pointer" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }} onClick={onView}>
       {url ? (
-        <img src={url} alt={screenshot.filename} className="w-full h-full object-cover" />
+        <img src={url} alt={screenshot.filename} className="w-full h-full object-cover" onError={handleImgError} />
       ) : (
         <div className="w-full h-full flex items-center justify-center">
-          <Image size={20} style={{ color: 'var(--text-muted)' }} />
+          <ImageIcon size={20} style={{ color: 'var(--text-muted)' }} />
         </div>
       )}
       <button onClick={e => { e.stopPropagation(); onDelete() }}

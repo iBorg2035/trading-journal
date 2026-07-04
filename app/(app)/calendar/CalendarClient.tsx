@@ -13,6 +13,96 @@ function localISO(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+function fmt(n: number) {
+  const abs = Math.abs(n).toFixed(2)
+  return n >= 0 ? `+$${abs}` : `-$${abs}`
+}
+
+// Module scope, NOT inside CalendarClient — a component type recreated on every render
+// forces React to unmount/rebuild the whole grid on each click (and trips the
+// react-hooks/static-components build error).
+function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick }: {
+  y: number; m: number; mini?: boolean
+  byDate: Record<string, { net: number; count: number }>
+  todayStr: string
+  onDayClick: (dateStr: string) => void
+}) {
+  const firstDay = new Date(y, m, 1).getDay()
+  const daysInMonth = new Date(y, m + 1, 0).getDate()
+  type Cell = { key: string; empty: true } | { key: string; empty: false; day: number }
+  const cells: Cell[] = [
+    ...Array.from({ length: firstDay }, (_, i) => ({ key: `e${i}`, empty: true as const })),
+    ...Array.from({ length: daysInMonth }, (_, i) => ({ key: String(i + 1), empty: false as const, day: i + 1 })),
+  ]
+  const monthStr = `${y}-${String(m + 1).padStart(2, '0')}`
+
+  return (
+    <div className="rounded-xl overflow-hidden" style={{ background: mini ? 'transparent' : 'var(--bg-card)', border: mini ? 'none' : '1px solid var(--border)' }}>
+      {!mini && (
+        <div className="grid grid-cols-7" style={{ borderBottom: '1px solid var(--border)' }}>
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
+            <div key={d} className="py-3 text-center text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{d}</div>
+          ))}
+        </div>
+      )}
+      {mini && (
+        <div className="grid grid-cols-7 mb-1">
+          {['S','M','T','W','T','F','S'].map((d, i) => (
+            <div key={i} className="text-center" style={{ fontSize: 9, color: 'var(--text-muted)' }}>{d}</div>
+          ))}
+        </div>
+      )}
+      <div className="grid grid-cols-7">
+        {cells.map(cell => {
+          if (cell.empty) return <div key={cell.key} className={mini ? 'aspect-square' : 'min-h-24'} style={{ borderRight: mini ? 'none' : '1px solid var(--border)', borderBottom: mini ? 'none' : '1px solid var(--border)' }} />
+          const dateStr = `${monthStr}-${String(cell.day).padStart(2, '0')}`
+          const dayData = byDate[dateStr]
+          const isToday = dateStr === todayStr
+          const isWin = dayData && dayData.net > 0
+          const isLoss = dayData && dayData.net < 0
+
+          if (mini) {
+            return (
+              <div key={cell.key} onClick={() => dayData && onDayClick(dateStr)}
+                className="aspect-square flex items-center justify-center rounded-full text-xs"
+                style={{
+                  background: isToday ? 'var(--green)' : isWin ? 'rgba(74,222,128,0.2)' : isLoss ? 'rgba(248,113,113,0.2)' : 'transparent',
+                  color: isToday ? '#000' : 'var(--text)',
+                  fontSize: 10,
+                  cursor: dayData ? 'pointer' : 'default',
+                }}>
+                {cell.day}
+              </div>
+            )
+          }
+
+          return (
+            <div key={cell.key} onClick={() => dayData && onDayClick(dateStr)}
+              className="min-h-24 p-2 flex flex-col transition-colors"
+              style={{
+                borderRight: '1px solid var(--border)',
+                borderBottom: '1px solid var(--border)',
+                background: isToday ? 'rgba(74,222,128,0.05)' : 'transparent',
+                cursor: dayData ? 'pointer' : 'default',
+              }}>
+              <span className="text-sm mb-1 w-7 h-7 flex items-center justify-center rounded-full"
+                style={{ color: isToday ? '#000' : 'var(--text)', background: isToday ? 'var(--green)' : 'transparent', fontWeight: isToday ? 600 : 400 }}>
+                {cell.day}
+              </span>
+              {dayData && (
+                <div className="mt-auto">
+                  <p className="text-xs font-semibold" style={{ color: isWin ? 'var(--green)' : isLoss ? 'var(--red)' : 'var(--text)' }}>{fmt(dayData.net)}</p>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{dayData.count} trade{dayData.count > 1 ? 's' : ''}</p>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export default function CalendarClient({ trades }: { trades: DayTrade[] }) {
   const today = new Date()
   const todayStr = localISO(today)
@@ -30,11 +120,6 @@ export default function CalendarClient({ trades }: { trades: DayTrade[] }) {
     }
     return map
   }, [trades])
-
-  function fmt(n: number) {
-    const abs = Math.abs(n).toFixed(2)
-    return n >= 0 ? `+$${abs}` : `-$${abs}`
-  }
 
   function goToDay(dateStr: string) {
     router.push(`/trades?from=${dateStr}&to=${dateStr}`)
@@ -101,83 +186,6 @@ export default function CalendarClient({ trades }: { trades: DayTrade[] }) {
     ? `${new Date(year, month).toLocaleString('default', { month: 'long' })} ${year}`
     : `${weekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${weekDays[6].toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
 
-  // Month grid
-  function MonthGrid({ y, m, mini = false }: { y: number; m: number; mini?: boolean }) {
-    const firstDay = new Date(y, m, 1).getDay()
-    const daysInMonth = new Date(y, m + 1, 0).getDate()
-    type Cell = { key: string; empty: true } | { key: string; empty: false; day: number }
-    const cells: Cell[] = [
-      ...Array.from({ length: firstDay }, (_, i) => ({ key: `e${i}`, empty: true as const })),
-      ...Array.from({ length: daysInMonth }, (_, i) => ({ key: String(i + 1), empty: false as const, day: i + 1 })),
-    ]
-    const monthStr = `${y}-${String(m + 1).padStart(2, '0')}`
-
-    return (
-      <div className="rounded-xl overflow-hidden" style={{ background: mini ? 'transparent' : 'var(--bg-card)', border: mini ? 'none' : '1px solid var(--border)' }}>
-        {!mini && (
-          <div className="grid grid-cols-7" style={{ borderBottom: '1px solid var(--border)' }}>
-            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
-              <div key={d} className="py-3 text-center text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{d}</div>
-            ))}
-          </div>
-        )}
-        {mini && (
-          <div className="grid grid-cols-7 mb-1">
-            {['S','M','T','W','T','F','S'].map((d, i) => (
-              <div key={i} className="text-center" style={{ fontSize: 9, color: 'var(--text-muted)' }}>{d}</div>
-            ))}
-          </div>
-        )}
-        <div className="grid grid-cols-7">
-          {cells.map(cell => {
-            if (cell.empty) return <div key={cell.key} className={mini ? 'aspect-square' : 'min-h-24'} style={{ borderRight: mini ? 'none' : '1px solid var(--border)', borderBottom: mini ? 'none' : '1px solid var(--border)' }} />
-            const dateStr = `${monthStr}-${String(cell.day).padStart(2, '0')}`
-            const dayData = byDate[dateStr]
-            const isToday = dateStr === todayStr
-            const isWin = dayData && dayData.net > 0
-            const isLoss = dayData && dayData.net < 0
-
-            if (mini) {
-              return (
-                <div key={cell.key} onClick={() => goToDay(dateStr)}
-                  className="aspect-square flex items-center justify-center rounded-full cursor-pointer text-xs"
-                  style={{
-                    background: isToday ? 'var(--green)' : isWin ? 'rgba(74,222,128,0.2)' : isLoss ? 'rgba(248,113,113,0.2)' : 'transparent',
-                    color: isToday ? '#000' : 'var(--text)',
-                    fontSize: 10,
-                  }}>
-                  {cell.day}
-                </div>
-              )
-            }
-
-            return (
-              <div key={cell.key} onClick={() => dayData && goToDay(dateStr)}
-                className="min-h-24 p-2 flex flex-col transition-colors"
-                style={{
-                  borderRight: '1px solid var(--border)',
-                  borderBottom: '1px solid var(--border)',
-                  background: isToday ? 'rgba(74,222,128,0.05)' : 'transparent',
-                  cursor: dayData ? 'pointer' : 'default',
-                }}>
-                <span className="text-sm mb-1 w-7 h-7 flex items-center justify-center rounded-full"
-                  style={{ color: isToday ? '#000' : 'var(--text)', background: isToday ? 'var(--green)' : 'transparent', fontWeight: isToday ? 600 : 400 }}>
-                  {cell.day}
-                </span>
-                {dayData && (
-                  <div className="mt-auto">
-                    <p className="text-xs font-semibold" style={{ color: isWin ? 'var(--green)' : isLoss ? 'var(--red)' : 'var(--text)' }}>{fmt(dayData.net)}</p>
-                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{dayData.count} trade{dayData.count > 1 ? 's' : ''}</p>
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="space-y-4">
       {/* Controls */}
@@ -223,7 +231,7 @@ export default function CalendarClient({ trades }: { trades: DayTrade[] }) {
       </div>
 
       {/* Views */}
-      {view === 'month' && <MonthGrid y={year} m={month} />}
+      {view === 'month' && <MonthGrid y={year} m={month} byDate={byDate} todayStr={todayStr} onDayClick={goToDay} />}
 
       {view === 'year' && (
         <div className="grid grid-cols-4 gap-4">
@@ -238,7 +246,7 @@ export default function CalendarClient({ trades }: { trades: DayTrade[] }) {
                     <p className="text-xs font-semibold" style={{ color: mNet >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmt(mNet)}</p>
                   )}
                 </div>
-                <MonthGrid y={year} m={m} mini />
+                <MonthGrid y={year} m={m} mini byDate={byDate} todayStr={todayStr} onDayClick={goToDay} />
               </div>
             )
           })}

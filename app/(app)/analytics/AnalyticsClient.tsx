@@ -101,11 +101,17 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
     return days.map(d => ({ day: d, pnl: parseFloat((map[d]?.pnl ?? 0).toFixed(2)), count: map[d]?.count ?? 0 }))
   }, [trades])
 
-  // P&L by asset type
+  // Trades by asset type. Pie slices are COUNTS — a signed P&L sum breaks Pie geometry
+  // the moment one asset class is net-negative (slices >100% / negative). P&L rides
+  // along for the tooltip only.
   const byAsset = useMemo(() => {
-    const map: Record<string, number> = {}
-    for (const t of trades) map[t.asset_type] = (map[t.asset_type] ?? 0) + t.net_pnl
-    return Object.entries(map).map(([name, value]) => ({ name, value: parseFloat(value.toFixed(2)) }))
+    const map: Record<string, { count: number; pnl: number }> = {}
+    for (const t of trades) {
+      if (!map[t.asset_type]) map[t.asset_type] = { count: 0, pnl: 0 }
+      map[t.asset_type].count++
+      map[t.asset_type].pnl += t.net_pnl ?? 0
+    }
+    return Object.entries(map).map(([name, d]) => ({ name, value: d.count, pnl: parseFloat(d.pnl.toFixed(2)) }))
   }, [trades])
 
   // Monthly P&L
@@ -181,11 +187,13 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
       map[hour].pnl += t.net_pnl
       map[hour].count++
     }
+    // All 24 hours — Globex/overnight trades (9pm, 2am) are real trading and must not
+    // silently vanish from the chart. Empty hours are still skipped.
     const hours: { hour: string; pnl: number; count: number }[] = []
-    for (let h = 4; h <= 20; h++) {
+    for (let h = 0; h < 24; h++) {
       if (map[h]) {
         hours.push({
-          hour: `${h > 12 ? h - 12 : h}${h >= 12 ? 'pm' : 'am'}`,
+          hour: h === 0 ? '12am' : h === 12 ? '12pm' : `${h > 12 ? h - 12 : h}${h >= 12 ? 'pm' : 'am'}`,
           pnl: parseFloat(map[h].pnl.toFixed(2)),
           count: map[h].count,
         })
@@ -201,7 +209,9 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
       if (!t.time || !t.exit_time) continue
       const [eh, em] = t.time.split(':').map(Number)
       const [xh, xm] = t.exit_time.split(':').map(Number)
-      const mins = (xh * 60 + xm) - (eh * 60 + em)
+      let mins = (xh * 60 + xm) - (eh * 60 + em)
+      // Negative means the trade crossed midnight (Globex hold) — wrap, don't drop.
+      if (mins < 0) mins += 1440
       if (mins > 0) durations.push(mins)
     }
     if (durations.length === 0) return null
@@ -215,8 +225,11 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
   const execStats = useMemo(() => computeExecutionStats(trades as unknown as ExecutionTrade[]), [trades])
   const commissionDrag = useMemo(() => computeCommissionDrag(trades as unknown as ExecutionTrade[]), [trades])
 
-  const fmt = (n: number) => `${n >= 0 ? '+' : ''}$${n.toFixed(2)}`
+  // Sign BEFORE the $ — `$-152.50` reads as garbage; match ReviewClient's formatter.
+  const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
   const tooltipStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }
+  // Cap the scatter — a Cell per point at thousands of trades makes the page crawl.
+  const scatterPoints = execStats.perTrade.length > 500 ? execStats.perTrade.slice(-500) : execStats.perTrade
 
   // Empty state — placed AFTER all hooks so hook order is stable across renders (Rules of Hooks)
   if (trades.length === 0) {
@@ -288,7 +301,7 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
             { label: 'Total Fees', value: `-$${commissionDrag.totalFees.toFixed(2)}`, color: 'var(--red)' },
             { label: 'Gross P&L', value: fmt(commissionDrag.grossPnl), color: commissionDrag.grossPnl >= 0 ? 'var(--green)' : 'var(--red)' },
             { label: 'Fees / Contract', value: commissionDrag.feesPerContract != null ? `$${commissionDrag.feesPerContract.toFixed(2)}` : 'N/A' },
-            { label: 'Drag on Gross', value: commissionDrag.dragPct != null ? `${(commissionDrag.dragPct * 100).toFixed(1)}%` : 'N/A', color: '#facc15' },
+            { label: 'Drag on Gross', value: commissionDrag.dragPct != null && commissionDrag.grossPnl > 0 ? `${(commissionDrag.dragPct * 100).toFixed(1)}%` : 'N/A', color: '#facc15' },
           ].map(s => (
             <div key={s.label} className="rounded-lg p-4" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
               <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>{s.label}</p>
@@ -297,7 +310,9 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
           ))}
         </div>
         <p className="text-xs mt-3" style={{ color: 'var(--text-muted)' }}>
-          Fees consumed {commissionDrag.dragPct != null ? `${(commissionDrag.dragPct * 100).toFixed(1)}%` : 'N/A'} of your gross P&amp;L across {commissionDrag.contracts} contracts.
+          {commissionDrag.grossPnl > 0 && commissionDrag.dragPct != null
+            ? `Fees consumed ${(commissionDrag.dragPct * 100).toFixed(1)}% of your gross P&L across ${commissionDrag.contracts} contracts.`
+            : `Fees added -$${commissionDrag.totalFees.toFixed(2)} on top of a gross P&L of ${fmt(commissionDrag.grossPnl)} across ${commissionDrag.contracts} contracts.`}
         </p>
       </div>
 
@@ -329,8 +344,8 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
               <YAxis type="number" dataKey="mfe" name="MFE" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={55} tickFormatter={v => `$${v}`} />
               <ZAxis range={[50, 50]} />
               <Tooltip contentStyle={tooltipStyle} cursor={{ strokeDasharray: '3 3' }} formatter={(v, name) => [`$${Number(v).toFixed(2)}`, name === 'mae' ? 'MAE (against)' : 'MFE (favor)']} />
-              <Scatter data={execStats.perTrade} fill="#60a5fa">
-                {execStats.perTrade.map((p, i) => <Cell key={i} fill={p.win ? '#4ade80' : '#f87171'} />)}
+              <Scatter data={scatterPoints} fill="#60a5fa">
+                {scatterPoints.map((p, i) => <Cell key={i} fill={p.win ? '#4ade80' : '#f87171'} />)}
               </Scatter>
             </ScatterChart>
           </ResponsiveContainer>
@@ -416,7 +431,7 @@ export default function AnalyticsClient({ trades }: { trades: AnalyticsTrade[] }
               <Pie data={byAsset} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={75} label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`} labelLine={false}>
                 {byAsset.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
               </Pie>
-              <Tooltip contentStyle={tooltipStyle} formatter={(v) => [fmt(Number(v)), 'Net P&L']} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(v, _n, entry) => [`${v} trades (${fmt((entry as unknown as { payload: { pnl: number } }).payload.pnl)})`, 'Count']} />
             </PieChart>
           </ResponsiveContainer>
         </div>

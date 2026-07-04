@@ -18,7 +18,10 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
     <>
       <Header title="Trades" />
       <div className="flex-1 overflow-y-auto p-8">
-        <TradesClient trades={trades ?? []} initialFrom={params.from ?? ''} initialTo={params.to ?? ''} />
+        {/* Key on the filter params: they seed useState once, so navigating between two
+            /trades URLs (calendar day-link → sidebar "Trades") must remount the client
+            or the stale date filter sticks while the URL says otherwise. */}
+        <TradesClient key={`${params.from ?? ''}|${params.to ?? ''}`} trades={trades ?? []} initialFrom={params.from ?? ''} initialTo={params.to ?? ''} />
       </div>
     </>
   )

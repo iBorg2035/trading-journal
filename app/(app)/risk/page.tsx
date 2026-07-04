@@ -17,13 +17,18 @@ export default async function RiskPage() {
     .from('trades')
     .select('date, time, created_at, net_pnl')
     .eq('user_id', user!.id)
-  if (account.eval_start_date) {
+  // Ignore a future-dated eval start (e.g. pre-configured for Monday) — filtering on
+  // it would hide ALL trades and zero out today's loss-limit tracking.
+  const todayISO = new Date().toISOString().slice(0, 10)
+  if (account.eval_start_date && account.eval_start_date <= todayISO) {
     tradesQuery = tradesQuery.gte('date', account.eval_start_date)
   }
+  // Descending + limit keeps the NEWEST 5000 rows when the account outgrows the cap
+  // (ascending would silently drop today's trades). computeAccountStatus re-sorts.
   const { data: trades } = await tradesQuery
-    .order('date', { ascending: true })
-    .order('time', { ascending: true, nullsFirst: true })
-    .order('created_at', { ascending: true })
+    .order('date', { ascending: false })
+    .order('time', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: false })
     .limit(5000)
 
   return (

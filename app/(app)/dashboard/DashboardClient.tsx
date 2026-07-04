@@ -53,6 +53,9 @@ export default function DashboardClient({ trades }: { trades: DashboardTrade[] }
   const currentStreak = useMemo(() => {
     let w = 0, l = 0
     for (const t of sorted) {
+      // Null P&L (imported/legacy rows) is unknown, not breakeven — skip it rather
+      // than zeroing a live streak.
+      if (t.net_pnl == null) continue
       if (t.net_pnl > 0) { w++; l = 0 }
       else if (t.net_pnl < 0) { l++; w = 0 }
       else { w = 0; l = 0 }
@@ -192,16 +195,17 @@ export default function DashboardClient({ trades }: { trades: DashboardTrade[] }
             {trades.slice(0, 10).map(t => {
               const pnl = t.net_pnl ?? 0
               const win = pnl > 0
+              const be = pnl === 0
               return (
                 <tr key={t.id} style={{ borderBottom: '1px solid var(--border)' }} className="hover:opacity-80 transition-opacity">
                   <td className="px-6 py-3">{t.date}</td>
                   <td className="px-6 py-3 font-semibold">{t.symbol}</td>
                   <td className="px-6 py-3 capitalize" style={{ color: 'var(--text-muted)' }}>{t.asset_type}</td>
                   <td className="px-6 py-3 capitalize" style={{ color: t.side === 'long' ? 'var(--green)' : 'var(--red)' }}>{t.side}</td>
-                  <td className="px-6 py-3 font-semibold" style={{ color: win ? 'var(--green)' : 'var(--red)' }}>{fmt(pnl)}</td>
+                  <td className="px-6 py-3 font-semibold" style={{ color: win ? 'var(--green)' : be ? 'var(--text)' : 'var(--red)' }}>{fmt(pnl)}</td>
                   <td className="px-6 py-3">
-                    <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: win ? 'var(--green-bg)' : 'var(--red-bg)', color: win ? 'var(--green)' : 'var(--red)' }}>
-                      {win ? 'WIN' : pnl === 0 ? 'BE' : 'LOSS'}
+                    <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: win ? 'var(--green-bg)' : be ? 'var(--bg-hover)' : 'var(--red-bg)', color: win ? 'var(--green)' : be ? 'var(--text)' : 'var(--red)' }}>
+                      {win ? 'WIN' : be ? 'BE' : 'LOSS'}
                     </span>
                   </td>
                 </tr>
