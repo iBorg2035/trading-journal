@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { Check, RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PROP_FIRM_PRESETS, DEFAULT_ACCOUNT } from '@/lib/risk'
@@ -41,14 +42,26 @@ function optNum(v: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+function todayLocalISO() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 export default function SettingsClient({ userId, email, initial }: { userId: string; email: string; initial: AccountSettings }) {
   const supabase = createClient()
+  const router = useRouter()
   const [form, setForm] = useState<FormState>(toForm(initial))
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
   const [showResetConfirm, setShowResetConfirm] = useState(false)
   const [resetting, setResetting] = useState(false)
+  // Local mirror of the saved eval date so the card updates without a full page
+  // reload (which used to discard unsaved form edits and flash the whole shell).
+  const [evalStartDate, setEvalStartDate] = useState(initial.eval_start_date)
+  // Evals often start before the trader gets around to resetting the journal —
+  // let them pick the date instead of forcing "today".
+  const [newEvalDate, setNewEvalDate] = useState(todayLocalISO)
 
   function set<K extends keyof FormState>(field: K, value: FormState[K]) {
     setForm(f => ({ ...f, [field]: value }))
@@ -121,20 +134,22 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
 
   async function handleNewEval() {
     // Save the whole form along with the new eval date — traders typically apply the
-    // new account's preset first, and a bare reload would silently discard those edits.
+    // new account's preset first, and losing those edits here would leave the new
+    // eval running on the old account's limits.
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newEvalDate)) { setError('Pick a valid eval start date'); return }
     const built = buildPayload()
     if ('error' in built) { setError(built.error); setShowResetConfirm(false); return }
     setResetting(true)
     setError('')
-    const today = new Date()
-    const evalDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
     const { error: err } = await supabase
       .from('account_settings')
-      .upsert({ ...built.payload, eval_start_date: evalDate }, { onConflict: 'user_id' })
+      .upsert({ ...built.payload, eval_start_date: newEvalDate }, { onConflict: 'user_id' })
     setResetting(false)
     if (err) { setError(err.message); return }
     setShowResetConfirm(false)
-    window.location.reload()
+    setEvalStartDate(newEvalDate)
+    setSaved(true) // the form was persisted as part of the reset
+    router.refresh() // re-render server components (Risk page data) without losing state
   }
 
   const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
@@ -262,9 +277,9 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
           The Risk page only shows trades from your current eval. Analytics and Trades show your full history.
         </p>
 
-        {initial.eval_start_date ? (
+        {evalStartDate ? (
           <p className="text-sm mb-4">
-            Current eval started: <span className="font-semibold">{initial.eval_start_date}</span>
+            Current eval started: <span className="font-semibold">{evalStartDate}</span>
           </p>
         ) : (
           <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>
@@ -276,15 +291,21 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
           <button onClick={() => setShowResetConfirm(true)}
             className="px-4 py-2 rounded-lg text-sm font-semibold transition-opacity"
             style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
-            {initial.eval_start_date ? 'Start New Eval' : 'Set Eval Start Date'}
+            {evalStartDate ? 'Start New Eval' : 'Set Eval Start Date'}
           </button>
         ) : (
           <div className="rounded-lg p-4 space-y-3" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
-            <p className="text-sm font-semibold">Start a new eval from today?</p>
+            <p className="text-sm font-semibold">Start a new eval?</p>
+            <div className="flex items-center gap-2">
+              <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Eval started on</label>
+              <input type="date" value={newEvalDate} max={todayLocalISO()} onChange={e => setNewEvalDate(e.target.value)}
+                className="px-3 py-1.5 text-sm rounded-lg" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text)' }} />
+            </div>
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Your Risk page will reset to only show trades from today onward.
-              All existing trades stay in the database — you can still see them in Analytics and Trades.
-              {initial.eval_start_date ? ' Export your current eval data first if you want a snapshot.' : ''}
+              Your Risk page will only show trades from this date onward, and your current risk-profile
+              edits are saved as part of the reset. All existing trades stay in the database — you can
+              still see them in Analytics and Trades.
+              {evalStartDate ? ' Export your current eval data first if you want a snapshot.' : ''}
             </p>
             <div className="flex gap-2">
               <button onClick={handleNewEval} disabled={resetting}

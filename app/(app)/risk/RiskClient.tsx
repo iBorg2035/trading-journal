@@ -1,10 +1,10 @@
 'use client'
 
-import { useMemo, useSyncExternalStore } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
-import { Shield, AlertTriangle, TrendingDown, Target, Settings as SettingsIcon } from 'lucide-react'
+import { Shield, AlertTriangle, TrendingDown, Target, Settings as SettingsIcon, Calculator } from 'lucide-react'
 import { Area, Line, ComposedChart, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
-import { computeAccountStatus, type RiskTrade } from '@/lib/risk'
+import { computeAccountStatus, computePositionSize, FUTURES_POINT_VALUES, type RiskTrade } from '@/lib/risk'
 import type { AccountSettings } from '@/lib/types'
 
 const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`
@@ -27,6 +27,17 @@ export default function RiskClient({ trades, account, configured }: { trades: Ri
   const status = useMemo(
     () => computeAccountStatus(trades, account, mounted ? new Date() : new Date(0)),
     [trades, account, mounted],
+  )
+
+  // Position-sizing calculator (the empty state promises one — it lived only inside
+  // the trade modal until now). Pure client state; sized on starting balance like the
+  // modal, standard for prop accounts where you don't compound an eval.
+  const [calcEntry, setCalcEntry] = useState('')
+  const [calcStop, setCalcStop] = useState('')
+  const [calcPv, setCalcPv] = useState('2') // MNQ default
+  const calcSize = computePositionSize(
+    { balance: account.starting_balance, riskPct: account.risk_per_trade_pct, maxContracts: account.max_contracts },
+    parseFloat(calcEntry), parseFloat(calcStop), parseFloat(calcPv) || 1,
   )
 
   const tooltipStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }
@@ -127,6 +138,51 @@ export default function RiskClient({ trades, account, configured }: { trades: Ri
           )}
         </div>
       )}
+
+      {/* Position-sizing calculator */}
+      <div className="rounded-xl p-6" style={cardStyle}>
+        <h3 className="text-sm font-semibold flex items-center gap-2 mb-1"><Calculator size={15} /> Position Sizing</h3>
+        <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>
+          Risking {account.risk_per_trade_pct}% of ${account.starting_balance.toLocaleString('en-US')}
+          {account.max_contracts ? ` · max ${account.max_contracts} contracts` : ''}
+        </p>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Entry</label>
+            <input type="number" step="0.25" value={calcEntry} onChange={e => setCalcEntry(e.target.value)} placeholder="24600" className="px-3 py-2 text-sm w-28 rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }} />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Stop</label>
+            <input type="number" step="0.25" value={calcStop} onChange={e => setCalcStop(e.target.value)} placeholder="24580" className="px-3 py-2 text-sm w-28 rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }} />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>$/pt</label>
+            <input type="number" step="0.5" value={calcPv} onChange={e => setCalcPv(e.target.value)} className="px-3 py-2 text-sm w-20 rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }} />
+          </div>
+          <div className="flex gap-1 pb-0.5">
+            {(['MNQ', 'MES', 'NQ', 'ES'] as const).map(s => (
+              <button key={s} onClick={() => setCalcPv(String(FUTURES_POINT_VALUES[s]))}
+                className="px-2 py-1.5 rounded text-xs font-semibold"
+                style={{ background: parseFloat(calcPv) === FUTURES_POINT_VALUES[s] ? 'var(--green)' : 'var(--bg)', color: parseFloat(calcPv) === FUTURES_POINT_VALUES[s] ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                {s}
+              </button>
+            ))}
+          </div>
+          <div className="ml-auto text-right">
+            {calcSize ? (
+              <>
+                <p className="text-2xl font-semibold">{calcSize.contracts} <span className="text-sm font-normal" style={{ color: 'var(--text-muted)' }}>{calcSize.contracts === 1 ? 'contract' : 'contracts'}</span></p>
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {calcSize.stopPoints} pts · ${calcSize.riskPerContract.toFixed(2)}/contract · ${calcSize.riskDollars.toFixed(0)} risked
+                  {calcSize.cappedByMax ? ` · capped from ${calcSize.uncappedContracts}` : ''}
+                </p>
+              </>
+            ) : (
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Enter entry &amp; stop</p>
+            )}
+          </div>
+        </div>
+      </div>
 
       {/* Trailing drawdown tracker */}
       {status.hasTrailing && (
