@@ -232,6 +232,27 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
     if (form.time && form.exit_time && form.session !== 'overnight' && form.exit_time < form.time) {
       setError('Exit time is before entry time — select the Overnight session if the trade held past midnight'); return
     }
+    // MAE/MFE are PRICES reached, not points/dollars. A points value typed here (e.g.
+    // "20" on a 24,600 entry) computes a five-figure fake excursion that wrecks the
+    // Execution Quality stats — catch wrong-side and implausible-magnitude input.
+    const maeNum = form.mae_price.trim() !== '' ? parseFloat(form.mae_price) : null
+    const mfeNum = form.mfe_price.trim() !== '' ? parseFloat(form.mfe_price) : null
+    const isLong = form.side === 'long'
+    // Magnitude check is futures-only: index futures never move 25% in a session, so a
+    // gap that size means points were typed where a price belongs. (Options premiums
+    // legitimately swing that much, so they're exempt.) Wrong-side values are allowed —
+    // "worst price" on the winning side of entry just means the trade never went
+    // against you, and the analytics clamp that to $0 adverse.
+    if (maeNum != null && Number.isFinite(maeNum) && form.asset_type === 'futures' && entryPrice > 0
+        && Math.abs(entryPrice - maeNum) / entryPrice > 0.25) {
+      const suggested = isLong ? entryPrice - maeNum : entryPrice + maeNum
+      setError(`MAE of ${maeNum} looks like points, not a price — enter the worst PRICE reached (did you mean ${suggested.toFixed(2)}?)`); return
+    }
+    if (mfeNum != null && Number.isFinite(mfeNum) && form.asset_type === 'futures' && entryPrice > 0
+        && Math.abs(mfeNum - entryPrice) / entryPrice > 0.25) {
+      const suggested = isLong ? entryPrice + mfeNum : entryPrice - mfeNum
+      setError(`MFE of ${mfeNum} looks like points, not a price — enter the best PRICE reached (did you mean ${suggested.toFixed(2)}?)`); return
+    }
     setSaving(true)
     setError('')
     const { data: { user } } = await supabase.auth.getUser()
@@ -487,15 +508,30 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
               </div>
             </div>
 
-            {/* MAE / MFE — worst & best price reached while open, for exit-efficiency analytics */}
+            {/* MAE / MFE — worst & best PRICE reached while open (not points/dollars),
+                for exit-efficiency analytics. Live $ preview makes a points-typo obvious. */}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label style={labelStyle}>Worst Price (MAE)</label>
-                <input type="number" step="0.01" value={form.mae_price} onChange={e => set('mae_price', e.target.value)} placeholder="against you" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                <input type="number" step="0.01" value={form.mae_price} onChange={e => set('mae_price', e.target.value)} placeholder="price reached against you" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                {(() => {
+                  const mae = parseFloat(form.mae_price), entry = parseFloat(form.entry_price)
+                  const qty = parseFloat(form.exit_qty) || 1, pv = parseFloat(form.point_value) || 1
+                  if (!Number.isFinite(mae) || !Number.isFinite(entry)) return null
+                  const adverse = (form.side === 'long' ? entry - mae : mae - entry) * qty * pv
+                  return <p className="text-xs" style={{ color: adverse < 0 ? 'var(--red)' : 'var(--text-muted)' }}>= ${Math.abs(adverse).toFixed(2)} against you</p>
+                })()}
               </div>
               <div className="space-y-1">
                 <label style={labelStyle}>Best Price (MFE)</label>
-                <input type="number" step="0.01" value={form.mfe_price} onChange={e => set('mfe_price', e.target.value)} placeholder="in your favor" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                <input type="number" step="0.01" value={form.mfe_price} onChange={e => set('mfe_price', e.target.value)} placeholder="price reached in your favor" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                {(() => {
+                  const mfe = parseFloat(form.mfe_price), entry = parseFloat(form.entry_price)
+                  const qty = parseFloat(form.exit_qty) || 1, pv = parseFloat(form.point_value) || 1
+                  if (!Number.isFinite(mfe) || !Number.isFinite(entry)) return null
+                  const favorable = (form.side === 'long' ? mfe - entry : entry - mfe) * qty * pv
+                  return <p className="text-xs" style={{ color: favorable < 0 ? 'var(--red)' : 'var(--text-muted)' }}>= ${Math.abs(favorable).toFixed(2)} in your favor</p>
+                })()}
               </div>
             </div>
 

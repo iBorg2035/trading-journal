@@ -252,6 +252,21 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
       mfe_price: num(get(row, 'mfe_price')),
     }
 
+    // MAE/MFE are PRICES reached, not points/dollars — a points value (e.g. "20" on a
+    // 24,600 entry) computes a five-figure fake excursion. Futures never move 25% in a
+    // session, so drop implausible values with a warning rather than poisoning the
+    // execution stats. (Wrong-side values are fine — the analytics clamp them to $0.)
+    if (parsedRow.mae_price != null && assetType === 'futures' && entryPrice > 0
+        && Math.abs(entryPrice - parsedRow.mae_price) / entryPrice > 0.25) {
+      warnings.push(`Row ${lineNum}: mae_price ${parsedRow.mae_price} looks like points, not a price — dropped (enter the worst PRICE reached)`)
+      parsedRow.mae_price = null
+    }
+    if (parsedRow.mfe_price != null && assetType === 'futures' && entryPrice > 0
+        && Math.abs(parsedRow.mfe_price - entryPrice) / entryPrice > 0.25) {
+      warnings.push(`Row ${lineNum}: mfe_price ${parsedRow.mfe_price} looks like points, not a price — dropped (enter the best PRICE reached)`)
+      parsedRow.mfe_price = null
+    }
+
     // If the CSV states its own net P&L, cross-check the recomputed value — a material
     // mismatch usually means a wrong side or missing multiplier, never silently ignore it.
     const statedNet = num(get(row, 'net_pnl'))
