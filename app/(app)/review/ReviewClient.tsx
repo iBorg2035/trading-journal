@@ -125,12 +125,31 @@ export default function ReviewClient({ trades, journal, month }: { trades: Trade
 
   return (
     <div className="space-y-6 max-w-5xl">
-      {/* Month picker */}
+      {/* Month picker — chevrons for adjacent months, a native month input for jumps
+          (January from December was 11 clicks, each a server round-trip), and a
+          shortcut back to the current month. */}
       <div className="flex items-center justify-between">
         <button onClick={() => navigate(-1)} className="p-2 rounded-lg transition-opacity hover:opacity-70" style={cardStyle}>
           <ChevronLeft size={18} />
         </button>
-        <h2 className="text-xl font-semibold">{MONTH_NAMES[mon]} {year}</h2>
+        <div className="flex items-center gap-3">
+          <h2 className="text-xl font-semibold">{MONTH_NAMES[mon]} {year}</h2>
+          <input
+            type="month" value={month}
+            onChange={e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) router.push(`/review?month=${e.target.value}`) }}
+            className="px-2 py-1.5 text-sm rounded-lg" style={{ ...cardStyle, color: 'var(--text)' }}
+            aria-label="Jump to month"
+          />
+          {(() => {
+            const now = new Date()
+            const cur = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+            return month !== cur ? (
+              <button onClick={() => router.push(`/review?month=${cur}`)} className="px-3 py-1.5 rounded-lg text-sm" style={{ ...cardStyle, color: 'var(--text-muted)' }}>
+                This month
+              </button>
+            ) : null
+          })()}
+        </div>
         <button onClick={() => navigate(1)} className="p-2 rounded-lg transition-opacity hover:opacity-70" style={cardStyle}>
           <ChevronRight size={18} />
         </button>
@@ -174,7 +193,10 @@ export default function ReviewClient({ trades, journal, month }: { trades: Trade
                 </thead>
                 <tbody>
                   {byDay.map(d => (
-                    <tr key={d.date} style={{ borderBottom: '1px solid var(--border)' }}>
+                    <tr key={d.date} style={{ borderBottom: '1px solid var(--border)', cursor: 'pointer' }}
+                      className="hover:opacity-80 transition-opacity"
+                      onClick={() => router.push(`/trades?from=${d.date}&to=${d.date}`)}
+                      title={`View trades on ${d.date}`}>
                       <td className="px-6 py-3">{d.date}</td>
                       <td className="px-6 py-3">{d.count}</td>
                       <td className="px-6 py-3" style={{ color: parseInt(d.winRate) >= 50 ? 'var(--green)' : 'var(--red)' }}>{d.winRate}%</td>

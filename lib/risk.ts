@@ -40,15 +40,29 @@ export function currentTradingDate(now: Date): string {
   return localISO(d)
 }
 
-// Dollar value of a 1-point move for common futures contracts. Shared by the trade
-// modal (auto-fill) and the CSV importer (fallback when the file has no multiplier).
+// Dollar value of a 1-point (1.0 price unit) move for common futures contracts.
+// Shared by the trade modal (auto-fill) and the CSV importer (fallback when the file
+// has no multiplier). A wrong point_value corrupts saved P&L permanently, so cover
+// the liquid CME/CBOT/NYMEX/COMEX contracts, not just equity indexes.
 export const FUTURES_POINT_VALUES: Record<string, number> = {
+  // Equity indexes
   MES: 5, ES: 50,
   MNQ: 2, NQ: 20,
   MYM: 0.5, YM: 5,
   M2K: 5, RTY: 50,
+  // Energy
   MCL: 100, CL: 1000,
+  NG: 10000, MNG: 2500, QG: 2500,
+  // Metals
   MGC: 10, GC: 100,
+  SI: 5000, SIL: 1000,
+  HG: 25000, MHG: 2500,
+  // Rates (per 1.0 point of the quoted price, e.g. 118.50 -> 119.50)
+  ZB: 1000, ZN: 1000, ZF: 1000, ZT: 2000,
+  // FX (per 1.0 of the quoted rate — e.g. EUR/USD 1.0850; a 0.0050 move on 6E = $625)
+  '6E': 125000, '6B': 62500, '6A': 100000, 'M6E': 12500,
+  // Crypto
+  MBT: 0.1, MET: 0.1,
 }
 
 export const DEFAULT_ACCOUNT: AccountSettings = {

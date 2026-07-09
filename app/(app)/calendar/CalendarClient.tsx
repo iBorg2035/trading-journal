@@ -34,34 +34,29 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick }: {
     ...Array.from({ length: firstDay }, (_, i) => ({ key: `e${i}`, empty: true as const })),
     ...Array.from({ length: daysInMonth }, (_, i) => ({ key: String(i + 1), empty: false as const, day: i + 1 })),
   ]
+  // Pad the tail so full weeks chunk cleanly (the weekly-total column needs rows).
+  while (cells.length % 7 !== 0) cells.push({ key: `t${cells.length}`, empty: true })
+  const weeks: Cell[][] = []
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7))
   const monthStr = `${y}-${String(m + 1).padStart(2, '0')}`
+  const dateOf = (day: number) => `${monthStr}-${String(day).padStart(2, '0')}`
 
-  return (
-    <div className="rounded-xl overflow-hidden" style={{ background: mini ? 'transparent' : 'var(--bg-card)', border: mini ? 'none' : '1px solid var(--border)' }}>
-      {!mini && (
-        <div className="grid grid-cols-7" style={{ borderBottom: '1px solid var(--border)' }}>
-          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
-            <div key={d} className="py-3 text-center text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{d}</div>
-          ))}
-        </div>
-      )}
-      {mini && (
+  if (mini) {
+    return (
+      <div className="rounded-xl overflow-hidden">
         <div className="grid grid-cols-7 mb-1">
           {['S','M','T','W','T','F','S'].map((d, i) => (
             <div key={i} className="text-center" style={{ fontSize: 9, color: 'var(--text-muted)' }}>{d}</div>
           ))}
         </div>
-      )}
-      <div className="grid grid-cols-7">
-        {cells.map(cell => {
-          if (cell.empty) return <div key={cell.key} className={mini ? 'aspect-square' : 'min-h-24'} style={{ borderRight: mini ? 'none' : '1px solid var(--border)', borderBottom: mini ? 'none' : '1px solid var(--border)' }} />
-          const dateStr = `${monthStr}-${String(cell.day).padStart(2, '0')}`
-          const dayData = byDate[dateStr]
-          const isToday = dateStr === todayStr
-          const isWin = dayData && dayData.net > 0
-          const isLoss = dayData && dayData.net < 0
-
-          if (mini) {
+        <div className="grid grid-cols-7">
+          {cells.map(cell => {
+            if (cell.empty) return <div key={cell.key} className="aspect-square" />
+            const dateStr = dateOf(cell.day)
+            const dayData = byDate[dateStr]
+            const isToday = dateStr === todayStr
+            const isWin = dayData && dayData.net > 0
+            const isLoss = dayData && dayData.net < 0
             return (
               <div key={cell.key} onClick={() => dayData && onDayClick(dateStr)}
                 className="aspect-square flex items-center justify-center rounded-full text-xs"
@@ -74,31 +69,71 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick }: {
                 {cell.day}
               </div>
             )
-          }
+          })}
+        </div>
+      </div>
+    )
+  }
 
-          return (
-            <div key={cell.key} onClick={() => dayData && onDayClick(dateStr)}
-              className="min-h-24 p-2 flex flex-col transition-colors"
-              style={{
-                borderRight: '1px solid var(--border)',
-                borderBottom: '1px solid var(--border)',
-                background: isToday ? 'rgba(74,222,128,0.05)' : 'transparent',
-                cursor: dayData ? 'pointer' : 'default',
-              }}>
-              <span className="text-sm mb-1 w-7 h-7 flex items-center justify-center rounded-full"
-                style={{ color: isToday ? '#000' : 'var(--text)', background: isToday ? 'var(--green)' : 'transparent', fontWeight: isToday ? 600 : 400 }}>
-                {cell.day}
-              </span>
-              {dayData && (
-                <div className="mt-auto">
-                  <p className="text-xs font-semibold" style={{ color: isWin ? 'var(--green)' : isLoss ? 'var(--red)' : 'var(--text)' }}>{fmt(dayData.net)}</p>
-                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{dayData.count} trade{dayData.count > 1 ? 's' : ''}</p>
+  // Full month view: tinted day cells (win/loss visible at a glance, not just small
+  // text) plus a weekly-total column on the right.
+  const gridCols = { display: 'grid', gridTemplateColumns: 'repeat(7, 1fr) 92px' } as const
+  return (
+    <div className="rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+      <div style={{ ...gridCols, borderBottom: '1px solid var(--border)' }}>
+        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
+          <div key={d} className="py-3 text-center text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{d}</div>
+        ))}
+        <div className="py-3 text-center text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)', borderLeft: '1px solid var(--border)' }}>Week</div>
+      </div>
+      {weeks.map((week, wi) => {
+        const weekDays = week.filter((c): c is { key: string; empty: false; day: number } => !c.empty)
+        const weekNet = weekDays.reduce((s, c) => s + (byDate[dateOf(c.day)]?.net ?? 0), 0)
+        const weekCount = weekDays.reduce((s, c) => s + (byDate[dateOf(c.day)]?.count ?? 0), 0)
+        return (
+          <div key={wi} style={gridCols}>
+            {week.map(cell => {
+              if (cell.empty) return <div key={cell.key} className="min-h-24" style={{ borderRight: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }} />
+              const dateStr = dateOf(cell.day)
+              const dayData = byDate[dateStr]
+              const isToday = dateStr === todayStr
+              const isWin = dayData && dayData.net > 0
+              const isLoss = dayData && dayData.net < 0
+              return (
+                <div key={cell.key} onClick={() => dayData && onDayClick(dateStr)}
+                  className="min-h-24 p-2 flex flex-col transition-colors"
+                  style={{
+                    borderRight: '1px solid var(--border)',
+                    borderBottom: '1px solid var(--border)',
+                    background: isWin ? 'rgba(74,222,128,0.08)' : isLoss ? 'rgba(248,113,113,0.08)' : isToday ? 'rgba(74,222,128,0.05)' : 'transparent',
+                    cursor: dayData ? 'pointer' : 'default',
+                  }}>
+                  <span className="text-sm mb-1 w-7 h-7 flex items-center justify-center rounded-full"
+                    style={{ color: isToday ? '#000' : 'var(--text)', background: isToday ? 'var(--green)' : 'transparent', fontWeight: isToday ? 600 : 400 }}>
+                    {cell.day}
+                  </span>
+                  {dayData && (
+                    <div className="mt-auto">
+                      <p className="text-xs font-semibold" style={{ color: isWin ? 'var(--green)' : isLoss ? 'var(--red)' : 'var(--text)' }}>{fmt(dayData.net)}</p>
+                      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{dayData.count} trade{dayData.count > 1 ? 's' : ''}</p>
+                    </div>
+                  )}
                 </div>
+              )
+            })}
+            <div className="min-h-24 p-2 flex flex-col items-center justify-center" style={{ borderBottom: '1px solid var(--border)', borderLeft: '1px solid var(--border)', background: 'var(--bg)' }}>
+              {weekCount > 0 ? (
+                <>
+                  <p className="text-xs font-semibold" style={{ color: weekNet > 0 ? 'var(--green)' : weekNet < 0 ? 'var(--red)' : 'var(--text)' }}>{fmt(weekNet)}</p>
+                  <p style={{ fontSize: 10, color: 'var(--text-muted)' }}>{weekCount} trade{weekCount > 1 ? 's' : ''}</p>
+                </>
+              ) : (
+                <p style={{ fontSize: 10, color: 'var(--text-muted)' }}>—</p>
               )}
             </div>
-          )
-        })}
-      </div>
+          </div>
+        )
+      })}
     </div>
   )
 }

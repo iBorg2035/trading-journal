@@ -484,7 +484,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                       {FUTURES_PRESETS[form.symbol.toUpperCase()] ? 'auto' : 'manual'}
                     </span>
                   </div>
-                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Auto-filled for MES($5), ES($50), MNQ($2), NQ($20), MYM($0.5), YM($5)</p>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Auto-filled for common CME/CBOT symbols (MES, ES, MNQ, NQ, YM, RTY, CL, GC, ZN, 6E…)</p>
                 </div>
               )}
               {form.asset_type === 'options' && (

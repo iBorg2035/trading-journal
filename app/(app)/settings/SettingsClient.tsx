@@ -71,6 +71,17 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
   function applyPreset(label: string) {
     const p = PROP_FIRM_PRESETS.find(x => x.label === label)
     if (!p) return
+    // Don't silently blow away fine-tuned values (negotiated/promo drawdowns, custom
+    // firm names). "Customized" = the current form doesn't exactly match any preset.
+    const current = PROP_FIRM_PRESETS.find(x => x.label === form.prop_firm)
+    const customized = form.prop_firm.trim() !== '' && (
+      !current ||
+      form.starting_balance !== String(current.starting_balance) ||
+      form.trailing_drawdown !== (current.trailing_drawdown == null ? '' : String(current.trailing_drawdown)) ||
+      form.daily_loss_limit !== (current.daily_loss_limit == null ? '' : String(current.daily_loss_limit)) ||
+      form.daily_profit_target !== (current.daily_profit_target == null ? '' : String(current.daily_profit_target))
+    )
+    if (customized && !window.confirm(`Replace your current risk values with the ${p.label} preset? Your customized numbers will be overwritten.`)) return
     setForm(f => ({
       ...f,
       prop_firm: p.label,
@@ -155,6 +166,23 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
   const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
   const labelStyle = { color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }
   const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
+
+  // Non-blocking sanity checks that mirror prop-firm reality — these combinations
+  // can't be right for a funded/eval account, but never block the save (the trader
+  // may be mid-edit or on an unusual account).
+  const sanityWarnings: string[] = []
+  const sbNum = parseFloat(form.starting_balance)
+  const dllNum = parseFloat(form.daily_loss_limit)
+  const tddNum = parseFloat(form.trailing_drawdown)
+  if (Number.isFinite(dllNum) && Number.isFinite(tddNum) && dllNum > tddNum && tddNum > 0) {
+    sanityWarnings.push(`Daily loss limit ($${dllNum}) is larger than the trailing drawdown ($${tddNum}) — the drawdown would blow the account before the daily limit ever triggers.`)
+  }
+  if (Number.isFinite(tddNum) && Number.isFinite(sbNum) && tddNum >= sbNum && sbNum > 0) {
+    sanityWarnings.push(`Trailing drawdown ($${tddNum}) is as large as the whole starting balance — prop drawdowns are typically 3–6% of account size.`)
+  }
+  if (Number.isFinite(dllNum) && Number.isFinite(sbNum) && dllNum >= sbNum && sbNum > 0) {
+    sanityWarnings.push(`Daily loss limit ($${dllNum}) is as large as the whole starting balance — double-check the number.`)
+  }
 
   return (
     <div className="space-y-6">
@@ -255,6 +283,12 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
             isn&apos;t locked in until that day&apos;s close, so trades later the same day are still measured against yesterday&apos;s floor.
           </p>
         </div>
+
+        {sanityWarnings.length > 0 && (
+          <div className="mt-4 px-3 py-2 rounded-lg space-y-1" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
+            {sanityWarnings.map((w, i) => <p key={i} className="text-xs" style={{ color: '#facc15' }}>{w}</p>)}
+          </div>
+        )}
 
         {error && <p className="text-sm mt-4" style={{ color: 'var(--red)' }}>{error}</p>}
 
