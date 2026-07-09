@@ -298,8 +298,9 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
   const [parsed, setParsed] = useState<ParseResult | null>(null)
   const [, setHeaderMap] = useState<Map<string, number> | null>(null)
   const [importing, setImporting] = useState(false)
-  const [done, setDone] = useState<{ count: number } | null>(null)
+  const [done, setDone] = useState<{ count: number; dupes: number } | null>(null)
   const [error, setError] = useState('')
+  const [skipDuplicates, setSkipDuplicates] = useState(true)
 
   function processFile(file: File) {
     setError('')
@@ -337,7 +338,34 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { setError('Not authenticated'); setImporting(false); return }
 
-    const payloads = parsed.rows.map(row => {
+    // Duplicate guard — traders re-export overlapping date ranges from their broker
+    // all the time; without this, a re-import silently doubles trades and corrupts
+    // every stat. A row is a duplicate when an existing trade matches on
+    // date + entry time + symbol + prices + quantity.
+    const dupKey = (t: { date: string; time: string | null; symbol: string; entry_price: number; exit_price: number; exit_qty: number }) =>
+      `${t.date}|${(t.time ?? '').slice(0, 5)}|${t.symbol}|${Number(t.entry_price)}|${Number(t.exit_price)}|${Number(t.exit_qty)}`
+    let importRows = parsed.rows
+    let dupCount = 0
+    if (skipDuplicates) {
+      const sortedDates = parsed.rows.map(r => r.date).sort()
+      const { data: existing, error: exErr } = await supabase
+        .from('trades')
+        .select('date, time, symbol, entry_price, exit_price, exit_qty')
+        .eq('user_id', user.id)
+        .gte('date', sortedDates[0])
+        .lte('date', sortedDates[sortedDates.length - 1])
+      if (exErr) { setError(`Could not check for duplicates: ${exErr.message}`); setImporting(false); return }
+      const existingKeys = new Set((existing ?? []).map(dupKey))
+      importRows = parsed.rows.filter(r => !existingKeys.has(dupKey(r)))
+      dupCount = parsed.rows.length - importRows.length
+      if (importRows.length === 0) {
+        setImporting(false)
+        setDone({ count: 0, dupes: dupCount })
+        return
+      }
+    }
+
+    const payloads = importRows.map(row => {
       const { gross, net } = computePnl(row)
       // Strip the CSV line number — it's for error reporting, not a trades column.
       const { line: _line, ...cols } = row
@@ -358,8 +386,8 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
       const chunk = payloads.slice(i, i + 100)
       const { data: ins, error: err } = await supabase.from('trades').insert(chunk).select('id')
       if (err) {
-        const fromLine = parsed.rows[i]?.line
-        const toLine = parsed.rows[Math.min(i + 99, parsed.rows.length - 1)]?.line
+        const fromLine = importRows[i]?.line
+        const toLine = importRows[Math.min(i + 99, importRows.length - 1)]?.line
         let rollbackNote = ''
         if (insertedIds.length > 0) {
           const { error: delErr } = await supabase.from('trades').delete().in('id', insertedIds)
@@ -375,7 +403,7 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
     }
 
     setImporting(false)
-    setDone({ count: insertedIds.length })
+    setDone({ count: insertedIds.length, dupes: dupCount })
     router.refresh()
   }
 
@@ -393,9 +421,13 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
         <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4">
           {done ? (
             <div className="flex flex-col items-center py-8 text-center">
-              <CheckCircle2 size={48} style={{ color: 'var(--green)' }} />
+              <CheckCircle2 size={48} style={{ color: done.count > 0 ? 'var(--green)' : '#facc15' }} />
               <h3 className="text-lg font-semibold mt-4">Imported {done.count} trades</h3>
-              <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>Your trade log has been updated.</p>
+              <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
+                {done.dupes > 0
+                  ? `${done.dupes} row${done.dupes > 1 ? 's' : ''} skipped — already in your trade log (same date, time, symbol, prices & qty).`
+                  : 'Your trade log has been updated.'}
+              </p>
               <button onClick={onClose} className="mt-6 px-6 py-2 rounded-lg text-sm font-semibold" style={{ background: 'var(--green)', color: '#000' }}>
                 Done
               </button>
@@ -500,7 +532,11 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
         </div>
 
         {!done && (
-          <div className="flex justify-end gap-3 px-6 py-4 shrink-0" style={{ borderTop: '1px solid var(--border)' }}>
+          <div className="flex items-center gap-3 px-6 py-4 shrink-0" style={{ borderTop: '1px solid var(--border)' }}>
+            <label className="flex items-center gap-2 text-xs cursor-pointer select-none mr-auto" style={{ color: 'var(--text-muted)' }}>
+              <input type="checkbox" checked={skipDuplicates} onChange={e => setSkipDuplicates(e.target.checked)} />
+              Skip rows already in my trade log
+            </label>
             <button onClick={onClose} className="px-5 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>Cancel</button>
             <button onClick={handleImport} disabled={importing || !parsed || parsed.rows.length === 0}
               className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>

@@ -549,6 +549,20 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                 {posSize.cappedByMax && (
                   <p className="text-xs mt-1" style={{ color: '#facc15' }}>Capped at your max of {account?.max_contracts} (risk allows {posSize.uncappedContracts}).</p>
                 )}
+                {(() => {
+                  // Flag a logged size larger than the plan — the suggestion is useless
+                  // if nothing reacts when the trader types 5 where the plan says 2.
+                  const qty = parseFloat(form.entry_qty)
+                  if (!Number.isFinite(qty) || qty <= 0) return null
+                  const maxC = account?.max_contracts && account.max_contracts > 0 ? account.max_contracts : null
+                  if (maxC !== null && qty > maxC) {
+                    return <p className="text-xs mt-1 font-semibold" style={{ color: 'var(--red)' }}>Logged {qty} contracts — over your hard max of {maxC}.</p>
+                  }
+                  if (qty > posSize.contracts) {
+                    return <p className="text-xs mt-1" style={{ color: '#facc15' }}>Logged {qty} vs plan {posSize.contracts} — oversized for your {account?.risk_per_trade_pct}% risk.</p>
+                  }
+                  return null
+                })()}
               </div>
             )}
 
@@ -575,17 +589,44 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                   const qty = parseFloat(form.exit_qty) || 1
                   const risk = Math.abs(entry - sl) * qty * pv
                   const rMultiple = risk > 0 ? preview.net / risk : 0
+                  // Math.abs above hides a stop on the wrong side of entry — the R
+                  // numbers look plausible while being computed off a nonsense stop.
+                  // Non-blocking: a stop trailed past breakeven is a legitimate entry.
+                  const wrongSide = form.side === 'long' ? sl >= entry : sl <= entry
                   return (
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs" style={{ color: 'var(--text-muted)' }}>R-Multiple (risk: ${risk.toFixed(2)})</span>
-                      <span className="font-semibold" style={{ color: rMultiple >= 0 ? 'var(--green)' : 'var(--red)' }}>
-                        {rMultiple >= 0 ? '+' : ''}{rMultiple.toFixed(2)}R
-                      </span>
-                    </div>
+                    <>
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>R-Multiple (risk: ${risk.toFixed(2)})</span>
+                        <span className="font-semibold" style={{ color: rMultiple >= 0 ? 'var(--green)' : 'var(--red)' }}>
+                          {rMultiple >= 0 ? '+' : ''}{rMultiple.toFixed(2)}R
+                        </span>
+                      </div>
+                      {wrongSide && (
+                        <p className="text-xs" style={{ color: '#facc15' }}>
+                          Stop is {form.side === 'long' ? 'above' : 'below'} entry for a {form.side} — if that&apos;s a trailed stop, fine; if it&apos;s your initial stop, the R-multiple is off.
+                        </p>
+                      )}
+                    </>
                   )
                 })()}
               </div>
             )}
+
+            {/* Daily loss budget — always visible while a limit is configured, so the
+                trader sees the remaining room BEFORE they're in breach territory. */}
+            {dll !== null && isTodayTrade && !priorBreach && !wouldBreach && (() => {
+              const left = Math.max(0, dll + todayPnlPrior)
+              const usedPct = Math.max(0, -todayPnlPrior) / dll
+              const color = usedPct >= 0.8 ? 'var(--red)' : usedPct >= 0.5 ? '#facc15' : 'var(--green)'
+              return (
+                <div className="flex items-center justify-between px-4 py-2.5 rounded-lg text-xs" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    Today: <span style={{ color: todayPnlPrior >= 0 ? 'var(--green)' : 'var(--red)', fontWeight: 600 }}>{todayPnlPrior >= 0 ? '+' : '-'}${Math.abs(todayPnlPrior).toFixed(2)}</span> · ${dll.toFixed(0)} daily limit
+                  </span>
+                  <span style={{ color, fontWeight: 600 }}>${left.toFixed(2)} of room left</span>
+                </div>
+              )
+            })()}
 
             {/* Daily loss-limit circuit breaker */}
             {dll !== null && isTodayTrade && (priorBreach || wouldBreach) && (
