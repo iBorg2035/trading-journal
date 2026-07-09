@@ -28,7 +28,10 @@ function toCSV(rows: Record<string, unknown>[]): string {
       return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s
     }).join(','))
   }
-  return lines.join('\n')
+  // BOM + CRLF: Excel opens BOM-less UTF-8 as mojibake (en-dashes/emoji in trade
+  // notes garble) and some builds mishandle bare \n. The import parser strips the
+  // BOM back out, so round-tripping our own files stays lossless.
+  return '\uFEFF' + lines.join('\r\n')
 }
 
 function triggerDownload(content: string, filename: string, mime: string) {
@@ -53,6 +56,8 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
   const [scope, setScope] = useState<ExportScope>('both')
   const [format, setFormat] = useState<ExportFormat>('csv')
   const [useCustom, setUseCustom] = useState(false)
+  // Quick ranges save prop traders exporting month-by-month for taxes / full-eval review.
+  const [quickRange, setQuickRange] = useState<'all' | 'ytd' | '3m' | null>(null)
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const supabase = createClient()
@@ -60,6 +65,21 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
   function selectMonth(m: number) {
     setMonth(m)
     setUseCustom(false)
+    setQuickRange(null)
+  }
+
+  function localToday() {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+
+  function quickRangeDates(q: 'all' | 'ytd' | '3m'): { from: string; to: string; label: string } {
+    const today = localToday()
+    if (q === 'all') return { from: '1970-01-01', to: today, label: 'all-time' }
+    if (q === 'ytd') return { from: `${today.slice(0, 4)}-01-01`, to: today, label: `ytd-${today.slice(0, 4)}` }
+    const d = new Date(); d.setMonth(d.getMonth() - 3)
+    const from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    return { from, to: today, label: 'last-3-months' }
   }
 
   async function handleExport() {
@@ -68,7 +88,8 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { setError('Not authenticated'); setExporting(false); return }
 
-    const range = useCustom ? { from: fromDate, to: toDate } : monthRange(year, month)
+    const quick = quickRange ? quickRangeDates(quickRange) : null
+    const range = quick ?? (useCustom ? { from: fromDate, to: toDate } : monthRange(year, month))
     if (!range.from || !range.to) { setError('Select a date range'); setExporting(false); return }
     if (range.from > range.to) { setError('"From" date is after "To" date'); setExporting(false); return }
 
@@ -110,7 +131,7 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
       return
     }
 
-    const label = useCustom ? `${range.from}_${range.to}` : `${year}-${String(month + 1).padStart(2, '0')}`
+    const label = quick ? quick.label : useCustom ? `${range.from}_${range.to}` : `${year}-${String(month + 1).padStart(2, '0')}`
 
     if (format === 'json') {
       triggerDownload(JSON.stringify(result, null, 2), `trading-journal-${label}.json`, 'application/json')
@@ -148,7 +169,21 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
 
         <div className="px-6 py-5 space-y-5">
           {/* Year + month picker */}
-          <div className="space-y-2">
+          {/* Quick ranges */}
+          <div className="space-y-1.5">
+            <label style={labelStyle}>Quick Range</label>
+            <div className="flex gap-1">
+              {([['all', 'All Time'], ['ytd', 'Year to Date'], ['3m', 'Last 3 Months']] as const).map(([v, l]) => (
+                <button key={v} onClick={() => { setQuickRange(q => q === v ? null : v); setUseCustom(false) }}
+                  className="flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors"
+                  style={{ background: quickRange === v ? 'var(--green)' : 'var(--bg)', color: quickRange === v ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2" style={{ opacity: quickRange ? 0.45 : 1 }}>
             <div className="flex items-center justify-between">
               <label style={labelStyle}>Month</label>
               <div className="flex items-center gap-2">
@@ -161,7 +196,7 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
               {MONTH_NAMES.map((name, i) => (
                 <button key={name} onClick={() => selectMonth(i)}
                   className="py-1.5 rounded text-xs font-semibold transition-colors"
-                  style={{ background: !useCustom && month === i ? 'var(--green)' : 'var(--bg)', color: !useCustom && month === i ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  style={{ background: !useCustom && !quickRange && month === i ? 'var(--green)' : 'var(--bg)', color: !useCustom && !quickRange && month === i ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                   {name}
                 </button>
               ))}
@@ -171,7 +206,7 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
           {/* Custom range toggle */}
           <div className="space-y-2">
             <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input type="checkbox" checked={useCustom} onChange={e => setUseCustom(e.target.checked)} />
+              <input type="checkbox" checked={useCustom} onChange={e => { setUseCustom(e.target.checked); if (e.target.checked) setQuickRange(null) }} />
               <span className="text-sm">Custom date range</span>
             </label>
             {useCustom && (

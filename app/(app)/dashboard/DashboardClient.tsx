@@ -44,6 +44,16 @@ export default function DashboardClient({ trades }: { trades: DashboardTrade[] }
   const wins = trades.filter(t => (t.net_pnl ?? 0) > 0).length
   const winRate = trades.length ? ((wins / trades.length) * 100).toFixed(1) : '0.0'
 
+  // Expectancy tiles — the numbers prop-eval traders actually manage to.
+  const winners = trades.filter(t => (t.net_pnl ?? 0) > 0)
+  const losers = trades.filter(t => (t.net_pnl ?? 0) < 0)
+  const grossProfit = winners.reduce((s, t) => s + (t.net_pnl ?? 0), 0)
+  const grossLoss = Math.abs(losers.reduce((s, t) => s + (t.net_pnl ?? 0), 0))
+  const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : (grossProfit > 0 ? Infinity : NaN)
+  const expectancy = trades.length ? netPnl / trades.length : 0
+  const avgWin = winners.length ? grossProfit / winners.length : 0
+  const avgLoss = losers.length ? grossLoss / losers.length : 0
+
   // Chronological order with a deterministic tiebreaker so streaks/equity reflect true
   // intraday sequence and stay stable across reloads (date is only day-granularity).
   const sortKey = (t: DashboardTrade) => `${t.date} ${t.time ?? '00:00:00'} ${t.created_at ?? ''}`
@@ -80,14 +90,17 @@ export default function DashboardClient({ trades }: { trades: DashboardTrade[] }
 
   // Equity curve — build with a for-loop so the running total is reassigned in the
   // same scope (not captured+mutated by a nested .map closure, which the compiler flags).
-  const equityData = useMemo(() => {
+  // Max drawdown (dollars off peak) falls out of the same walk.
+  const { equityData, maxDrawdown } = useMemo(() => {
     const out: { date: string; equity: number }[] = []
-    let acc = 0
+    let acc = 0, peak = 0, maxDd = 0
     for (const t of sorted) {
       acc += t.net_pnl ?? 0
+      peak = Math.max(peak, acc)
+      maxDd = Math.max(maxDd, peak - acc)
       out.push({ date: t.date, equity: parseFloat(acc.toFixed(2)) })
     }
-    return out
+    return { equityData: out, maxDrawdown: maxDd }
   }, [sorted])
 
   const fmt = (n: number) => {
@@ -154,6 +167,26 @@ export default function DashboardClient({ trades }: { trades: DashboardTrade[] }
           sub={worstTrade ? `${worstTrade.symbol} ${worstTrade.date}` : undefined}
           color="var(--red)"
         />
+      </div>
+
+      {/* Expectancy row — the numbers a prop-eval trader actually manages to */}
+      <div className="grid grid-cols-4 gap-4">
+        <StatCard
+          label="Profit Factor"
+          value={Number.isNaN(profitFactor) ? 'N/A' : isFinite(profitFactor) ? profitFactor.toFixed(2) : '∞'}
+          color={Number.isNaN(profitFactor) ? 'var(--text)' : profitFactor >= 1 ? 'var(--green)' : 'var(--red)'}
+        />
+        <StatCard
+          label="Expectancy / Trade"
+          value={fmt(expectancy)}
+        />
+        <StatCard
+          label="Avg Win / Avg Loss"
+          value={`${fmt(avgWin)} / -$${avgLoss.toFixed(2)}`}
+          sub={avgLoss > 0 ? `${(avgWin / avgLoss).toFixed(2)}:1 payoff` : undefined}
+          color="var(--text)"
+        />
+        <StatCard label="Max Drawdown" value={`-$${maxDrawdown.toFixed(2)}`} color="var(--red)" />
       </div>
 
       {/* Equity curve */}

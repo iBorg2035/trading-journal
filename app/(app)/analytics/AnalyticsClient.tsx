@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, AreaChart, Area,
-  ScatterChart, Scatter, ZAxis,
+  ScatterChart, Scatter, ZAxis, ReferenceLine,
 } from 'recharts'
 import { computeExecutionStats, computeCommissionDrag, type ExecutionTrade } from '@/lib/risk'
 
@@ -355,7 +355,7 @@ export default function AnalyticsClient({ trades: allTrades }: { trades: Analyti
       {filterBar}
 
       {/* Key metrics - row 1 */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
           { label: 'Win Rate', value: `${winRate}%`, color: parseFloat(winRate) >= 50 ? 'var(--green)' : 'var(--red)' },
           { label: 'Profit Factor', value: Number.isNaN(profitFactor) ? 'N/A' : isFinite(profitFactor) ? profitFactor.toFixed(2) : '∞' },
@@ -370,7 +370,7 @@ export default function AnalyticsClient({ trades: allTrades }: { trades: Analyti
       </div>
 
       {/* Key metrics - row 2 */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
           { label: 'Avg Win', value: fmt(avgWin), color: 'var(--green)' },
           { label: 'Avg Loss', value: fmt(avgLoss), color: 'var(--red)' },
@@ -387,7 +387,7 @@ export default function AnalyticsClient({ trades: allTrades }: { trades: Analyti
 
       {/* Duration stats */}
       {durationStats && (
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
             { label: 'Avg Duration', value: `${durationStats.avg}m` },
             { label: 'Shortest', value: `${durationStats.shortest}m` },
@@ -459,6 +459,12 @@ export default function AnalyticsClient({ trades: allTrades }: { trades: Analyti
               <YAxis type="number" dataKey="mfe" name="MFE" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={55} tickFormatter={v => `$${v}`} />
               <ZAxis range={[50, 50]} />
               <Tooltip contentStyle={tooltipStyle} cursor={{ strokeDasharray: '3 3' }} formatter={(v, name) => [`$${Number(v).toFixed(2)}`, name === 'mae' ? 'MAE (against)' : 'MFE (favor)']} />
+              {/* MFE = MAE diagonal — the caption tells the user to read points against
+                  this line, so it has to actually exist on the chart. */}
+              {(() => {
+                const m = Math.max(...scatterPoints.map(p => Math.max(p.mae, p.mfe)), 1)
+                return <ReferenceLine segment={[{ x: 0, y: 0 }, { x: m, y: m }]} stroke="#6b7280" strokeDasharray="4 4" ifOverflow="hidden" />
+              })()}
               <Scatter data={scatterPoints} fill="#60a5fa">
                 {scatterPoints.map((p, i) => <Cell key={i} fill={p.win ? '#4ade80' : '#f87171'} />)}
               </Scatter>

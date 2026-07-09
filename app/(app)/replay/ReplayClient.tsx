@@ -222,6 +222,20 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
   const displayCursor = rthOnly && rthRange ? Math.max(0, Math.min(displayCandles.length, cursor - rthRange.start)) : cursor
   const noRthBars = rthOnly && !rthRange && candles.length > 0
 
+  // Picking a weekend/holiday in the date input lands on an empty chart ("that
+  // Saturday" usually means the Friday session) — snap to the nearest trading day
+  // at or before the pick, falling forward only when the pick predates the dataset.
+  function pickDate(value: string) {
+    if (!value) return
+    if (!index || candleDateSet.has(value)) { setDateOverride(value); return }
+    const dates = index.dates
+    let prior: string | null = null
+    for (let k = dates.length - 1; k >= 0; k--) {
+      if (dates[k] <= value) { prior = dates[k]; break }
+    }
+    setDateOverride(prior ?? dates[0])
+  }
+
   function shiftDate(dir: -1 | 1) {
     if (!index) return
     const dates = index.dates
@@ -288,7 +302,7 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
           <button onClick={() => shiftDate(-1)} disabled={!index} className="p-2 rounded-lg disabled:opacity-40" style={btn}><ChevronLeft size={16} /></button>
           <input
             type="date" value={date} min={index?.first} max={index?.last}
-            onChange={e => setDateOverride(e.target.value)}
+            onChange={e => pickDate(e.target.value)}
             className="px-3 py-2 text-sm rounded-lg" style={btn}
           />
           <button onClick={() => shiftDate(1)} disabled={!index} className="p-2 rounded-lg disabled:opacity-40" style={btn}><ChevronRight size={16} /></button>

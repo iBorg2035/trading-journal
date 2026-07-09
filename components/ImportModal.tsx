@@ -143,19 +143,44 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
     const dt = new Date(Date.UTC(y, m - 1, day))
     return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === day
   }
+  // Nearly every US broker export (Tradovate, NinjaTrader, Schwab) uses MM/DD/YYYY,
+  // often as a combined "06/24/2026 09:30:00" DateTime cell. Normalize to ISO and
+  // carve out the time portion instead of hard-rejecting those files.
+  const normalizeDate = (raw: string): { iso: string | null; timePart: string | null } => {
+    let s = raw.trim()
+    let timePart: string | null = null
+    const spaceIdx = s.indexOf(' ')
+    if (spaceIdx > 0) {
+      const rest = s.slice(spaceIdx + 1).trim()
+      const tm = /^(\d{1,2}):(\d{2})(:\d{2})?\s*(AM|PM)?$/i.exec(rest)
+      if (tm) {
+        let h = parseInt(tm[1], 10)
+        const ampm = tm[4]?.toUpperCase()
+        if (ampm === 'PM' && h < 12) h += 12
+        if (ampm === 'AM' && h === 12) h = 0
+        timePart = `${String(h).padStart(2, '0')}:${tm[2]}${tm[3] ?? ''}`
+      }
+      s = s.slice(0, spaceIdx)
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return { iso: s, timePart }
+    const us = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s)
+    if (us) return { iso: `${us[3]}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}`, timePart }
+    return { iso: null, timePart }
+  }
 
   for (let i = 0; i < csvRows.length; i++) {
     const row = csvRows[i]
     const lineNum = i + 2 // +1 for 0-index, +1 for header row
 
-    const date = get(row, 'date')
+    const rawDate = get(row, 'date')
     const symbol = get(row, 'symbol')
-    if (!date) { errors.push(`Row ${lineNum}: missing date`); continue }
+    if (!rawDate) { errors.push(`Row ${lineNum}: missing date`); continue }
     if (!symbol) { errors.push(`Row ${lineNum}: missing symbol`); continue }
-    // Postgres date columns need ISO YYYY-MM-DD. A non-ISO date (e.g. 06/24/2026)
-    // would otherwise reject the entire 100-row insert batch, not just its row.
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !isRealDate(date)) {
-      errors.push(`Row ${lineNum}: date "${date}" must be a valid YYYY-MM-DD date`)
+    // Postgres date columns need ISO YYYY-MM-DD. Normalize US formats; a date that
+    // still doesn't parse would otherwise reject the entire 100-row insert batch.
+    const { iso: date, timePart: dateTimePart } = normalizeDate(rawDate)
+    if (!date || !isRealDate(date)) {
+      errors.push(`Row ${lineNum}: date "${rawDate}" not recognized (use YYYY-MM-DD or MM/DD/YYYY)`)
       continue
     }
 
@@ -229,7 +254,8 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
     const parsedRow: ParsedRow = {
       line: lineNum,
       date,
-      time: get(row, 'time') || null,
+      // A combined DateTime cell supplies the entry time when no time column exists.
+      time: get(row, 'time') || dateTimePart || null,
       symbol: symbol.toUpperCase(),
       asset_type: assetType,
       side,
@@ -439,6 +465,7 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
                 <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
                   Upload a CSV with your trades. Required columns: <strong>date</strong>, <strong>symbol</strong>, <strong>entry_price</strong>, <strong>exit_price</strong>.
                   Optional: time, side, asset_type, entry_qty, exit_qty, fees, point_value, stop_loss, take_profit, session, setup_tags, strategy, notes, mae_price, mfe_price.
+                  Dates may be YYYY-MM-DD or MM/DD/YYYY (a combined date-time cell works too).
                 </p>
                 <div
                   className="flex flex-col items-center justify-center py-8 rounded-xl cursor-pointer transition-opacity hover:opacity-80"
