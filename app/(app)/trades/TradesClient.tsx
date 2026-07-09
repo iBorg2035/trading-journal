@@ -49,11 +49,15 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '' 
     return t
   }, [trades, period, symbol, assetType, side, fromDate, toDate])
 
-  const netPnl = filtered.reduce((s, t) => s + (t.net_pnl ?? 0), 0)
-  const grossPnl = filtered.reduce((s, t) => s + (t.gross_pnl ?? 0), 0)
-  const fees = filtered.reduce((s, t) => s + (t.fees ?? 0), 0)
-  const wins = filtered.filter(t => (t.net_pnl ?? 0) > 0).length
-  const winRate = filtered.length ? ((wins / filtered.length) * 100).toFixed(1) : '0.0'
+  // Stats count CLOSED trades only — an open position has no realized P&L and would
+  // dilute the win rate as a phantom breakeven.
+  const closed = filtered.filter(t => t.net_pnl != null)
+  const openCount = filtered.length - closed.length
+  const netPnl = closed.reduce((s, t) => s + (t.net_pnl ?? 0), 0)
+  const grossPnl = closed.reduce((s, t) => s + (t.gross_pnl ?? 0), 0)
+  const fees = closed.reduce((s, t) => s + (t.fees ?? 0), 0)
+  const wins = closed.filter(t => (t.net_pnl ?? 0) > 0).length
+  const winRate = closed.length ? ((wins / closed.length) * 100).toFixed(1) : '0.0'
 
   const fmt = (n: number) => {
     const abs = Math.abs(n).toFixed(2)
@@ -126,7 +130,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '' 
       {/* Stats row */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px rounded-xl overflow-hidden" style={{ border: '1px solid var(--border)' }}>
         {[
-          { label: 'Trades', value: String(filtered.length), color: 'var(--text)' },
+          { label: 'Trades', value: openCount > 0 ? `${closed.length} +${openCount} open` : String(closed.length), color: 'var(--text)' },
           { label: 'Net P&L', value: fmt(netPnl), color: netPnl >= 0 ? 'var(--green)' : 'var(--red)' },
           { label: 'Gross P&L', value: fmt(grossPnl), color: grossPnl >= 0 ? 'var(--green)' : 'var(--red)' },
           { label: 'Fees', value: `-$${fees.toFixed(2)}`, color: 'var(--red)' },
@@ -171,6 +175,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '' 
             </thead>
             <tbody>
               {filtered.map(t => {
+                const isOpen = t.net_pnl == null
                 const pnl = t.net_pnl ?? 0
                 const win = pnl > 0
                 const be = pnl === 0
@@ -183,15 +188,19 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '' 
                       <span className="text-xs font-semibold uppercase" style={{ color: t.side === 'long' ? 'var(--green)' : 'var(--red)' }}>{t.side}</span>
                     </td>
                     <td className="px-4 py-3">${t.entry_price}</td>
-                    <td className="px-4 py-3">${t.exit_price}</td>
+                    <td className="px-4 py-3">{t.exit_price != null ? `$${t.exit_price}` : '—'}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--text-muted)' }}>{t.entry_qty}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--red)' }}>-${t.fees}</td>
-                    <td className="px-4 py-3 font-semibold" style={{ color: (t.gross_pnl ?? 0) >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmt(t.gross_pnl ?? 0)}</td>
-                    <td className="px-4 py-3 font-semibold" style={{ color: win ? 'var(--green)' : be ? 'var(--text)' : 'var(--red)' }}>{fmt(pnl)}</td>
+                    <td className="px-4 py-3 font-semibold" style={{ color: isOpen ? 'var(--text-muted)' : (t.gross_pnl ?? 0) >= 0 ? 'var(--green)' : 'var(--red)' }}>{isOpen ? '—' : fmt(t.gross_pnl ?? 0)}</td>
+                    <td className="px-4 py-3 font-semibold" style={{ color: isOpen ? 'var(--text-muted)' : win ? 'var(--green)' : be ? 'var(--text)' : 'var(--red)' }}>{isOpen ? '—' : fmt(pnl)}</td>
                     <td className="px-4 py-3">
-                      <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: win ? 'var(--green-bg)' : be ? 'var(--bg-hover)' : 'var(--red-bg)', color: win ? 'var(--green)' : be ? 'var(--text)' : 'var(--red)' }}>
-                        {win ? 'WIN' : be ? 'BE' : 'LOSS'}
-                      </span>
+                      {isOpen ? (
+                        <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: 'rgba(96,165,250,0.15)', color: '#60a5fa' }}>OPEN</span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: win ? 'var(--green-bg)' : be ? 'var(--bg-hover)' : 'var(--red-bg)', color: win ? 'var(--green)' : be ? 'var(--text)' : 'var(--red)' }}>
+                          {win ? 'WIN' : be ? 'BE' : 'LOSS'}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 )

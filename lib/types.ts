@@ -17,12 +17,14 @@ export interface Trade {
   expiration: string | null
   entry_price: number
   entry_qty: number
-  exit_price: number
-  exit_qty: number
+  // NULL exit marks an OPEN position (journaled at entry, not yet closed);
+  // gross/net P&L stay NULL until the trade closes.
+  exit_price: number | null
+  exit_qty: number | null
   fees: number
   point_value: number
-  gross_pnl: number
-  net_pnl: number
+  gross_pnl: number | null
+  net_pnl: number | null
   stop_loss: number | null
   take_profit: number | null
   mae_price: number | null

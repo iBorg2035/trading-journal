@@ -15,8 +15,9 @@ export default async function RiskPage() {
 
   let tradesQuery = supabase
     .from('trades')
-    .select('date, time, created_at, net_pnl')
+    .select('date, time, created_at, net_pnl, side, asset_type, entry_price, exit_qty, point_value, mae_price, mfe_price')
     .eq('user_id', user!.id)
+    .not('net_pnl', 'is', null)
   // Ignore a future-dated eval start (e.g. pre-configured for Monday) — filtering on
   // it would hide ALL trades and zero out today's loss-limit tracking.
   const todayISO = new Date().toISOString().slice(0, 10)

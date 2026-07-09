@@ -8,15 +8,45 @@ export function localISO(d: Date): string {
 
 // Minimal shape the risk math needs. `date` is day-granularity, so `time` and
 // `created_at` are tiebreakers for a deterministic intraday equity sequence.
+// The optional excursion fields let intraday trailing-drawdown math approximate
+// UNREALIZED equity extremes (Apex-style firms trail live P&L peaks, not closes).
 export interface RiskTrade {
   date: string
   time: string | null
   created_at: string | null
   net_pnl: number
+  side?: string | null
+  asset_type?: string | null
+  entry_price?: number | null
+  exit_qty?: number | null
+  point_value?: number | null
+  mae_price?: number | null
+  mfe_price?: number | null
 }
 
 function chronoKey(t: RiskTrade): string {
   return `${t.date} ${t.time ?? '00:00:00'} ${t.created_at ?? ''}`
+}
+
+// Dollar excursions while the trade was open, from journaled MAE/MFE prices.
+// Returns null when there's nothing usable. Implausible futures values (>25% from
+// entry — points typed where a price belongs) are ignored per-side so one data-entry
+// typo can't fabricate an account breach.
+function unrealizedExcursions(t: RiskTrade): { fav: number; adv: number } | null {
+  if (t.entry_price == null || t.entry_price <= 0 || !t.side) return null
+  if (t.mae_price == null && t.mfe_price == null) return null
+  const qty = t.exit_qty || 1
+  const pv = t.point_value || 1
+  const isLong = t.side === 'long'
+  const plausible = (p: number) => t.asset_type !== 'futures' || Math.abs(p - t.entry_price!) / t.entry_price! <= 0.25
+  const fav = t.mfe_price != null && plausible(t.mfe_price)
+    ? Math.max(0, (isLong ? t.mfe_price - t.entry_price : t.entry_price - t.mfe_price)) * qty * pv
+    : 0
+  const adv = t.mae_price != null && plausible(t.mae_price)
+    ? Math.max(0, (isLong ? t.entry_price - t.mae_price : t.mae_price - t.entry_price)) * qty * pv
+    : 0
+  if (fav === 0 && adv === 0) return null
+  return { fav, adv }
 }
 
 // Futures trade on a session that starts at 6pm (Globex open), not local midnight.
@@ -176,6 +206,25 @@ export function computeAccountStatus(
     if (eodMode && lastTradingDay !== null && td !== lastTradingDay && pendingDayClose !== null) {
       hwm = Math.max(hwm, pendingDayClose)
       pendingDayClose = null
+    }
+    // Intraday firms trail UNREALIZED extremes: the journaled MFE ratchets the HWM
+    // as if the peak had been marked live, and the MAE dip can breach the floor even
+    // when the trade ultimately closed green. EOD firms only look at closes, so this
+    // block is intraday-only. MAE/MFE don't say which came first inside the trade, so
+    // the dip is checked against the PRE-trade floor (exact when the dip came first;
+    // a rip-then-giveback that crosses the newly-ratcheted floor is still caught by
+    // the realized close check below) — this avoids fabricating an account-failure
+    // banner from an ambiguous intra-trade path.
+    if (!eodMode) {
+      const exc = unrealizedExcursions(t)
+      if (exc) {
+        if (trailing !== null && exc.adv > 0) {
+          const raw = hwm - trailing
+          const f = settings.trailing_locks_at_initial ? Math.min(raw, start) : raw
+          if (equity - exc.adv <= f) breached = true
+        }
+        hwm = Math.max(hwm, equity + exc.fav)
+      }
     }
     equity += t.net_pnl ?? 0
     if (eodMode) pendingDayClose = equity

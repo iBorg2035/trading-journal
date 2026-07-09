@@ -44,8 +44,9 @@ function defaultForm(trade?: Trade): TradeFormData {
       expiration: trade.expiration ?? '',
       entry_price: String(trade.entry_price),
       entry_qty: String(trade.entry_qty),
-      exit_price: String(trade.exit_price),
-      exit_qty: String(trade.exit_qty),
+      // NULL exit = open position; String(null) would render the literal "null".
+      exit_price: trade.exit_price != null ? String(trade.exit_price) : '',
+      exit_qty: trade.exit_qty != null ? String(trade.exit_qty) : String(trade.entry_qty),
       fees: String(trade.fees),
       point_value: String(trade.point_value ?? 1),
       stop_loss: trade.stop_loss != null ? String(trade.stop_loss) : '',
@@ -110,6 +111,9 @@ function computePnl(form: TradeFormData) {
 
 export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props) {
   const [form, setForm] = useState<TradeFormData>(defaultForm(trade))
+  // Open position = journaled at entry, no exit yet (NULL exit/P&L in the DB).
+  // Closing later is just editing the trade and unticking this.
+  const [positionOpen, setPositionOpen] = useState(trade ? trade.exit_price == null : false)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -183,7 +187,8 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   const preview = computePnl(form)
   // Only trust the preview once BOTH legs parse — computePnl coerces a blank exit to 0,
   // which fabricates a huge fake loss mid-typing and cry-wolfs the loss-limit banner.
-  const previewValid = Number.isFinite(parseFloat(form.entry_price)) && Number.isFinite(parseFloat(form.exit_price))
+  // An open position has no realized P&L at all.
+  const previewValid = !positionOpen && Number.isFinite(parseFloat(form.entry_price)) && Number.isFinite(parseFloat(form.exit_price))
 
   // Position sizing off the configured risk profile (sized on starting balance,
   // standard for prop accounts where you don't compound an eval).
@@ -211,15 +216,15 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
     const entryQty = parseFloat(form.entry_qty)
     const exitQty = parseFloat(form.exit_qty)
     if (!Number.isFinite(entryPrice)) { setError('Entry price is required'); return }
-    if (!Number.isFinite(exitPrice)) { setError('Exit price is required (closed trades only)'); return }
+    if (!positionOpen && !Number.isFinite(exitPrice)) { setError('Exit price is required — or tick "Position still open"'); return }
     // Fractional sizes are legitimate for crypto/fractional shares; contracts must be whole.
     if (!Number.isFinite(entryQty) || entryQty <= 0) { setError('Entry quantity must be greater than 0'); return }
-    if (!Number.isFinite(exitQty) || exitQty <= 0) { setError('Exit quantity must be greater than 0'); return }
-    if ((form.asset_type === 'futures' || form.asset_type === 'options') && (!Number.isInteger(entryQty) || !Number.isInteger(exitQty))) {
+    if (!positionOpen && (!Number.isFinite(exitQty) || exitQty <= 0)) { setError('Exit quantity must be greater than 0'); return }
+    if ((form.asset_type === 'futures' || form.asset_type === 'options') && (!Number.isInteger(entryQty) || (!positionOpen && !Number.isInteger(exitQty)))) {
       setError('Contract quantity must be a whole number'); return
     }
     // Partial scale-in/out is not representable in the single-leg model; require a matched round-trip.
-    if (entryQty !== exitQty) { setError('Entry and exit quantity must match for a closed trade'); return }
+    if (!positionOpen && entryQty !== exitQty) { setError('Entry and exit quantity must match for a closed trade'); return }
     // Fees: blank means 0, but a typed value must parse and be non-negative — a fat-fingered
     // minus sign would silently ADD phantom profit to net P&L.
     if (form.fees.trim() !== '') {
@@ -229,7 +234,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
     }
     // Same-day exit before entry produces negative durations and a garbled intraday
     // equity sequence; overnight holds are the legitimate exception.
-    if (form.time && form.exit_time && form.session !== 'overnight' && form.exit_time < form.time) {
+    if (!positionOpen && form.time && form.exit_time && form.session !== 'overnight' && form.exit_time < form.time) {
       setError('Exit time is before entry time — select the Overnight session if the trade held past midnight'); return
     }
     // MAE/MFE are PRICES reached, not points/dollars. A points value typed here (e.g.
@@ -269,17 +274,19 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       side: form.side,
       entry_price: parseFloat(form.entry_price) || 0,
       entry_qty: parseFloat(form.entry_qty) || 1,
-      exit_price: parseFloat(form.exit_price) || 0,
-      exit_qty: parseFloat(form.exit_qty) || 1,
+      // Open position: NULL exit and NULL P&L so the row never counts toward
+      // win rate / expectancy / drawdown until it actually closes.
+      exit_price: positionOpen ? null : parseFloat(form.exit_price) || 0,
+      exit_qty: positionOpen ? null : parseFloat(form.exit_qty) || 1,
       fees: parseFloat(form.fees) || 0,
       point_value: parseFloat(form.point_value) || 1,
-      gross_pnl: gross,
-      net_pnl: net,
+      gross_pnl: positionOpen ? null : gross,
+      net_pnl: positionOpen ? null : net,
       stop_loss: form.stop_loss.trim() !== '' && Number.isFinite(parseFloat(form.stop_loss)) ? parseFloat(form.stop_loss) : null,
       take_profit: form.take_profit.trim() !== '' && Number.isFinite(parseFloat(form.take_profit)) ? parseFloat(form.take_profit) : null,
       mae_price: form.mae_price.trim() !== '' && Number.isFinite(parseFloat(form.mae_price)) ? parseFloat(form.mae_price) : null,
       mfe_price: form.mfe_price.trim() !== '' && Number.isFinite(parseFloat(form.mfe_price)) ? parseFloat(form.mfe_price) : null,
-      exit_time: form.exit_time || null,
+      exit_time: positionOpen ? null : form.exit_time || null,
       session: form.session || null,
       setup_tags: form.setup_tags || null,
       strategy: form.strategy || null,
@@ -457,6 +464,12 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                 </div>
               </div>
             </div>
+            <label className="flex items-center gap-2 cursor-pointer select-none">
+              <input type="checkbox" checked={positionOpen} onChange={e => setPositionOpen(e.target.checked)} />
+              <span className="text-sm">Position still open</span>
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>— journal it now, close it later by editing</span>
+            </label>
+            {!positionOpen && (
             <div>
               <label style={labelStyle}>Exit</label>
               <div className="grid grid-cols-2 gap-3 mt-1">
@@ -470,6 +483,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                 </div>
               </div>
             </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label style={labelStyle}>Fees</label>
