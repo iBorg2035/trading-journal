@@ -10,6 +10,7 @@ export default async function DashboardPage() {
     .from('trades')
     .select('date, time, symbol, asset_type, side, net_pnl, gross_pnl, fees, id, entry_price, stop_loss, exit_qty, point_value, created_at')
     .eq('user_id', user!.id)
+    .not('net_pnl', 'is', null)
     .order('date', { ascending: false })
     .order('time', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false })

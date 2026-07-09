@@ -10,6 +10,7 @@ export default async function ReplayPage() {
     .from('trades')
     .select('id, date, time, exit_time, symbol, side, entry_price, exit_price, stop_loss, take_profit, mae_price, mfe_price, net_pnl, exit_qty')
     .eq('user_id', user!.id)
+    .not('net_pnl', 'is', null)
     .order('date', { ascending: false })
     .order('time', { ascending: false, nullsFirst: false })
     .limit(5000)

@@ -254,7 +254,10 @@ export default function RiskClient({ trades, account, configured }: { trades: Ri
 
       <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
         <SettingsIcon size={13} />
-        <span>Numbers come from your <Link href="/settings" className="underline">risk profile</Link>. Trailing drawdown is computed from realized closed-trade equity.</span>
+        <span>
+          Numbers come from your <Link href="/settings" className="underline">risk profile</Link>. Trailing drawdown uses
+          realized closed-trade equity{account.trailing_mode !== 'eod' ? ', plus journaled MAE/MFE prices to approximate unrealized intraday peaks and dips' : ''}.
+        </span>
       </div>
     </div>
   )

@@ -27,6 +27,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       .from('trades')
       .select('*')
       .eq('user_id', user!.id)
+      .not('net_pnl', 'is', null)
       .gte('date', from)
       .lte('date', to)
       .order('date', { ascending: true })
