@@ -260,8 +260,25 @@ export default function AnalyticsClient({ trades: allTrades }: { trades: Analyti
     return { avg: Math.round(avg), shortest, longest, count: durations.length }
   }, [trades])
 
-  // Execution analytics — MAE/MFE, exit efficiency, commission drag
-  const execStats = useMemo(() => computeExecutionStats(trades as unknown as ExecutionTrade[]), [trades])
+  // Execution analytics — MAE/MFE, exit efficiency, commission drag.
+  // MAE/MFE must be PRICES; a points value typed into those fields (e.g. "20" on a
+  // 24,600 futures entry) computes a five-figure fake excursion. Futures never move
+  // 25% in a session, so exclude those rows here and tell the user which to fix
+  // instead of letting one typo turn Avg MAE into $59,000.
+  const { execTrades, suspectMaeMfe } = useMemo(() => {
+    let suspect = 0
+    const out = trades.map(t => {
+      const implausible = (p: number | null) =>
+        p != null && t.asset_type === 'futures' && t.entry_price > 0 && Math.abs(p - t.entry_price) / t.entry_price > 0.25
+      if (implausible(t.mae_price) || implausible(t.mfe_price)) {
+        suspect++
+        return { ...t, mae_price: null, mfe_price: null }
+      }
+      return t
+    })
+    return { execTrades: out, suspectMaeMfe: suspect }
+  }, [trades])
+  const execStats = useMemo(() => computeExecutionStats(execTrades as unknown as ExecutionTrade[]), [execTrades])
   const commissionDrag = useMemo(() => computeCommissionDrag(trades as unknown as ExecutionTrade[]), [trades])
 
   // Sign BEFORE the $ — `$-152.50` reads as garbage; match ReviewClient's formatter.
@@ -409,12 +426,18 @@ export default function AnalyticsClient({ trades: allTrades }: { trades: Analyti
       </div>
 
       {/* Execution quality — MAE / MFE / exit efficiency (needs MAE/MFE data) */}
-      {execStats.count > 0 && (
+      {(execStats.count > 0 || suspectMaeMfe > 0) && (
         <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-semibold">Execution Quality (MAE / MFE)</h3>
             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{execStats.count} trades with excursion data</span>
           </div>
+          {suspectMaeMfe > 0 && (
+            <p className="text-xs mb-4 px-3 py-2 rounded-lg" style={{ background: 'rgba(250,204,21,0.1)', border: '1px solid #facc15', color: '#facc15' }}>
+              {suspectMaeMfe} trade{suspectMaeMfe > 1 ? 's' : ''} excluded — the MAE/MFE value looks like points, not a price
+              (e.g. &quot;20&quot; instead of &quot;24,580&quot;). Edit those trades and enter the actual worst/best <em>price</em> reached.
+            </p>
+          )}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
             {[
               { label: 'Avg MFE', value: `$${execStats.avgMfe.toFixed(2)}`, color: 'var(--green)', sub: 'best move in favor' },
