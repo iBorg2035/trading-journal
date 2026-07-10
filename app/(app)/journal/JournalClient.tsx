@@ -278,26 +278,41 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
                 const shotCount = localScreenshots.filter(s => s.trade_id === t.id).length
                 return (
                   <div key={t.id} onClick={() => setEditTrade(t)}
-                    className="px-4 py-3 flex items-center justify-between cursor-pointer hover:opacity-80 transition-opacity"
+                    className="px-4 py-3 cursor-pointer hover:opacity-80 transition-opacity"
                     title="Open trade details">
-                    <div className="flex items-center gap-2">
-                      <div>
-                        <span className="font-semibold text-sm">{t.symbol}</span>
-                        <span className="ml-2 text-xs capitalize" style={{ color: 'var(--text-muted)' }}>{t.side}</span>
-                        {t.time && <span className="ml-2 text-xs" style={{ color: 'var(--text-muted)' }}>{t.time.slice(0, 5)}</span>}
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div>
+                          <span className="font-semibold text-sm">{t.symbol}</span>
+                          <span className="ml-2 text-xs capitalize" style={{ color: 'var(--text-muted)' }}>{t.side}</span>
+                          {t.time && <span className="ml-2 text-xs" style={{ color: 'var(--text-muted)' }}>{t.time.slice(0, 5)}</span>}
+                        </div>
+                        {shotCount > 0 && (
+                          <span className="flex items-center gap-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                            <Paperclip size={11} />{shotCount}
+                          </span>
+                        )}
                       </div>
-                      {shotCount > 0 && (
-                        <span className="flex items-center gap-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-                          <Paperclip size={11} />{shotCount}
+                      {isOpen ? (
+                        <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: 'rgba(96,165,250,0.15)', color: '#60a5fa' }}>OPEN</span>
+                      ) : (
+                        <span className="text-sm font-semibold" style={{ color: win ? 'var(--green)' : 'var(--red)' }}>
+                          {win ? '+' : ''}${pnl.toFixed(2)}
                         </span>
                       )}
                     </div>
-                    {isOpen ? (
-                      <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: 'rgba(96,165,250,0.15)', color: '#60a5fa' }}>OPEN</span>
-                    ) : (
-                      <span className="text-sm font-semibold" style={{ color: win ? 'var(--green)' : 'var(--red)' }}>
-                        {win ? '+' : ''}${pnl.toFixed(2)}
-                      </span>
+                    {/* Inline reflection — the trade's own tags/notes, right in the day view */}
+                    {t.setup_tags && (
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {t.setup_tags.split(',').map(s => s.trim()).filter(Boolean).map(tag => (
+                          <span key={tag} className="px-1.5 py-0.5 rounded text-xs" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>{tag}</span>
+                        ))}
+                      </div>
+                    )}
+                    {t.notes && (
+                      <p className="text-xs mt-1.5 whitespace-pre-wrap" style={{ color: 'var(--text-muted)', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                        {t.notes}
+                      </p>
                     )}
                   </div>
                 )
