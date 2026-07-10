@@ -166,6 +166,9 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   // dumping it in the day-level journal gallery.
   const [pendingShots, setPendingShots] = useState<File[]>([])
   const [shots, setShots] = useState<JournalScreenshot[]>([])
+  // Vocabulary harvested from past trades — powers tag chips + strategy dropdown.
+  const [knownTags, setKnownTags] = useState<string[]>([])
+  const [knownStrategies, setKnownStrategies] = useState<string[]>([])
   const [shotError, setShotError] = useState('')
   const [uploadingShot, setUploadingShot] = useState(false)
   const shotInputRef = useRef<HTMLInputElement>(null)
@@ -196,9 +199,12 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       const todayCal = localISO(now)
       const yesterdayCal = localISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
       const tradingToday = currentTradingDate(now)
-      const [{ data: acct, error: acctErr }, { data: todays, error: todaysErr }] = await Promise.all([
+      const [{ data: acct, error: acctErr }, { data: todays, error: todaysErr }, { data: vocab }] = await Promise.all([
         supabase.from('account_settings').select('*').eq('user_id', user.id).maybeSingle(),
         supabase.from('trades').select('id, date, time, net_pnl').eq('user_id', user.id).in('date', [yesterdayCal, todayCal]),
+        // Recent tag/strategy vocabulary — anything used on a saved trade becomes a
+        // suggestion, so the taxonomy stays consistent without a separate list to manage.
+        supabase.from('trades').select('setup_tags, strategy').eq('user_id', user.id).order('date', { ascending: false }).limit(1000),
       ])
       if (!active) return
       // A failed fetch silently disables the circuit breaker + position sizer —
@@ -210,6 +216,31 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
         .filter(r => tradingDate(r.date, r.time) === tradingToday)
         .reduce((s, r) => s + (r.net_pnl ?? 0), 0)
       setTodayPnlPrior(prior)
+      // Rank by frequency; dedupe case-insensitively keeping the most common casing
+      // (analytics group by exact string, so surfacing ONE canonical spelling matters).
+      if (vocab) {
+        const tagCounts = new Map<string, { display: string; n: number }>()
+        const stratCounts = new Map<string, { display: string; n: number }>()
+        for (const row of vocab) {
+          for (const raw of (row.setup_tags ?? '').split(',')) {
+            const t = raw.trim()
+            if (!t) continue
+            const k = t.toLowerCase()
+            const cur = tagCounts.get(k)
+            tagCounts.set(k, { display: cur && cur.n >= 1 ? cur.display : t, n: (cur?.n ?? 0) + 1 })
+          }
+          const s = (row.strategy ?? '').trim()
+          if (s) {
+            const k = s.toLowerCase()
+            const cur = stratCounts.get(k)
+            stratCounts.set(k, { display: cur && cur.n >= 1 ? cur.display : s, n: (cur?.n ?? 0) + 1 })
+          }
+        }
+        const byFreq = (m: Map<string, { display: string; n: number }>) =>
+          [...m.values()].sort((a, b) => b.n - a.n).map(v => v.display)
+        setKnownTags(byFreq(tagCounts))
+        setKnownStrategies(byFreq(stratCounts))
+      }
     })()
     return () => { active = false }
   }, [supabase, trade])
@@ -410,7 +441,8 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       mfe_price: form.mfe_price.trim() !== '' && Number.isFinite(parseFloat(form.mfe_price)) ? parseFloat(form.mfe_price) : null,
       exit_time: positionOpen ? null : form.exit_time || null,
       session: form.session || null,
-      setup_tags: form.setup_tags || null,
+      // Normalize: trim each tag, drop empties (chip clicks leave a trailing comma).
+      setup_tags: form.setup_tags.split(',').map(s => s.trim()).filter(Boolean).join(', ') || null,
       strategy: form.strategy || null,
       emotion: form.emotion || null,
       exit_reason: form.exit_reason || null,
@@ -813,12 +845,43 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
             </div>
             <div className="space-y-1">
               <label style={labelStyle}>Setup Tags</label>
-              <input type="text" value={form.setup_tags} onChange={e => set('setup_tags', e.target.value)} placeholder="e.g. VWAP reclaim, ORB, failed breakdown" className="w-full px-3 py-2 text-sm" style={inputStyle} />
-              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Comma-separated</p>
+              <input type="text" value={form.setup_tags} onChange={e => set('setup_tags', e.target.value)} placeholder="e.g. vwap-reclaim, with-trend, A+" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              {/* Vocabulary chips — anything used on a past trade is one click away, so
+                  spellings stay canonical and analytics don't fragment on typos. */}
+              {(() => {
+                const parts = form.setup_tags.split(',')
+                const fragment = (parts[parts.length - 1] ?? '').trim().toLowerCase()
+                const done = parts.slice(0, -1).map(s => s.trim().toLowerCase()).filter(Boolean)
+                const suggestions = knownTags.filter(t => {
+                  const k = t.toLowerCase()
+                  if (done.includes(k) || k === fragment) return false
+                  return fragment ? k.includes(fragment) : true
+                }).slice(0, 8)
+                if (suggestions.length === 0) return null
+                const addTag = (tag: string) => {
+                  const base = parts.slice(0, -1).map(s => s.trim()).filter(Boolean)
+                  set('setup_tags', [...base, tag].join(', ') + ', ')
+                }
+                return (
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {suggestions.map(tag => (
+                      <button key={tag} onClick={() => addTag(tag)}
+                        className="px-2 py-0.5 rounded-full text-xs transition-colors hover:opacity-80"
+                        style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+                        + {tag}
+                      </button>
+                    ))}
+                  </div>
+                )
+              })()}
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Comma-separated — past tags appear as you type</p>
             </div>
             <div className="space-y-1">
               <label style={labelStyle}>Strategy</label>
-              <input type="text" value={form.strategy} onChange={e => set('strategy', e.target.value)} placeholder="e.g. Breakout" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              <input type="text" list="strategy-options" value={form.strategy} onChange={e => set('strategy', e.target.value)} placeholder="e.g. ORB, VWAP reclaim" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              <datalist id="strategy-options">
+                {knownStrategies.map(s => <option key={s} value={s} />)}
+              </datalist>
             </div>
             <div className="space-y-1">
               <label style={labelStyle}>Exit Reason</label>
