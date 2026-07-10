@@ -117,7 +117,7 @@ function defaultForm(trade?: Trade): TradeFormData {
   return {
     date: localDate,
     time: now.toTimeString().slice(0, 5),
-    symbol: '',
+    symbol: 'MNQ', // primary instrument — chips beside the field switch in one click
     asset_type: 'futures',
     side: 'long',
     option_type: 'call',
@@ -128,7 +128,7 @@ function defaultForm(trade?: Trade): TradeFormData {
     exit_price: '',
     exit_qty: '1',
     fees: '0',
-    point_value: '1',
+    point_value: '2', // matches the MNQ default symbol
     stop_loss: '',
     take_profit: '',
     mae_price: '',
@@ -571,6 +571,20 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
               <div className="space-y-1">
                 <label style={labelStyle}>Symbol</label>
                 <input type="text" autoFocus value={form.symbol} onChange={e => set('symbol', e.target.value)} placeholder="e.g. MNQ, SPY" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                {/* One-click quick picks — set() auto-fills the matching $/point too */}
+                <div className="flex gap-1 pt-1">
+                  {(['MNQ', 'ES', 'GC', 'MGC'] as const).map(s => (
+                    <button key={s} onClick={() => set('symbol', s)}
+                      className="px-2 py-0.5 rounded-full text-xs font-semibold transition-colors"
+                      style={{
+                        background: form.symbol.toUpperCase() === s ? 'var(--green)' : 'var(--bg)',
+                        color: form.symbol.toUpperCase() === s ? '#000' : 'var(--text-muted)',
+                        border: '1px solid var(--border)',
+                      }}>
+                      {s}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="space-y-1">
                 <label style={labelStyle}>Exit Time</label>
