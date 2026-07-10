@@ -1,27 +1,30 @@
 'use client'
 
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
-import { ChevronLeft, ChevronRight, Plus, Trash2, Image as ImageIcon, Upload, X } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { ChevronLeft, ChevronRight, Plus, Trash2, Image as ImageIcon, Upload, X, Paperclip } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import type { JournalEntry, JournalScreenshot, Rule } from '@/lib/types'
-
-interface TradeSummary { date: string; symbol: string; net_pnl: number; side: string }
+import TradeModal from '@/components/TradeModal'
+import type { JournalEntry, JournalScreenshot, Rule, Trade } from '@/lib/types'
 
 interface Props {
   userId: string
   entries: JournalEntry[]
   rules: Rule[]
-  trades: TradeSummary[]
+  trades: Trade[]
   screenshots: JournalScreenshot[]
   today: string
+  initialDate: string
 }
 
 const MOODS = ['😣', '😔', '😐', '🙂', '😄']
 
-export default function JournalClient({ userId, entries, rules: initRules, trades, screenshots: initScreenshots, today }: Props) {
-  const [selectedDate, setSelectedDate] = useState(today)
-  const [calYear, setCalYear] = useState(parseInt(today.slice(0, 4)))
-  const [calMonth, setCalMonth] = useState(parseInt(today.slice(5, 7)) - 1)
+export default function JournalClient({ userId, entries, rules: initRules, trades, screenshots: initScreenshots, today, initialDate }: Props) {
+  const router = useRouter()
+  const [selectedDate, setSelectedDate] = useState(initialDate)
+  const [calYear, setCalYear] = useState(parseInt(initialDate.slice(0, 4)))
+  const [calMonth, setCalMonth] = useState(parseInt(initialDate.slice(5, 7)) - 1)
+  const [editTrade, setEditTrade] = useState<Trade | null>(null)
   const [localEntries, setLocalEntries] = useState<JournalEntry[]>(entries)
   const [localRules, setLocalRules] = useState<Rule[]>(initRules)
   const [localScreenshots, setLocalScreenshots] = useState<JournalScreenshot[]>(initScreenshots)
@@ -35,15 +38,29 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
   const fileInputRef = useRef<HTMLInputElement>(null)
   const supabase = createClient()
 
-  const todayEntry = entries.find(e => e.date === today)
-  const [mood, setMood] = useState<number | null>(todayEntry?.mood ?? null)
-  const [sleep, setSleep] = useState(todayEntry?.sleep_hrs != null ? String(todayEntry.sleep_hrs) : '')
-  const [market, setMarket] = useState(todayEntry?.market_conditions ?? '')
-  const [notes, setNotes] = useState(todayEntry?.notes ?? '')
+  const initialEntry = entries.find(e => e.date === initialDate)
+  const [mood, setMood] = useState<number | null>(initialEntry?.mood ?? null)
+  const [sleep, setSleep] = useState(initialEntry?.sleep_hrs != null ? String(initialEntry.sleep_hrs) : '')
+  const [market, setMarket] = useState(initialEntry?.market_conditions ?? '')
+  const [notes, setNotes] = useState(initialEntry?.notes ?? '')
 
   const dayScreenshots = useMemo(
     () => localScreenshots.filter(s => s.date === selectedDate),
     [localScreenshots, selectedDate]
+  )
+  // Trade-tied screenshots render grouped under their trade; the rest are day-level.
+  const tradeShotGroups = useMemo(() => {
+    const groups: { trade: Trade; shots: JournalScreenshot[] }[] = []
+    for (const t of trades) {
+      if (t.date !== selectedDate) continue
+      const shots = dayScreenshots.filter(s => s.trade_id === t.id)
+      if (shots.length > 0) groups.push({ trade: t, shots })
+    }
+    return groups
+  }, [trades, dayScreenshots, selectedDate])
+  const dayLevelShots = useMemo(
+    () => dayScreenshots.filter(s => s.trade_id == null),
+    [dayScreenshots]
   )
 
   // Sync form when date changes
@@ -254,18 +271,34 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
             <p className="px-4 py-4 text-sm" style={{ color: 'var(--text-muted)' }}>No trades this day.</p>
           ) : (
             <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
-              {dayTrades.map((t, i) => {
+              {dayTrades.map(t => {
+                const isOpen = t.net_pnl == null
                 const pnl = t.net_pnl ?? 0
                 const win = pnl > 0
+                const shotCount = localScreenshots.filter(s => s.trade_id === t.id).length
                 return (
-                  <div key={i} className="px-4 py-3 flex items-center justify-between">
-                    <div>
-                      <span className="font-semibold text-sm">{t.symbol}</span>
-                      <span className="ml-2 text-xs capitalize" style={{ color: 'var(--text-muted)' }}>{t.side}</span>
+                  <div key={t.id} onClick={() => setEditTrade(t)}
+                    className="px-4 py-3 flex items-center justify-between cursor-pointer hover:opacity-80 transition-opacity"
+                    title="Open trade details">
+                    <div className="flex items-center gap-2">
+                      <div>
+                        <span className="font-semibold text-sm">{t.symbol}</span>
+                        <span className="ml-2 text-xs capitalize" style={{ color: 'var(--text-muted)' }}>{t.side}</span>
+                        {t.time && <span className="ml-2 text-xs" style={{ color: 'var(--text-muted)' }}>{t.time.slice(0, 5)}</span>}
+                      </div>
+                      {shotCount > 0 && (
+                        <span className="flex items-center gap-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                          <Paperclip size={11} />{shotCount}
+                        </span>
+                      )}
                     </div>
-                    <span className="text-sm font-semibold" style={{ color: win ? 'var(--green)' : 'var(--red)' }}>
-                      {win ? '+' : ''}${pnl.toFixed(2)}
-                    </span>
+                    {isOpen ? (
+                      <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: 'rgba(96,165,250,0.15)', color: '#60a5fa' }}>OPEN</span>
+                    ) : (
+                      <span className="text-sm font-semibold" style={{ color: win ? 'var(--green)' : 'var(--red)' }}>
+                        {win ? '+' : ''}${pnl.toFixed(2)}
+                      </span>
+                    )}
                   </div>
                 )
               })}
@@ -330,7 +363,37 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
           </div>
           <input ref={fileInputRef} type="file" accept="image/*" multiple onChange={handleFileSelect} className="hidden" />
           {uploadError && <p className="text-xs mb-3" style={{ color: 'var(--red)' }}>{uploadError}</p>}
-          {dayScreenshots.length === 0 ? (
+          {/* Per-trade screenshots — attached from the trade modal, shown under the
+              trade they belong to instead of bunched into one anonymous pile. */}
+          {tradeShotGroups.map(({ trade: t, shots }) => (
+            <div key={t.id} className="mb-4">
+              <button onClick={() => setEditTrade(t)} className="flex items-center gap-2 mb-2 text-xs hover:opacity-80" style={{ color: 'var(--text-muted)' }}>
+                <Paperclip size={11} />
+                <span className="font-semibold" style={{ color: 'var(--text)' }}>{t.symbol}</span>
+                <span className="capitalize">{t.side}</span>
+                {t.time && <span>@ {t.time.slice(0, 5)}</span>}
+                {t.net_pnl != null && (
+                  <span style={{ color: t.net_pnl > 0 ? 'var(--green)' : 'var(--red)' }}>
+                    {t.net_pnl > 0 ? '+' : ''}${t.net_pnl.toFixed(2)}
+                  </span>
+                )}
+              </button>
+              <div className="grid grid-cols-3 gap-3">
+                {shots.map(ss => (
+                  <ScreenshotThumb key={ss.id} screenshot={ss} onView={async () => {
+                    const url = await getSignedUrl(ss.storage_path)
+                    if (!url) { setUploadError('Could not load screenshot'); return }
+                    setViewImage(url)
+                  }} onDelete={() => deleteScreenshot(ss)} />
+                ))}
+              </div>
+            </div>
+          ))}
+
+          {tradeShotGroups.length > 0 && (
+            <p className="text-xs uppercase tracking-wider mb-2 mt-4" style={{ color: 'var(--text-muted)' }}>Day Screenshots</p>
+          )}
+          {dayLevelShots.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-8 rounded-lg"
               style={{ border: '2px dashed var(--border)' }}
               onDragOver={e => e.preventDefault()}
@@ -343,11 +406,11 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
               }}>
               <ImageIcon size={24} style={{ color: 'var(--text-muted)' }} />
               <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>Drag & drop, paste, or click Upload</p>
-              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Charts, setups, annotated screenshots</p>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Day-level charts &amp; notes — attach trade-specific ones from the trade itself</p>
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-3">
-              {dayScreenshots.map(ss => (
+              {dayLevelShots.map(ss => (
                 <ScreenshotThumb key={ss.id} screenshot={ss} onView={async () => {
                   const url = await getSignedUrl(ss.storage_path)
                   if (!url) { setUploadError('Could not load screenshot'); return }
@@ -409,6 +472,16 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
           </button>
         </div>
       </div>
+
+      {/* Trade modal — view/edit/close a trade straight from the journal */}
+      {editTrade && (
+        <TradeModal
+          trade={editTrade}
+          onClose={() => setEditTrade(null)}
+          onSaved={() => { setEditTrade(null); router.refresh() }}
+          onDeleted={() => { setEditTrade(null); router.refresh() }}
+        />
+      )}
 
       {/* Lightbox */}
       {viewImage && (

@@ -2,7 +2,8 @@ import { createClient } from '@/lib/supabase/server'
 import Header from '@/components/Header'
 import JournalClient from './JournalClient'
 
-export default async function JournalPage() {
+export default async function JournalPage({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
+  const params = await searchParams
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
@@ -10,11 +11,15 @@ export default async function JournalPage() {
   // tomorrow from 8pm ET onward, which would open the journal on the wrong day and
   // save evening reflections under tomorrow's date. ('en-CA' formats as YYYY-MM-DD.)
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date())
+  // Deep links from Monthly Review land on a specific day.
+  const initialDate = params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : today
 
+  // Full trade rows — the day view opens trades in the trade modal for edit/close.
+  // Open positions (net_pnl NULL) are part of the day's activity, so no closed filter.
   const [{ data: entries }, { data: rules }, { data: trades }, { data: screenshots }] = await Promise.all([
     supabase.from('journal_entries').select('*').eq('user_id', user!.id).limit(5000),
     supabase.from('rules').select('*').eq('user_id', user!.id).order('sort_order').limit(500),
-    supabase.from('trades').select('date, symbol, net_pnl, side').eq('user_id', user!.id).not('net_pnl', 'is', null).limit(5000),
+    supabase.from('trades').select('*').eq('user_id', user!.id).order('time', { ascending: true, nullsFirst: true }).limit(5000),
     supabase.from('journal_screenshots').select('*').eq('user_id', user!.id).limit(5000),
   ])
 
@@ -23,12 +28,14 @@ export default async function JournalPage() {
       <Header title="Journal" />
       <div className="flex-1 overflow-hidden">
         <JournalClient
+          key={initialDate}
           userId={user!.id}
           entries={entries ?? []}
           rules={rules ?? []}
           trades={trades ?? []}
           screenshots={screenshots ?? []}
           today={today}
+          initialDate={initialDate}
         />
       </div>
     </>

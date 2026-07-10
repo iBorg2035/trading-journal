@@ -64,6 +64,7 @@ export default function ReviewClient({ trades, journal, month }: { trades: Trade
     }))
   }, [trades])
 
+  const journalDates = useMemo(() => new Set(journal.map(j => j.date)), [journal])
   const greenDays = byDay.filter(d => d.pnl > 0).length
   const redDays = byDay.filter(d => d.pnl < 0).length
   const bestDay = byDay.reduce((b, d) => d.pnl > (b?.pnl ?? -Infinity) ? d : b, byDay[0])
@@ -186,7 +187,7 @@ export default function ReviewClient({ trades, journal, month }: { trades: Trade
               <table className="w-full text-sm min-w-[500px]">
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                    {['Date', 'Trades', 'Win Rate', 'Net P&L'].map(h => (
+                    {['Date', 'Trades', 'Win Rate', 'Net P&L', 'Journal'].map(h => (
                       <th key={h} className="px-6 py-3 text-left text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
                     ))}
                   </tr>
@@ -201,6 +202,17 @@ export default function ReviewClient({ trades, journal, month }: { trades: Trade
                       <td className="px-6 py-3">{d.count}</td>
                       <td className="px-6 py-3" style={{ color: parseInt(d.winRate) >= 50 ? 'var(--green)' : 'var(--red)' }}>{d.winRate}%</td>
                       <td className="px-6 py-3 font-semibold" style={{ color: d.pnl >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmt(d.pnl)}</td>
+                      <td className="px-6 py-3">
+                        {journalDates.has(d.date) ? (
+                          <button onClick={e => { e.stopPropagation(); router.push(`/journal?date=${d.date}`) }}
+                            className="flex items-center gap-1 text-xs hover:opacity-70" style={{ color: 'var(--green)' }}
+                            title={`Open ${d.date} in the Journal`}>
+                            <FileText size={13} /> entry
+                          </button>
+                        ) : (
+                          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -327,24 +339,36 @@ export default function ReviewClient({ trades, journal, month }: { trades: Trade
                 <h3 className="font-semibold text-sm">Journal Entries ({journal.length})</h3>
               </div>
               <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
-                {journal.map(j => (
-                  <div key={j.id} className="px-6 py-4 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-semibold">{j.date}</p>
-                      <div className="flex items-center gap-3 text-xs" style={{ color: 'var(--text-muted)' }}>
-                        {j.mood && <span>Mood: {j.mood}/5</span>}
-                        {j.sleep_hrs && <span>Sleep: {j.sleep_hrs}h</span>}
+                {journal.map(j => {
+                  const dayStats = byDay.find(d => d.date === j.date)
+                  return (
+                    <div key={j.id} className="px-6 py-4 space-y-2 cursor-pointer hover:opacity-90 transition-opacity"
+                      onClick={() => router.push(`/journal?date=${j.date}`)}
+                      title={`Open ${j.date} in the Journal`}>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <p className="text-sm font-semibold underline decoration-dotted underline-offset-4">{j.date}</p>
+                          {dayStats && (
+                            <span className="text-xs" style={{ color: dayStats.pnl >= 0 ? 'var(--green)' : 'var(--red)' }}>
+                              {dayStats.count} trade{dayStats.count > 1 ? 's' : ''} · {fmt(dayStats.pnl)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+                          {j.mood && <span>Mood: {j.mood}/5</span>}
+                          {j.sleep_hrs && <span>Sleep: {j.sleep_hrs}h</span>}
+                        </div>
                       </div>
+                      {j.market_conditions && (
+                        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                          <span className="text-xs uppercase tracking-wider font-semibold">Market: </span>
+                          {j.market_conditions}
+                        </p>
+                      )}
+                      {j.notes && <p className="text-sm whitespace-pre-wrap">{j.notes}</p>}
                     </div>
-                    {j.market_conditions && (
-                      <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                        <span className="text-xs uppercase tracking-wider font-semibold">Market: </span>
-                        {j.market_conditions}
-                      </p>
-                    )}
-                    {j.notes && <p className="text-sm whitespace-pre-wrap">{j.notes}</p>}
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             </div>
           )}

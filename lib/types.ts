@@ -85,6 +85,8 @@ export interface JournalScreenshot {
   id: string
   user_id: string
   journal_entry_id: string | null
+  // NULL = day-level screenshot; set = attached to a specific trade.
+  trade_id: string | null
   date: string
   storage_path: string
   filename: string

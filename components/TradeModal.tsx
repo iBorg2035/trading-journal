@@ -1,10 +1,57 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { X, Trash2, AlertTriangle } from 'lucide-react'
+import { X, Trash2, AlertTriangle, Upload, Image as ImageIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { computePositionSize, localISO, FUTURES_POINT_VALUES, tradingDate, currentTradingDate } from '@/lib/risk'
-import type { AssetType, OptionType, Side, Emotion, Session, TradeFormData, Trade, AccountSettings } from '@/lib/types'
+import type { AssetType, OptionType, Side, Emotion, Session, TradeFormData, Trade, AccountSettings, JournalScreenshot } from '@/lib/types'
+
+const MAX_SHOT_BYTES = 10 * 1024 * 1024 // mirror of the storage bucket limit
+
+// Thumbnail for an already-uploaded trade screenshot (edit mode) — signs its own URL.
+function TradeShotThumb({ shot, onDelete }: { shot: JournalScreenshot; onDelete: () => void }) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    let active = true
+    const supabase = createClient()
+    supabase.storage.from('journal-screenshots').createSignedUrl(shot.storage_path, 3600).then(({ data }) => {
+      if (active && data?.signedUrl) setUrl(data.signedUrl)
+    })
+    return () => { active = false }
+  }, [shot.storage_path])
+  return (
+    <div className="relative group h-16 w-24 rounded overflow-hidden shrink-0" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={url} alt={shot.filename} className="w-full h-full object-cover cursor-pointer" onClick={() => window.open(url, '_blank')} />
+      ) : (
+        <div className="w-full h-full flex items-center justify-center"><ImageIcon size={14} style={{ color: 'var(--text-muted)' }} /></div>
+      )}
+      <button onClick={e => { e.stopPropagation(); onDelete() }}
+        className="absolute top-0.5 right-0.5 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+        style={{ background: 'rgba(0,0,0,0.7)' }}>
+        <Trash2 size={11} style={{ color: 'var(--red)' }} />
+      </button>
+    </div>
+  )
+}
+
+// Thumbnail for a file staged before the trade exists (create mode).
+function PendingShotThumb({ file, onRemove }: { file: File; onRemove: () => void }) {
+  const [url] = useState(() => URL.createObjectURL(file))
+  useEffect(() => () => URL.revokeObjectURL(url), [url])
+  return (
+    <div className="relative group h-16 w-24 rounded overflow-hidden shrink-0" style={{ background: 'var(--bg)', border: '1px dashed var(--border)' }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={url} alt={file.name} className="w-full h-full object-cover" />
+      <button onClick={onRemove}
+        className="absolute top-0.5 right-0.5 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+        style={{ background: 'rgba(0,0,0,0.7)' }}>
+        <Trash2 size={11} style={{ color: 'var(--red)' }} />
+      </button>
+    </div>
+  )
+}
 
 interface Props {
   onClose: () => void
@@ -114,6 +161,14 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   // Open position = journaled at entry, no exit yet (NULL exit/P&L in the DB).
   // Closing later is just editing the trade and unticking this.
   const [positionOpen, setPositionOpen] = useState(trade ? trade.exit_price == null : false)
+  // Trade screenshots: staged Files before the trade exists (create), uploaded rows
+  // once it does (edit). Uploading at entry ties the chart to THIS trade instead of
+  // dumping it in the day-level journal gallery.
+  const [pendingShots, setPendingShots] = useState<File[]>([])
+  const [shots, setShots] = useState<JournalScreenshot[]>([])
+  const [shotError, setShotError] = useState('')
+  const [uploadingShot, setUploadingShot] = useState(false)
+  const shotInputRef = useRef<HTMLInputElement>(null)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -158,6 +213,73 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
     })()
     return () => { active = false }
   }, [supabase, trade])
+
+  // Existing screenshots for the trade being edited.
+  useEffect(() => {
+    if (!trade) return
+    let active = true
+    ;(async () => {
+      const { data } = await supabase
+        .from('journal_screenshots')
+        .select('*')
+        .eq('trade_id', trade.id)
+        .order('created_at', { ascending: true })
+      if (active && data) setShots(data)
+    })()
+    return () => { active = false }
+  }, [supabase, trade])
+
+  function validShotFile(file: File): string | null {
+    if (!file.type.startsWith('image/')) return 'Only image files can be attached'
+    if (file.size > MAX_SHOT_BYTES) return 'Image is too large (max 10 MB)'
+    return null
+  }
+
+  // Upload one screenshot for an EXISTING trade (edit mode / post-insert).
+  async function uploadShotForTrade(file: File, tradeId: string, userId: string, date: string): Promise<JournalScreenshot | null> {
+    const ext = file.name.split('.').pop() || 'png'
+    const path = `${userId}/${date}/${crypto.randomUUID()}.${ext}`
+    const { error: upErr } = await supabase.storage.from('journal-screenshots').upload(path, file, { contentType: file.type })
+    if (upErr) return null
+    const { data, error: dbErr } = await supabase
+      .from('journal_screenshots')
+      .insert({ user_id: userId, trade_id: tradeId, journal_entry_id: null, date, storage_path: path, filename: file.name })
+      .select()
+      .single()
+    if (dbErr || !data) {
+      await supabase.storage.from('journal-screenshots').remove([path])
+      return null
+    }
+    return data
+  }
+
+  async function handleShotFiles(files: FileList | File[]) {
+    setShotError('')
+    for (const file of Array.from(files)) {
+      const bad = validShotFile(file)
+      if (bad) { setShotError(bad); continue }
+      if (!trade) {
+        // Trade doesn't exist yet — stage the file; it uploads on Save.
+        setPendingShots(prev => [...prev, file])
+        continue
+      }
+      setUploadingShot(true)
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) { setShotError('Not authenticated'); setUploadingShot(false); return }
+      const row = await uploadShotForTrade(file, trade.id, user.id, form.date)
+      if (row) setShots(prev => [...prev, row])
+      else setShotError('Upload failed, please try again')
+      setUploadingShot(false)
+    }
+  }
+
+  async function deleteShot(shot: JournalScreenshot) {
+    const { error: sErr } = await supabase.storage.from('journal-screenshots').remove([shot.storage_path])
+    if (sErr) { setShotError('Could not delete screenshot'); return }
+    const { error: dErr } = await supabase.from('journal_screenshots').delete().eq('id', shot.id)
+    if (dErr) { setShotError('Could not delete screenshot'); return }
+    setShots(prev => prev.filter(s => s.id !== shot.id))
+  }
 
   function set(field: keyof TradeFormData, value: string) {
     setForm(f => {
@@ -308,16 +430,32 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
     }
 
     let err
+    let newTradeId: string | null = null
     if (isEditing) {
       const { error: e } = await supabase.from('trades').update(payload).eq('id', trade.id)
       err = e
     } else {
-      const { error: e } = await supabase.from('trades').insert(payload)
+      const { data: ins, error: e } = await supabase.from('trades').insert(payload).select('id').single()
       err = e
+      newTradeId = ins?.id ?? null
+    }
+
+    if (err) { setError(err.message); setSaving(false); return }
+
+    // Upload screenshots staged before the trade existed. The trade itself is saved
+    // at this point, so a failed upload must not fail the save — report and move on.
+    if (newTradeId && pendingShots.length > 0) {
+      let failed = 0
+      for (const file of pendingShots) {
+        const row = await uploadShotForTrade(file, newTradeId, user.id, form.date)
+        if (!row) failed++
+      }
+      if (failed > 0) {
+        window.alert(`Trade saved, but ${failed} screenshot${failed > 1 ? 's' : ''} failed to upload — attach ${failed > 1 ? 'them' : 'it'} again by editing the trade.`)
+      }
     }
 
     setSaving(false)
-    if (err) { setError(err.message); return }
     onSaved?.()
     onClose()
   }
@@ -689,6 +827,34 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
             <div className="space-y-1">
               <label style={labelStyle}>Notes</label>
               <textarea value={form.notes} onChange={e => set('notes', e.target.value)} rows={3} placeholder="What happened?" className="w-full px-3 py-2 text-sm resize-none" style={inputStyle} />
+            </div>
+
+            {/* Screenshots — attached to THIS trade, not the day's general gallery */}
+            <div className="space-y-1">
+              <label style={labelStyle}>Screenshots</label>
+              <div
+                className="flex items-center gap-2 flex-wrap p-2 rounded-lg"
+                style={{ background: 'var(--bg)', border: '1px dashed var(--border)' }}
+                onDragOver={e => e.preventDefault()}
+                onDrop={e => { e.preventDefault(); handleShotFiles(e.dataTransfer.files) }}
+              >
+                {shots.map(s => <TradeShotThumb key={s.id} shot={s} onDelete={() => deleteShot(s)} />)}
+                {pendingShots.map((f, i) => (
+                  <PendingShotThumb key={`${f.name}-${i}`} file={f} onRemove={() => setPendingShots(prev => prev.filter((_, j) => j !== i))} />
+                ))}
+                <button onClick={() => shotInputRef.current?.click()} disabled={uploadingShot}
+                  className="h-16 w-24 rounded flex flex-col items-center justify-center gap-1 shrink-0 disabled:opacity-50"
+                  style={{ border: '1px dashed var(--border)', color: 'var(--text-muted)' }}>
+                  <Upload size={14} />
+                  <span style={{ fontSize: 10 }}>{uploadingShot ? 'Uploading…' : 'Add'}</span>
+                </button>
+                <input ref={shotInputRef} type="file" accept="image/*" multiple className="hidden"
+                  onChange={e => { if (e.target.files) handleShotFiles(e.target.files); e.target.value = '' }} />
+              </div>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                Chart at entry, exit, setup — tied to this trade{!isEditing && pendingShots.length > 0 ? ` (uploads when you save)` : ''}.
+              </p>
+              {shotError && <p className="text-xs" style={{ color: 'var(--red)' }}>{shotError}</p>}
             </div>
           </div>
 
