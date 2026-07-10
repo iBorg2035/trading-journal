@@ -23,6 +23,29 @@ interface DashboardTrade {
   created_at: string
 }
 
+const PERIODS = ['Today', 'Week', 'Month', 'YTD'] as const
+type Period = typeof PERIODS[number]
+
+// Local-date string — toISOString() is UTC and rolls to tomorrow in the evening (ET),
+// which would drop today's trades from the "Today" filter.
+function localISO(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// Same period semantics as Trades/Analytics: Week starts Sunday, local dates.
+function filterByPeriod<T extends { date: string }>(trades: T[], period: Period): T[] {
+  const now = new Date()
+  const today = localISO(now)
+  if (period === 'Today') return trades.filter(t => t.date === today)
+  if (period === 'Week') {
+    const start = new Date(now); start.setDate(now.getDate() - now.getDay())
+    return trades.filter(t => t.date >= localISO(start))
+  }
+  if (period === 'Month') return trades.filter(t => t.date.startsWith(today.slice(0, 7)))
+  if (period === 'YTD') return trades.filter(t => t.date.startsWith(today.slice(0, 4)))
+  return trades
+}
+
 function StatCard({ label, value, sub, color }: { label: string; value: string; sub?: string; color?: string }) {
   const defaultColor = value.startsWith('+') ? 'var(--green)' : value.startsWith('-') ? 'var(--red)' : 'var(--text)'
   return (
@@ -34,9 +57,23 @@ function StatCard({ label, value, sub, color }: { label: string; value: string; 
   )
 }
 
-export default function DashboardClient({ trades }: { trades: DashboardTrade[] }) {
+export default function DashboardClient({ trades: allTrades }: { trades: DashboardTrade[] }) {
   const [showModal, setShowModal] = useState(false)
+  const [period, setPeriod] = useState<Period | null>(null)
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
   const router = useRouter()
+
+  // Every stat, the equity curve, and Recent Trades read this filtered view — the
+  // variable keeps the name `trades` so all downstream code picks it up unchanged.
+  const trades = useMemo(() => {
+    let t = allTrades
+    if (period) t = filterByPeriod(t, period)
+    if (fromDate) t = t.filter(x => x.date >= fromDate)
+    if (toDate) t = t.filter(x => x.date <= toDate)
+    return t
+  }, [allTrades, period, fromDate, toDate])
+  const filtersActive = period !== null || fromDate !== '' || toDate !== ''
 
   const netPnl = trades.reduce((s, t) => s + (t.net_pnl ?? 0), 0)
   const grossPnl = trades.reduce((s, t) => s + (t.gross_pnl ?? 0), 0)
@@ -108,7 +145,7 @@ export default function DashboardClient({ trades }: { trades: DashboardTrade[] }
     return n >= 0 ? `+$${abs}` : `-$${abs}`
   }
 
-  if (trades.length === 0) {
+  if (allTrades.length === 0) {
     return (
       <>
         <div className="flex flex-col items-center justify-center h-full min-h-96 text-center">
@@ -132,8 +169,58 @@ export default function DashboardClient({ trades }: { trades: DashboardTrade[] }
     )
   }
 
+  const filterBar = (
+    <div className="rounded-xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+      <div className="flex flex-wrap gap-4 items-end">
+        <div className="space-y-1.5">
+          <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Period</label>
+          <div className="flex gap-1">
+            {PERIODS.map(p => (
+              <button key={p} onClick={() => setPeriod(period === p ? null : p)}
+                className="px-3 py-1.5 rounded-lg text-sm transition-colors"
+                style={{ background: period === p ? 'var(--green)' : 'var(--bg)', color: period === p ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                {p}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>From</label>
+          <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="px-3 py-1.5 text-sm rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }} />
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>To</label>
+          <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="px-3 py-1.5 text-sm rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }} />
+        </div>
+        {filtersActive && (
+          <button onClick={() => { setPeriod(null); setFromDate(''); setToDate('') }}
+            className="px-3 py-1.5 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+            Clear
+          </button>
+        )}
+        <span className="text-xs ml-auto pb-2" style={{ color: 'var(--text-muted)' }}>
+          {filtersActive ? `${trades.length} of ${allTrades.length} trades` : `${allTrades.length} trades · all time`}
+        </span>
+      </div>
+    </div>
+  )
+
+  if (trades.length === 0) {
+    return (
+      <div className="space-y-6">
+        {filterBar}
+        <div className="rounded-xl p-10 text-center" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <p className="font-semibold mb-1">No trades in this range</p>
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Widen the dates or clear the filters.</p>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-6">
+      {filterBar}
+
       {/* Stats row */}
       <div className="grid grid-cols-5 gap-4">
         <StatCard label="Trades" value={String(trades.length)} color="var(--text)" />
