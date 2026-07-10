@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ChevronLeft, ChevronRight, FileText } from 'lucide-react'
 import type { Trade, JournalEntry } from '@/lib/types'
@@ -20,17 +20,48 @@ function StatCard({ label, value, sub, color }: { label: string; value: string; 
   )
 }
 
-export default function ReviewClient({ trades, journal, month }: { trades: Trade[]; journal: JournalEntry[]; month: string }) {
+export default function ReviewClient({ trades: allTrades, journal: allJournal, month }: { trades: Trade[]; journal: JournalEntry[]; month: string }) {
   const router = useRouter()
   const [yearStr, monStr] = month.split('-')
   const year = parseInt(yearStr, 10)
   const mon = parseInt(monStr, 10) - 1
+  const [weekIdx, setWeekIdx] = useState<number | null>(null)
 
   function navigate(offset: number) {
     const d = new Date(year, mon + offset, 1)
     const m = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+    setWeekIdx(null) // a week selection is meaningless in a different month
     router.push(`/review?month=${m}`)
   }
+
+  // Calendar weeks within the month (split on Sundays), for the weekly drill-down.
+  const weeks = useMemo(() => {
+    const lastDay = new Date(year, mon + 1, 0).getDate()
+    const iso = (day: number) => `${yearStr}-${monStr}-${String(day).padStart(2, '0')}`
+    const out: { label: string; from: string; to: string }[] = []
+    let start = 1
+    while (start <= lastDay) {
+      const dow = new Date(year, mon, start).getDay()
+      const end = Math.min(start + (6 - dow), lastDay)
+      out.push({ label: `${parseInt(monStr, 10)}/${start}–${parseInt(monStr, 10)}/${end}`, from: iso(start), to: iso(end) })
+      start = end + 1
+    }
+    return out
+  }, [year, mon, yearStr, monStr])
+
+  // Clamp a stale selection (months have 5 or 6 calendar weeks).
+  const activeWeek = weekIdx != null && weekIdx < weeks.length ? weeks[weekIdx] : null
+
+  // Every stat and breakdown below reads these filtered views — names unchanged so
+  // downstream code (and memo deps) pick them up as-is.
+  const trades = useMemo(
+    () => (activeWeek ? allTrades.filter(t => t.date >= activeWeek.from && t.date <= activeWeek.to) : allTrades),
+    [allTrades, activeWeek],
+  )
+  const journal = useMemo(
+    () => (activeWeek ? allJournal.filter(j => j.date >= activeWeek.from && j.date <= activeWeek.to) : allJournal),
+    [allJournal, activeWeek],
+  )
 
   // Core stats
   const netPnl = trades.reduce((s, t) => s + (t.net_pnl ?? 0), 0)
@@ -156,11 +187,42 @@ export default function ReviewClient({ trades, journal, month }: { trades: Trade
         </button>
       </div>
 
+      {/* Weekly drill-down — review one week of the month at a time. Chips show each
+          calendar week's P&L so the weak week is visible before you even click. */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button onClick={() => setWeekIdx(null)}
+          className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors"
+          style={{ background: activeWeek === null ? 'var(--green)' : 'var(--bg-card)', color: activeWeek === null ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+          Full Month
+        </button>
+        {weeks.map((w, i) => {
+          const wkPnl = allTrades.filter(t => t.date >= w.from && t.date <= w.to).reduce((s, t) => s + (t.net_pnl ?? 0), 0)
+          const wkCount = allTrades.filter(t => t.date >= w.from && t.date <= w.to).length
+          const isActive = weekIdx === i
+          return (
+            <button key={w.from} onClick={() => setWeekIdx(isActive ? null : i)}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors"
+              style={{ background: isActive ? 'var(--green)' : 'var(--bg-card)', color: isActive ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+              {w.label}
+              {wkCount > 0 && (
+                <span className="ml-1.5" style={{ color: isActive ? '#000' : wkPnl >= 0 ? 'var(--green)' : 'var(--red)' }}>
+                  {fmt(wkPnl)}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+
       {trades.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <FileText size={32} style={{ color: 'var(--text-muted)' }} />
-          <h3 className="text-lg font-semibold mt-4">No trades in {MONTH_NAMES[mon]} {year}</h3>
-          <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>Navigate to a month with trades, or add some.</p>
+          <h3 className="text-lg font-semibold mt-4">
+            No trades {activeWeek ? `the week of ${activeWeek.label}` : `in ${MONTH_NAMES[mon]} ${year}`}
+          </h3>
+          <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
+            {activeWeek ? 'Pick another week or go back to the full month.' : 'Navigate to a month with trades, or add some.'}
+          </p>
         </div>
       ) : (
         <>
