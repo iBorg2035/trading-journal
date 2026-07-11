@@ -26,6 +26,12 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
   const year = parseInt(yearStr, 10)
   const mon = parseInt(monStr, 10) - 1
   const [weekIdx, setWeekIdx] = useState<number | null>(null)
+  // Captured once at mount — the purity rule bans `new Date()` during render, and this
+  // shortcut only needs to know "today's month" as of when the page loaded.
+  const [curMonth] = useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
 
   function navigate(offset: number) {
     const d = new Date(year, mon + offset, 1)
@@ -168,19 +174,15 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
           <h2 className="text-xl font-semibold">{MONTH_NAMES[mon]} {year}</h2>
           <input
             type="month" value={month}
-            onChange={e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) router.push(`/review?month=${e.target.value}`) }}
+            onChange={e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { setWeekIdx(null); router.push(`/review?month=${e.target.value}`) } }}
             className="px-2 py-1.5 text-sm rounded-lg" style={{ ...cardStyle, color: 'var(--text)' }}
             aria-label="Jump to month"
           />
-          {(() => {
-            const now = new Date()
-            const cur = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-            return month !== cur ? (
-              <button onClick={() => router.push(`/review?month=${cur}`)} className="px-3 py-1.5 rounded-lg text-sm" style={{ ...cardStyle, color: 'var(--text-muted)' }}>
-                This month
-              </button>
-            ) : null
-          })()}
+          {month !== curMonth ? (
+            <button onClick={() => { setWeekIdx(null); router.push(`/review?month=${curMonth}`) }} className="px-3 py-1.5 rounded-lg text-sm" style={{ ...cardStyle, color: 'var(--text-muted)' }}>
+              This month
+            </button>
+          ) : null}
         </div>
         <button onClick={() => navigate(1)} className="p-2 rounded-lg transition-opacity hover:opacity-70" style={cardStyle}>
           <ChevronRight size={18} />

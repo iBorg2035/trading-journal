@@ -149,7 +149,9 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
   const normalizeDate = (raw: string): { iso: string | null; timePart: string | null } => {
     let s = raw.trim()
     let timePart: string | null = null
-    const spaceIdx = s.indexOf(' ')
+    // Split on a space OR a literal 'T' — standard ISO-8601 datetimes
+    // ("2026-06-24T09:30:00", the form many APIs/exports emit) use 'T', not a space.
+    const spaceIdx = /[ T]/.exec(s)?.index ?? -1
     if (spaceIdx > 0) {
       const rest = s.slice(spaceIdx + 1).trim()
       const tm = /^(\d{1,2}):(\d{2})(:\d{2})?\s*(AM|PM)?$/i.exec(rest)
@@ -166,6 +168,24 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
     const us = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s)
     if (us) return { iso: `${us[3]}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}`, timePart }
     return { iso: null, timePart }
+  }
+
+  // Normalize a STANDALONE time cell the same way the combined-DateTime split does
+  // (pad the hour, convert AM/PM). Without this, an unpadded "9:30" or "9:30 AM"
+  // (Excel's own time format) reaches Postgres unvalidated — failing the whole
+  // 100-row insert chunk on one bad value — and never matches the DB's zero-padded
+  // "09:30:00" in the duplicate-detection key, silently disabling re-import dedupe.
+  const normalizeTime = (raw: string): string | null => {
+    const s = raw.trim()
+    if (!s) return null
+    const tm = /^(\d{1,2}):(\d{2})(:\d{2})?\s*(AM|PM)?$/i.exec(s)
+    if (!tm) return null
+    let h = parseInt(tm[1], 10)
+    const ampm = tm[4]?.toUpperCase()
+    if (ampm === 'PM' && h < 12) h += 12
+    if (ampm === 'AM' && h === 12) h = 0
+    if (h > 23) return null
+    return `${String(h).padStart(2, '0')}:${tm[2]}${tm[3] ?? ''}`
   }
 
   for (let i = 0; i < csvRows.length; i++) {
@@ -237,9 +257,12 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
     }
     // Futures P&L is per-point-value; without a multiplier column, fall back to the
     // known contract specs — else an ES trade imports at 1/50th of its real P&L.
+    // Broker exports rarely use the bare root: Schwab/TOS write "/ES", and contract-
+    // month-coded tickers like "ESU25"/"MESM6" are common — strip both before lookup.
     let pointValue = num(get(row, 'point_value'))
     if (pointValue == null && assetType === 'futures') {
-      const preset = FUTURES_POINT_VALUES[symbol.toUpperCase()]
+      const root = symbol.toUpperCase().replace(/^\//, '').replace(/[FGHJKMNQUVXZ]\d{1,2}$/, '')
+      const preset = FUTURES_POINT_VALUES[symbol.toUpperCase()] ?? FUTURES_POINT_VALUES[root]
       if (preset) {
         pointValue = preset
       } else {
@@ -251,11 +274,22 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
     const session = get(row, 'session').toLowerCase()
     const emotion = get(row, 'emotion').toLowerCase()
 
+    const rawTime = get(row, 'time')
+    const normalizedTime = rawTime ? normalizeTime(rawTime) : null
+    if (rawTime && normalizedTime == null) {
+      warnings.push(`Row ${lineNum}: entry time "${rawTime}" not recognized — left blank`)
+    }
+    const rawExitTime = get(row, 'exit_time')
+    const normalizedExitTime = rawExitTime ? normalizeTime(rawExitTime) : null
+    if (rawExitTime && normalizedExitTime == null) {
+      warnings.push(`Row ${lineNum}: exit time "${rawExitTime}" not recognized — left blank`)
+    }
+
     const parsedRow: ParsedRow = {
       line: lineNum,
       date,
       // A combined DateTime cell supplies the entry time when no time column exists.
-      time: get(row, 'time') || dateTimePart || null,
+      time: normalizedTime || dateTimePart || null,
       symbol: symbol.toUpperCase(),
       asset_type: assetType,
       side,
@@ -267,7 +301,7 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
       point_value: pointValue,
       stop_loss: num(get(row, 'stop_loss')),
       take_profit: num(get(row, 'take_profit')),
-      exit_time: get(row, 'exit_time') || null,
+      exit_time: normalizedExitTime,
       session: VALID_SESSIONS.includes(session) ? session : null,
       setup_tags: get(row, 'setup_tags') || null,
       strategy: get(row, 'strategy') || null,
@@ -367,22 +401,43 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
     // Duplicate guard — traders re-export overlapping date ranges from their broker
     // all the time; without this, a re-import silently doubles trades and corrupts
     // every stat. A row is a duplicate when an existing trade matches on
-    // date + entry time + symbol + prices + quantity.
-    const dupKey = (t: { date: string; time: string | null; symbol: string; entry_price: number; exit_price: number; exit_qty: number }) =>
-      `${t.date}|${(t.time ?? '').slice(0, 5)}|${t.symbol}|${Number(t.entry_price)}|${Number(t.exit_price)}|${Number(t.exit_qty)}`
+    // date + entry time + side + symbol + prices + quantity. `side` guards against
+    // two same-minute, same-price scalps on opposite sides collapsing to one key.
+    const dupKey = (t: { date: string; time: string | null; symbol: string; side: string; entry_price: number; exit_price: number; exit_qty: number }) =>
+      `${t.date}|${(t.time ?? '').slice(0, 5)}|${t.symbol}|${t.side}|${Number(t.entry_price)}|${Number(t.exit_price)}|${Number(t.exit_qty)}`
     let importRows = parsed.rows
     let dupCount = 0
     if (skipDuplicates) {
       const sortedDates = parsed.rows.map(r => r.date).sort()
-      const { data: existing, error: exErr } = await supabase
-        .from('trades')
-        .select('date, time, symbol, entry_price, exit_price, exit_qty')
-        .eq('user_id', user.id)
-        .gte('date', sortedDates[0])
-        .lte('date', sortedDates[sortedDates.length - 1])
-      if (exErr) { setError(`Could not check for duplicates: ${exErr.message}`); setImporting(false); return }
-      const existingKeys = new Set((existing ?? []).map(dupKey))
-      importRows = parsed.rows.filter(r => !existingKeys.has(dupKey(r)))
+      // Page through — an unlimited select silently truncates at Supabase's
+      // server-side row cap, which would leave large accounts' dup keys incomplete
+      // and let already-imported rows re-import as "new".
+      const existingKeys = new Set<string>()
+      const PAGE = 1000
+      let offset = 0
+      for (;;) {
+        const { data: existing, error: exErr } = await supabase
+          .from('trades')
+          .select('date, time, symbol, side, entry_price, exit_price, exit_qty')
+          .eq('user_id', user.id)
+          .gte('date', sortedDates[0])
+          .lte('date', sortedDates[sortedDates.length - 1])
+          .range(offset, offset + PAGE - 1)
+        if (exErr) { setError(`Could not check for duplicates: ${exErr.message}`); setImporting(false); return }
+        const rows = existing ?? []
+        for (const r of rows) existingKeys.add(dupKey(r))
+        if (rows.length < PAGE) break
+        offset += PAGE
+      }
+      // Also dedupe WITHIN the file — two overlapping broker exports pasted into one
+      // CSV (the exact scenario this guard targets) would otherwise both pass the
+      // DB-only check and import twice.
+      importRows = parsed.rows.filter(r => {
+        const k = dupKey(r)
+        if (existingKeys.has(k)) return false
+        existingKeys.add(k)
+        return true
+      })
       dupCount = parsed.rows.length - importRows.length
       if (importRows.length === 0) {
         setImporting(false)
@@ -416,8 +471,14 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
         const toLine = importRows[Math.min(i + 99, importRows.length - 1)]?.line
         let rollbackNote = ''
         if (insertedIds.length > 0) {
-          const { error: delErr } = await supabase.from('trades').delete().in('id', insertedIds)
-          rollbackNote = delErr
+          // Delete in chunks — a single .in() with hundreds of UUIDs can exceed
+          // supabase-js's URL-encoded query-string length and fail the rollback itself.
+          let rollbackFailed = false
+          for (let j = 0; j < insertedIds.length; j += 100) {
+            const { error: delErr } = await supabase.from('trades').delete().in('id', insertedIds.slice(j, j + 100))
+            if (delErr) { rollbackFailed = true; break }
+          }
+          rollbackNote = rollbackFailed
             ? ` WARNING: ${insertedIds.length} rows were already imported and could not be removed — do NOT re-import the full file.`
             : ` The ${insertedIds.length} rows imported before the error were removed — fix the file and re-import it whole.`
         }

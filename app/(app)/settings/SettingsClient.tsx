@@ -79,7 +79,9 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
       form.starting_balance !== String(current.starting_balance) ||
       form.trailing_drawdown !== (current.trailing_drawdown == null ? '' : String(current.trailing_drawdown)) ||
       form.daily_loss_limit !== (current.daily_loss_limit == null ? '' : String(current.daily_loss_limit)) ||
-      form.daily_profit_target !== (current.daily_profit_target == null ? '' : String(current.daily_profit_target))
+      form.daily_profit_target !== (current.daily_profit_target == null ? '' : String(current.daily_profit_target)) ||
+      form.trailing_mode !== current.trailing_mode ||
+      form.trailing_locks_at_initial !== current.trailing_locks_at_initial
     )
     if (customized && !window.confirm(`Replace your current risk values with the ${p.label} preset? Your customized numbers will be overwritten.`)) return
     setForm(f => ({

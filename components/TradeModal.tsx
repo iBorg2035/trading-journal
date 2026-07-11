@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { X, Trash2, AlertTriangle, Upload, Image as ImageIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { computePositionSize, localISO, FUTURES_POINT_VALUES, tradingDate, currentTradingDate } from '@/lib/risk'
-import type { AssetType, OptionType, Side, Emotion, Session, TradeFormData, Trade, AccountSettings, JournalScreenshot } from '@/lib/types'
+import { isOpenTrade, type AssetType, type OptionType, type Side, type Emotion, type Session, type TradeFormData, type Trade, type AccountSettings, type JournalScreenshot } from '@/lib/types'
 
 const MAX_SHOT_BYTES = 10 * 1024 * 1024 // mirror of the storage bucket limit
 
@@ -160,7 +160,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   const [form, setForm] = useState<TradeFormData>(defaultForm(trade))
   // Open position = journaled at entry, no exit yet (NULL exit/P&L in the DB).
   // Closing later is just editing the trade and unticking this.
-  const [positionOpen, setPositionOpen] = useState(trade ? trade.exit_price == null : false)
+  const [positionOpen, setPositionOpen] = useState(trade ? isOpenTrade(trade) : false)
   // Trade screenshots: staged Files before the trade exists (create), uploaded rows
   // once it does (edit). Uploading at entry ties the chart to THIS trade instead of
   // dumping it in the day-level journal gallery.
@@ -216,30 +216,42 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
         .filter(r => tradingDate(r.date, r.time) === tradingToday)
         .reduce((s, r) => s + (r.net_pnl ?? 0), 0)
       setTodayPnlPrior(prior)
-      // Rank by frequency; dedupe case-insensitively keeping the most common casing
-      // (analytics group by exact string, so surfacing ONE canonical spelling matters).
+      // Rank by frequency; dedupe case-insensitively keeping the MOST-USED casing
+      // (analytics group by exact string, so surfacing ONE canonical spelling
+      // matters). Tracks every casing's own count so one fresh typo can't outrank
+      // dozens of prior uses of the correct spelling — `vocab` is ordered newest
+      // first, so picking "whichever we saw first" would do exactly that.
       if (vocab) {
-        const tagCounts = new Map<string, { display: string; n: number }>()
-        const stratCounts = new Map<string, { display: string; n: number }>()
+        const tagCasings = new Map<string, Map<string, number>>()
+        const stratCasings = new Map<string, Map<string, number>>()
+        const bump = (m: Map<string, Map<string, number>>, exact: string) => {
+          const k = exact.toLowerCase()
+          const casings = m.get(k) ?? new Map<string, number>()
+          casings.set(exact, (casings.get(exact) ?? 0) + 1)
+          m.set(k, casings)
+        }
         for (const row of vocab) {
           for (const raw of (row.setup_tags ?? '').split(',')) {
             const t = raw.trim()
-            if (!t) continue
-            const k = t.toLowerCase()
-            const cur = tagCounts.get(k)
-            tagCounts.set(k, { display: cur && cur.n >= 1 ? cur.display : t, n: (cur?.n ?? 0) + 1 })
+            if (t) bump(tagCasings, t)
           }
           const s = (row.strategy ?? '').trim()
-          if (s) {
-            const k = s.toLowerCase()
-            const cur = stratCounts.get(k)
-            stratCounts.set(k, { display: cur && cur.n >= 1 ? cur.display : s, n: (cur?.n ?? 0) + 1 })
-          }
+          if (s) bump(stratCasings, s)
         }
-        const byFreq = (m: Map<string, { display: string; n: number }>) =>
-          [...m.values()].sort((a, b) => b.n - a.n).map(v => v.display)
-        setKnownTags(byFreq(tagCounts))
-        setKnownStrategies(byFreq(stratCounts))
+        const byFreq = (m: Map<string, Map<string, number>>) =>
+          [...m.values()]
+            .map(casings => {
+              let display = '', best = -1, total = 0
+              for (const [casing, n] of casings) {
+                total += n
+                if (n > best) { best = n; display = casing }
+              }
+              return { display, total }
+            })
+            .sort((a, b) => b.total - a.total)
+            .map(v => v.display)
+        setKnownTags(byFreq(tagCasings))
+        setKnownStrategies(byFreq(stratCasings))
       }
     })()
     return () => { active = false }
@@ -297,7 +309,11 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       setUploadingShot(true)
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { setShotError('Not authenticated'); setUploadingShot(false); return }
-      const row = await uploadShotForTrade(file, trade.id, user.id, form.date)
+      // trade.date (persisted), not form.date (may be an unsaved edit) — the
+      // upload commits immediately even if the user then hits Cancel, so filing it
+      // under a date that was never actually saved would misfile it in the day-level
+      // gallery with no trade to find it under.
+      const row = await uploadShotForTrade(file, trade.id, user.id, trade.date)
       if (row) setShots(prev => [...prev, row])
       else setShotError('Upload failed, please try again')
       setUploadingShot(false)
@@ -305,10 +321,13 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   }
 
   async function deleteShot(shot: JournalScreenshot) {
-    const { error: sErr } = await supabase.storage.from('journal-screenshots').remove([shot.storage_path])
-    if (sErr) { setShotError('Could not delete screenshot'); return }
+    // DB row first: if the DB delete fails, the storage object survives and the
+    // thumbnail keeps working. Deleting storage first and having the DB delete fail
+    // leaves a row pointing at a dead path — permanently broken in the UI.
     const { error: dErr } = await supabase.from('journal_screenshots').delete().eq('id', shot.id)
     if (dErr) { setShotError('Could not delete screenshot'); return }
+    const { error: sErr } = await supabase.storage.from('journal-screenshots').remove([shot.storage_path])
+    if (sErr) { setShotError('Screenshot removed, but the file may still be using storage space'); }
     setShots(prev => prev.filter(s => s.id !== shot.id))
   }
 
@@ -361,6 +380,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   const wouldBreach = dll !== null && previewValid && projectedToday <= -dll
 
   async function handleSave() {
+    if (deleting) return
     if (!form.symbol.trim()) { setError('Symbol is required'); return }
     // Validate prices/qty instead of silently coercing blanks to 0 (which fabricates a
     // huge fake loss when exit is left empty and corrupts every downstream analytic).
@@ -474,6 +494,14 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
 
     if (err) { setError(err.message); setSaving(false); return }
 
+    // Trade-tied screenshots carry their own `date` column (day-level journal views
+    // filter by it) — if the trade's date just changed, they'd still point at the OLD
+    // day, making them invisible everywhere (not grouped under the trade on its new
+    // day, not shown as day-level shots on the old one either). Keep them in sync.
+    if (isEditing && trade.date !== form.date && shots.length > 0) {
+      await supabase.from('journal_screenshots').update({ date: form.date }).eq('trade_id', trade.id)
+    }
+
     // Upload screenshots staged before the trade existed. The trade itself is saved
     // at this point, so a failed upload must not fail the save — report and move on.
     if (newTradeId && pendingShots.length > 0) {
@@ -493,7 +521,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   }
 
   async function handleDelete() {
-    if (!trade) return
+    if (!trade || saving) return
     setDeleting(true)
     const { error: err } = await supabase.from('trades').delete().eq('id', trade.id)
     setDeleting(false)
@@ -516,7 +544,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'Escape') { safeClose() }
     // Cmd/Ctrl+Enter saves (plain Enter is unsafe amid number inputs)
-    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving) { handleSave() }
+    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving && !deleting) { handleSave() }
   }
 
   return (
@@ -714,10 +742,19 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                 <input type="number" step="0.01" value={form.mae_price} onChange={e => set('mae_price', e.target.value)} placeholder="price reached against you" className="w-full px-3 py-2 text-sm" style={inputStyle} />
                 {(() => {
                   const mae = parseFloat(form.mae_price), entry = parseFloat(form.entry_price)
-                  const qty = parseFloat(form.exit_qty) || 1, pv = parseFloat(form.point_value) || 1
+                  // Open positions hide the exit-qty input, so it's stuck at the
+                  // default '1' — use entry_qty there instead, or the preview
+                  // understates the dollar excursion by however many contracts.
+                  const qty = parseFloat(positionOpen ? form.entry_qty : form.exit_qty) || 1
+                  const pv = parseFloat(form.point_value) || 1
                   if (!Number.isFinite(mae) || !Number.isFinite(entry)) return null
                   const adverse = (form.side === 'long' ? entry - mae : mae - entry) * qty * pv
-                  return <p className="text-xs" style={{ color: adverse < 0 ? 'var(--red)' : 'var(--text-muted)' }}>= ${Math.abs(adverse).toFixed(2)} against you</p>
+                  // A negative "adverse" means the price never actually went against
+                  // you (that's an allowed MAE value — see the save-time comment) —
+                  // say so instead of claiming a loss that didn't happen.
+                  return adverse < 0
+                    ? <p className="text-xs" style={{ color: '#facc15' }}>on the favorable side of entry — never went against you</p>
+                    : <p className="text-xs" style={{ color: 'var(--text-muted)' }}>= ${adverse.toFixed(2)} against you</p>
                 })()}
               </div>
               <div className="space-y-1">
@@ -725,10 +762,13 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                 <input type="number" step="0.01" value={form.mfe_price} onChange={e => set('mfe_price', e.target.value)} placeholder="price reached in your favor" className="w-full px-3 py-2 text-sm" style={inputStyle} />
                 {(() => {
                   const mfe = parseFloat(form.mfe_price), entry = parseFloat(form.entry_price)
-                  const qty = parseFloat(form.exit_qty) || 1, pv = parseFloat(form.point_value) || 1
+                  const qty = parseFloat(positionOpen ? form.entry_qty : form.exit_qty) || 1
+                  const pv = parseFloat(form.point_value) || 1
                   if (!Number.isFinite(mfe) || !Number.isFinite(entry)) return null
                   const favorable = (form.side === 'long' ? mfe - entry : entry - mfe) * qty * pv
-                  return <p className="text-xs" style={{ color: favorable < 0 ? 'var(--red)' : 'var(--text-muted)' }}>= ${Math.abs(favorable).toFixed(2)} in your favor</p>
+                  return favorable < 0
+                    ? <p className="text-xs" style={{ color: '#facc15' }}>on the adverse side of entry — never ran in your favor</p>
+                    : <p className="text-xs" style={{ color: 'var(--text-muted)' }}>= ${favorable.toFixed(2)} in your favor</p>
                 })()}
               </div>
             </div>
@@ -873,7 +913,13 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                 }).slice(0, 8)
                 if (suggestions.length === 0) return null
                 const addTag = (tag: string) => {
-                  const base = parts.slice(0, -1).map(s => s.trim()).filter(Boolean)
+                  // If the last comma-segment is ALREADY a complete known tag (e.g.
+                  // editing a saved trade with no trailing comma), it's a finished tag,
+                  // not a fragment being typed — append instead of replacing it. Only
+                  // an in-progress partial (e.g. "with-tr") should be dropped in favor
+                  // of the clicked suggestion.
+                  const fragmentIsComplete = fragment !== '' && knownTags.some(t => t.toLowerCase() === fragment)
+                  const base = (fragmentIsComplete ? parts : parts.slice(0, -1)).map(s => s.trim()).filter(Boolean)
                   set('setup_tags', [...base, tag].join(', ') + ', ')
                 }
                 return (
@@ -949,7 +995,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
             {isEditing && confirmDelete && (
               <div className="flex items-center gap-2">
                 <span className="text-sm" style={{ color: 'var(--text-muted)' }}>Sure?</span>
-                <button onClick={handleDelete} disabled={deleting} className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--red)', color: '#fff' }}>
+                <button onClick={handleDelete} disabled={deleting || saving} className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--red)', color: '#fff' }}>
                   {deleting ? 'Deleting...' : 'Yes, delete'}
                 </button>
                 <button onClick={() => setConfirmDelete(false)} className="px-4 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
@@ -962,7 +1008,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
             <button onClick={safeClose} className="px-5 py-2 rounded-lg text-sm transition-opacity hover:opacity-70" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
               Cancel
             </button>
-            <button onClick={handleSave} disabled={saving} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+            <button onClick={handleSave} disabled={saving || deleting} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
               {saving ? 'Saving...' : isEditing ? 'Update Trade' : 'Save Trade'}
             </button>
           </div>

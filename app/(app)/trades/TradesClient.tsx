@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react'
 import { Share2, Plus } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import type { Trade, AssetType, Side } from '@/lib/types'
+import { isOpenTrade, type Trade, type AssetType, type Side } from '@/lib/types'
 import TradeModal from '@/components/TradeModal'
 
 const PERIODS = ['Today', 'Week', 'Month', 'YTD'] as const
@@ -51,7 +51,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '' 
 
   // Stats count CLOSED trades only — an open position has no realized P&L and would
   // dilute the win rate as a phantom breakeven.
-  const closed = filtered.filter(t => t.net_pnl != null)
+  const closed = filtered.filter(t => !isOpenTrade(t))
   const openCount = filtered.length - closed.length
   const netPnl = closed.reduce((s, t) => s + (t.net_pnl ?? 0), 0)
   const grossPnl = closed.reduce((s, t) => s + (t.gross_pnl ?? 0), 0)
@@ -175,7 +175,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '' 
             </thead>
             <tbody>
               {filtered.map(t => {
-                const isOpen = t.net_pnl == null
+                const isOpen = isOpenTrade(t)
                 const pnl = t.net_pnl ?? 0
                 const win = pnl > 0
                 const be = pnl === 0

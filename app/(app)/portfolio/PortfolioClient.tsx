@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { Briefcase } from 'lucide-react'
+import { isOpenTrade } from '@/lib/types'
 
 interface PortfolioTrade {
   id: string
@@ -23,8 +24,8 @@ const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
 export default function PortfolioClient({ trades }: { trades: PortfolioTrade[] }) {
   // Captured once — the purity rule (correctly) bans Date.now() during render.
   const [renderedAt] = useState(() => Date.now())
-  const openPositions = useMemo(() => trades.filter(t => t.net_pnl == null), [trades])
-  const closed = useMemo(() => trades.filter(t => t.net_pnl != null), [trades])
+  const openPositions = useMemo(() => trades.filter(t => isOpenTrade(t)), [trades])
+  const closed = useMemo(() => trades.filter(t => !isOpenTrade(t)), [trades])
 
   // Per-symbol performance across closed trades.
   const bySymbol = useMemo(() => {

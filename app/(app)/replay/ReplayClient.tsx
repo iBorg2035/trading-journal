@@ -187,23 +187,6 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
     return () => { active = false }
   }, [date, tradesByDate])
 
-  // Playback ticker.
-  useEffect(() => {
-    if (!playing) return
-    const id = setInterval(() => {
-      setCursor(c => {
-        if (c >= candles.length) return c
-        const next = c + 1
-        if (next >= candles.length) setPlaying(false)
-        return next
-      })
-    }, SPEEDS[speedIdx].ms)
-    return () => clearInterval(id)
-  }, [playing, speedIdx, candles.length])
-
-  const dayTrades = useMemo(() => tradesByDate[date] ?? [], [tradesByDate, date])
-  const selectedTrade = useMemo(() => dayTrades.find(t => t.id === selectedTradeId) ?? null, [dayTrades, selectedTradeId])
-
   // RTH-only view: slice to the 09:30-16:00 bars and remap the reveal cursor into that
   // subset's index space (cursor is a prefix count over the FULL day's candles).
   const rthRange = useMemo(() => {
@@ -222,18 +205,57 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
   const displayCursor = rthOnly && rthRange ? Math.max(0, Math.min(displayCandles.length, cursor - rthRange.start)) : cursor
   const noRthBars = rthOnly && !rthRange && candles.length > 0
 
+  // Cursor bounds for playback controls. Without this, play/step/slider all walk the
+  // FULL day's bar index while RTH-only mode only displays a slice of it — hitting
+  // Play would silently churn through the hidden premarket bars first, making the
+  // chart look frozen until the cursor finally reaches the visible RTH window.
+  const cursorMin = rthOnly && rthRange ? rthRange.start + 1 : 1
+  const cursorMax = rthOnly && rthRange ? rthRange.end + 1 : candles.length
+
+  // Playback ticker.
+  useEffect(() => {
+    if (!playing) return
+    const id = setInterval(() => {
+      setCursor(c => {
+        if (c >= cursorMax) return c
+        const next = c + 1
+        if (next >= cursorMax) setPlaying(false)
+        return next
+      })
+    }, SPEEDS[speedIdx].ms)
+    return () => clearInterval(id)
+  }, [playing, speedIdx, cursorMax])
+
+  const dayTrades = useMemo(() => tradesByDate[date] ?? [], [tradesByDate, date])
+  const selectedTrade = useMemo(() => dayTrades.find(t => t.id === selectedTradeId) ?? null, [dayTrades, selectedTradeId])
+
   // Picking a weekend/holiday in the date input lands on an empty chart ("that
   // Saturday" usually means the Friday session) — snap to the nearest trading day
   // at or before the pick, falling forward only when the pick predates the dataset.
   function pickDate(value: string) {
     if (!value) return
-    if (!index || candleDateSet.has(value)) { setDateOverride(value); return }
+    if (!index) { setDateOverride(value); return }
+    // A native date input fires onChange per completed SEGMENT, not per complete
+    // date — retyping just the year fires once per digit with the other segments
+    // held fixed (e.g. "0002-06-24" while typing "2026"). Those intermediate values
+    // sort before the dataset's first date; snapping on them yanks the whole input
+    // back to dates[0] mid-keystroke, making manual entry impossible. Ignore them
+    // here and let onBlur decide once typing has actually stopped.
+    if (value < index.first) return
+    if (candleDateSet.has(value)) { setDateOverride(value); return }
     const dates = index.dates
     let prior: string | null = null
     for (let k = dates.length - 1; k >= 0; k--) {
       if (dates[k] <= value) { prior = dates[k]; break }
     }
     setDateOverride(prior ?? dates[0])
+  }
+
+  // Catches a value that's STILL before the dataset once the user stops typing
+  // (either a deliberate too-early pick, or they gave up mid-edit) — clamp forward
+  // to the earliest available day instead of leaving the input silently unresponsive.
+  function handleDateBlur(value: string) {
+    if (index && value && value < index.first) setDateOverride(index.dates[0])
   }
 
   function shiftDate(dir: -1 | 1) {
@@ -255,36 +277,45 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
   }
 
   function togglePlay() {
-    if (!playing && cursor >= candles.length) setCursor(1)
+    if (!playing && cursor >= cursorMax) setCursor(cursorMin)
     setPlaying(p => !p)
   }
-  function restart() { setPlaying(false); setCursor(Math.min(1, candles.length)) }
+  function restart() { setPlaying(false); setCursor(cursorMin) }
   function stepBar(delta: number) {
     setPlaying(false)
-    setCursor(c => Math.max(1, Math.min(candles.length, c + delta)))
+    setCursor(c => Math.max(cursorMin, Math.min(cursorMax, c + delta)))
   }
 
   function replayTrade(t: ReplayTrade) {
     setSelectedTradeId(t.id)
     const entryIdx = candleIdxForMin(candles, toMin(t.time))
-    setCursor(entryIdx == null ? candles.length : Math.max(1, entryIdx - 12))
+    const target = entryIdx == null ? candles.length : Math.max(1, entryIdx - 12)
+    setCursor(Math.max(cursorMin, Math.min(cursorMax, target)))
     setPlaying(false)
   }
 
   // Spoiler gate for the trade list: hide a trade's exit/outcome until playback has
-  // actually reached its exit bar. No exit_time recorded means nothing to gate on.
+  // actually reached its exit bar. No exit_time recorded means nothing to gate on, and
+  // no candles at all (failed/empty day) means there's nothing to ever play against —
+  // gate on displayCandles/displayCursor so this agrees with the chart's own reveal
+  // logic under RTH-only slicing instead of checking against the full unsliced day.
   function isExitRevealed(t: ReplayTrade): boolean {
     if (!spoilerFree) return true
     if (t.exit_time == null) return true
-    const idx = candleIdxForMin(candles, toMin(t.exit_time))
-    return idx != null && idx < Math.min(cursor, candles.length)
+    if (displayCandles.length === 0) return true
+    const idx = candleIdxForMin(displayCandles, toMin(t.exit_time))
+    return idx != null && idx < Math.min(displayCursor, displayCandles.length)
   }
 
   // Keyboard: Space play/pause, arrows step one bar — ignored while typing in a field.
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement | null)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement)?.isContentEditable) return
+      // BUTTON is excluded too — a focused control button (e.g. Play/Pause) already
+      // triggers its onClick natively on Space; without this, this window-level
+      // listener double-fires the same action (toggle-then-toggle looks like a no-op,
+      // but stepBar double-steps and restart+toggle races unpredictably).
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || (e.target as HTMLElement)?.isContentEditable) return
       if (candles.length === 0) return
       if (e.code === 'Space') { e.preventDefault(); togglePlay() }
       else if (e.code === 'ArrowRight') { e.preventDefault(); stepBar(1) }
@@ -303,6 +334,7 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
           <input
             type="date" value={date} min={index?.first} max={index?.last}
             onChange={e => pickDate(e.target.value)}
+            onBlur={e => handleDateBlur(e.target.value)}
             className="px-3 py-2 text-sm rounded-lg" style={btn}
           />
           <button onClick={() => shiftDate(1)} disabled={!index} className="p-2 rounded-lg disabled:opacity-40" style={btn}><ChevronRight size={16} /></button>
@@ -379,11 +411,11 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
               <Gauge size={14} /> {SPEEDS[speedIdx].label}
             </button>
             <span className="text-xs tabular-nums ml-auto" style={{ color: 'var(--text-muted)' }}>
-              {cursor > 0 ? candles[Math.min(cursor, candles.length) - 1][0] : '--:--'} ET · bar {Math.min(cursor, candles.length)}/{candles.length}
+              {displayCursor > 0 ? displayCandles[Math.min(displayCursor, displayCandles.length) - 1]?.[0] ?? '--:--' : '--:--'} ET · bar {Math.min(displayCursor, displayCandles.length)}/{displayCandles.length}
             </span>
           </div>
           <input
-            type="range" min={1} max={candles.length} value={Math.min(Math.max(cursor, 1), candles.length)}
+            type="range" min={cursorMin} max={cursorMax} value={Math.min(Math.max(cursor, cursorMin), cursorMax)}
             onChange={e => { setPlaying(false); setCursor(parseInt(e.target.value, 10)) }}
             className="w-full"
           />

@@ -57,17 +57,42 @@ export function tradingDate(date: string, time: string | null): string {
   if (!time) return date
   const h = parseInt(time.slice(0, 2), 10)
   if (!Number.isFinite(h) || h < 18) return date
-  const d = new Date(`${date}T00:00:00`)
-  d.setDate(d.getDate() + 1)
-  return localISO(d)
+  return shiftDateISO(date, 1)
 }
 
-// The trading day currently in progress, from a wall-clock `now`.
+// The trading day currently in progress, from a wall-clock `now`. Only valid when
+// `now`'s LOCAL clock is the trader's own — i.e. called from the browser (client
+// components). A Vercel server function's local clock is UTC, not America/New_York,
+// so calling this server-side silently computes the wrong trading day — use
+// serverCurrentTradingDate() there instead.
 export function currentTradingDate(now: Date): string {
   if (now.getHours() < 18) return localISO(now)
   const d = new Date(now)
   d.setDate(d.getDate() + 1)
   return localISO(d)
+}
+
+// Add/subtract whole days from an ISO date string using UTC-safe arithmetic — avoids
+// any dependency on the server process's local timezone (unlike `new Date(iso)` +
+// `.setDate()` + `.getFullYear()`, which read back through the local zone).
+export function shiftDateISO(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+// Server-safe equivalent of currentTradingDate() — explicitly resolves "now" in
+// America/New_York regardless of the server process's own timezone (Vercel functions
+// run in UTC), so the 6pm trading-day rollover lands on the correct ET day.
+export function serverCurrentTradingDate(): string {
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false,
+  })
+  const parts = Object.fromEntries(fmt.formatToParts(new Date()).map(p => [p.type, p.value]))
+  const date = `${parts.year}-${parts.month}-${parts.day}`
+  const hour = parseInt(parts.hour, 10) % 24 // hour12:false can render midnight as "24"
+  return hour < 18 ? date : shiftDateISO(date, 1)
 }
 
 // Dollar value of a 1-point (1.0 price unit) move for common futures contracts.
@@ -243,6 +268,15 @@ export function computeAccountStatus(
     lastTradingDay = td
   }
 
+  // EOD mode: fold the final trading day's close into the HWM — but only if that
+  // day has actually ENDED. A day still equal to the current trading day hasn't
+  // closed yet (today's run-up isn't locked in), so its pendingDayClose stays
+  // pending. Without this, a prop firm's EOD recalc from days/weeks ago never
+  // reaches the floor, understating how tight the real cushion is.
+  if (eodMode && pendingDayClose !== null && lastTradingDay !== null && lastTradingDay !== currentTradingDate(now)) {
+    hwm = Math.max(hwm, pendingDayClose)
+  }
+
   const totalPnl = equity - start
   const balance = equity
 
@@ -329,9 +363,11 @@ export function computePositionSize(
   if (riskPerContract <= 0) return null
   const uncapped = Math.floor(riskDollars / riskPerContract)
   // Cap can come from the positional arg or the settings object's maxContracts field.
-  // Floor it — a fractional max (bad settings input) must not suggest 2.5 contracts.
+  // Floor BEFORE the positivity check — flooring after it turns any max in (0, 1),
+  // e.g. a stray 0.5, into a cap of 0 contracts instead of "no cap below 1".
   const effMax = maxContracts ?? settings.maxContracts ?? null
-  const cap = effMax && effMax > 0 ? Math.floor(effMax) : null
+  const flooredMax = effMax != null ? Math.floor(effMax) : null
+  const cap = flooredMax && flooredMax > 0 ? flooredMax : null
   const contracts = cap !== null ? Math.min(uncapped, cap) : uncapped
   return {
     riskDollars: round2(riskDollars),
