@@ -31,6 +31,11 @@ export default function Header({ title }: Props) {
   }
 
   const btnStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-muted)' }
+  // Export is one shared modal everywhere, but its default selection should match
+  // where it was opened from — exporting off the Backtest page and getting only
+  // Trades+Journal (backtest unchecked) because that's the global default is exactly
+  // the confusion this caused. Same modal, context-aware starting point.
+  const onBacktestPage = pathname.startsWith('/backtest')
 
   return (
     <>
@@ -60,7 +65,14 @@ export default function Header({ title }: Props) {
         </div>
       </header>
       {showTrade && <TradeModal onClose={() => setShowTrade(false)} onSaved={() => router.refresh()} />}
-      {showExport && <ExportModal onClose={() => setShowExport(false)} />}
+      {showExport && (
+        <ExportModal
+          onClose={() => setShowExport(false)}
+          initialIncludeTrades={!onBacktestPage}
+          initialIncludeJournal={!onBacktestPage}
+          initialIncludeBacktest={onBacktestPage}
+        />
+      )}
       {showImport && <ImportModal onClose={() => setShowImport(false)} />}
     </>
   )

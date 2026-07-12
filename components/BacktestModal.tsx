@@ -10,9 +10,8 @@ interface Props {
   onClose: () => void
   onSaved?: () => void
   backtest?: BacktestTrade
-  // Passes the deleted row back rather than deleting it here — the parent owns an
-  // undo window (soft-delete: hide immediately, commit the real delete only after
-  // the window expires) so an accidental click doesn't lose data outright.
+  // Fires after the soft-delete (sets deleted_at) actually commits, passing the
+  // deleted row back so the parent can remove it from the visible list.
   onDeleted?: (deleted: BacktestTrade) => void
   // Pre-fills date/symbol when opened from Replay, so a hypothetical trade logged
   // while scrubbing a historical day lands on the day actually being looked at.
@@ -107,6 +106,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
   const [knownTags, setKnownTags] = useState<string[]>([])
   const [knownStrategies, setKnownStrategies] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [error, setError] = useState('')
   const lastFuturesPv = useRef<string | null>(null)
@@ -188,6 +188,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
   const previewValid = Number.isFinite(parseFloat(form.entry_price)) && Number.isFinite(parseFloat(form.exit_price))
 
   async function handleSave() {
+    if (deleting) return
     if (!form.symbol.trim()) { setError('Symbol is required'); return }
     const entryPrice = parseFloat(form.entry_price)
     const exitPrice = parseFloat(form.exit_price)
@@ -276,9 +277,16 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
     onClose()
   }
 
-  // No DB call here — deletion is deferred to the parent's undo window (see Props.onDeleted).
-  function handleDelete() {
-    if (!backtest || saving) return
+  // Soft-delete: sets deleted_at instead of removing the row, so it's recoverable
+  // for an hour via the Recently Deleted panel even across a tab close/reload —
+  // a client-side timer can't survive that, so the commit has to be real and
+  // server-persisted, not deferred.
+  async function handleDelete() {
+    if (!backtest || saving || deleting) return
+    setDeleting(true)
+    const { error: err } = await supabase.from('backtest_trades').update({ deleted_at: new Date().toISOString() }).eq('id', backtest.id)
+    setDeleting(false)
+    if (err) { setError(err.message); return }
     onDeleted?.(backtest)
     onClose()
   }
@@ -288,12 +296,12 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
   const sectionStyle = { borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 4 }
 
   function safeClose() {
-    if (!saving) onClose()
+    if (!saving && !deleting) onClose()
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'Escape') { safeClose() }
-    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving) { handleSave() }
+    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving && !deleting) { handleSave() }
   }
 
   return (
@@ -612,8 +620,8 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
             {isEditing && confirmDelete && (
               <div className="flex items-center gap-2">
                 <span className="text-sm" style={{ color: 'var(--text-muted)' }}>Sure?</span>
-                <button onClick={handleDelete} disabled={saving} className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--red)', color: '#fff' }}>
-                  Yes, delete
+                <button onClick={handleDelete} disabled={saving || deleting} className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--red)', color: '#fff' }}>
+                  {deleting ? 'Deleting...' : 'Yes, delete'}
                 </button>
                 <button onClick={() => setConfirmDelete(false)} className="px-4 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
                   Cancel
@@ -625,7 +633,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
             <button onClick={safeClose} className="px-5 py-2 rounded-lg text-sm transition-opacity hover:opacity-70" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
               Cancel
             </button>
-            <button onClick={handleSave} disabled={saving} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+            <button onClick={handleSave} disabled={saving || deleting} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
               {saving ? 'Saving...' : isEditing ? 'Update Backtest' : 'Save Backtest'}
             </button>
           </div>

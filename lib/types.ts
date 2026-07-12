@@ -138,6 +138,9 @@ export interface BacktestTrade {
   playbook: string | null
   notes: string | null
   created_at: string
+  // NULL = active. A timestamp marks it soft-deleted — hidden from the normal log
+  // but recoverable for 1 hour via the Recently Deleted panel.
+  deleted_at: string | null
 }
 
 export interface BacktestFormData {
