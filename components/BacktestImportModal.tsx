@@ -1,0 +1,540 @@
+'use client'
+
+import { useState, useRef } from 'react'
+import { X, Upload, AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { useRouter } from 'next/navigation'
+import { FUTURES_POINT_VALUES } from '@/lib/risk'
+import { parseCSV } from '@/lib/csv'
+
+// Parses TradingView's Strategy Tester "List of trades" export — a fundamentally
+// different shape from the live-trade importer's one-row-per-trade CSV: each trade
+// is TWO rows (an "Entry ..." row and an "Exit ..." row) sharing a "Trade number",
+// with no symbol column at all (the export is scoped to one instrument/chart).
+
+interface ParsedRow {
+  tradeNumber: string
+  date: string
+  time: string | null
+  side: string
+  entry_price: number
+  exit_price: number
+  entry_qty: number
+  exit_qty: number
+  exit_time: string | null
+  session: string | null
+  stop_loss: number | null
+  take_profit: number | null
+  mae_price: number | null
+  mfe_price: number | null
+  notes: string | null
+  statedNetPnl: number | null
+}
+
+interface ParseResult {
+  rows: ParsedRow[]
+  warnings: string[]
+  errors: string[]
+}
+
+function norm(h: string): string {
+  return h.toLowerCase().replace(/[()]/g, '').trim().replace(/\s+/g, '_')
+}
+
+function normalizeHeaders(headers: string[]): Map<string, number> {
+  const map = new Map<string, number>()
+  const aliases: Record<string, string[]> = {
+    trade_number: ['trade_number', 'trade_#', '#'],
+    type: ['type'],
+    datetime: ['date_and_time', 'date/time', 'datetime', 'date_time'],
+    signal: ['signal'],
+    price: ['price_usd', 'price'],
+    qty: ['size_qty', 'qty', 'quantity', 'contracts'],
+    net_pnl: ['net_pnl_usd', 'net_pnl', 'pnl_usd', 'net_p&l_usd', 'profit'],
+    fav_usd: ['favorable_excursion_usd', 'mfe_usd', 'favorable_excursion'],
+    adv_usd: ['adverse_excursion_usd', 'mae_usd', 'adverse_excursion'],
+  }
+  const normalized = headers.map(norm)
+  for (const [field, names] of Object.entries(aliases)) {
+    for (const name of names) {
+      const idx = normalized.indexOf(name)
+      if (idx !== -1) { map.set(field, idx); break }
+    }
+  }
+  return map
+}
+
+// "YYYY-MM-DD HH:MM" (space or 'T' separated) -> { date, time }. Assumes the export's
+// chart timezone is America/New_York, same as this app's Replay candle data — flagged
+// in the UI copy so the user can catch it if their chart used a different timezone.
+function splitDateTime(raw: string): { date: string; time: string } | null {
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})(:\d{2})?$/.exec(raw.trim())
+  if (!m) return null
+  return { date: m[1], time: `${m[2].padStart(2, '0')}:${m[3]}${m[4] ?? ''}` }
+}
+
+function num(v: string): number | null {
+  if (v === undefined || v === '') return null
+  const s = v.replace(/[$,\s]/g, '')
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) return null
+  const n = parseFloat(s)
+  return Number.isFinite(n) ? n : null
+}
+
+function parseRows(csvRows: string[][], headerMap: Map<string, number>, pointValue: number): ParseResult {
+  const warnings: string[] = []
+  const errors: string[] = []
+  const get = (row: string[], field: string): string => {
+    const idx = headerMap.get(field)
+    return idx !== undefined && idx < row.length ? row[idx] : ''
+  }
+
+  // Group by trade number — the file lists an Exit row then an Entry row for each
+  // trade (in that order), so pairing must key off "Trade number", not row position.
+  const groups = new Map<string, { row: string[]; lineNum: number }[]>()
+  const order: string[] = []
+  for (let i = 0; i < csvRows.length; i++) {
+    const row = csvRows[i]
+    const lineNum = i + 2
+    const tn = get(row, 'trade_number')
+    if (!tn) { errors.push(`Row ${lineNum}: missing trade number`); continue }
+    if (!groups.has(tn)) { groups.set(tn, []); order.push(tn) }
+    groups.get(tn)!.push({ row, lineNum })
+  }
+
+  const rows: ParsedRow[] = []
+  for (const tn of order) {
+    const entries = groups.get(tn)!
+    if (entries.length !== 2) {
+      errors.push(`Trade ${tn}: expected 2 rows (entry + exit), found ${entries.length} — skipped (partial fills/scale-ins aren't representable)`)
+      continue
+    }
+    const [a, b] = entries
+    const aType = get(a.row, 'type').toLowerCase()
+    const bType = get(b.row, 'type').toLowerCase()
+    const entryRec = aType.includes('entry') ? a : bType.includes('entry') ? b : null
+    const exitRec = aType.includes('exit') ? a : bType.includes('exit') ? b : null
+    if (!entryRec || !exitRec) {
+      errors.push(`Trade ${tn}: could not identify an entry/exit pair from Type values "${get(a.row, 'type')}" / "${get(b.row, 'type')}" — skipped`)
+      continue
+    }
+    const entryType = get(entryRec.row, 'type').toLowerCase()
+    const side = entryType.includes('short') ? 'short' : entryType.includes('long') ? 'long' : null
+    if (!side) {
+      errors.push(`Trade ${tn}: could not determine side from Type "${get(entryRec.row, 'type')}" — skipped`)
+      continue
+    }
+
+    const entryDT = splitDateTime(get(entryRec.row, 'datetime'))
+    const exitDT = splitDateTime(get(exitRec.row, 'datetime'))
+    if (!entryDT || !exitDT) {
+      errors.push(`Trade ${tn}: could not parse "Date and time" — skipped`)
+      continue
+    }
+
+    const entryPrice = num(get(entryRec.row, 'price'))
+    const exitPrice = num(get(exitRec.row, 'price'))
+    if (entryPrice == null || exitPrice == null) {
+      errors.push(`Trade ${tn}: missing/invalid price — skipped`)
+      continue
+    }
+
+    const entryQty = num(get(entryRec.row, 'qty')) ?? 1
+    const exitQty = num(get(exitRec.row, 'qty')) ?? entryQty
+    if (entryQty <= 0) {
+      errors.push(`Trade ${tn}: quantity must be greater than 0 — skipped`)
+      continue
+    }
+    if (entryQty !== exitQty) {
+      warnings.push(`Trade ${tn}: entry qty (${entryQty}) ≠ exit qty (${exitQty}); using entry qty for both`)
+    }
+
+    // Overnight detection — the same-day validation in BacktestModal would otherwise
+    // reject an exit time that's numerically "before" the entry time.
+    const session = exitDT.date !== entryDT.date ? 'overnight' : null
+
+    // Adverse/Favorable excursion arrive as DOLLAR amounts already scaled by qty —
+    // divide back out to points, then apply directionally to recover a PRICE level
+    // (this app stores MAE/MFE as prices reached, not dollars).
+    const favUsd = num(get(entryRec.row, 'fav_usd'))
+    const advUsdRaw = num(get(entryRec.row, 'adv_usd'))
+    const advUsd = advUsdRaw != null ? Math.abs(advUsdRaw) : null
+    const isLong = side === 'long'
+    // A genuinely zero excursion is a real, meaningful value (the trade never moved
+    // against/in-favor at all) — only a missing column should produce null, not a
+    // parsed 0. Dropping true zeros here would silently discard that "never wiggled"
+    // information as if the column had been absent.
+    const mfe_price = favUsd != null
+      ? parseFloat((isLong ? entryPrice + favUsd / (entryQty * pointValue) : entryPrice - favUsd / (entryQty * pointValue)).toFixed(2))
+      : null
+    const mae_price = advUsd != null
+      ? parseFloat((isLong ? entryPrice - advUsd / (entryQty * pointValue) : entryPrice + advUsd / (entryQty * pointValue)).toFixed(2))
+      : null
+
+    // The exit Signal often names the bracket leg that closed the trade — cheap to
+    // recover the actual stop/target price from it when unambiguous.
+    const exitSignal = get(exitRec.row, 'signal')
+    const exitSignalLower = exitSignal.toLowerCase()
+    const take_profit = exitSignalLower.includes('take profit') || exitSignalLower.includes('target') ? exitPrice : null
+    const stop_loss = exitSignalLower.includes('stop') ? exitPrice : null
+
+    const entrySignal = get(entryRec.row, 'signal')
+    const notes = [entrySignal && `Entry: ${entrySignal}`, exitSignal && `Exit: ${exitSignal}`].filter(Boolean).join('. ') || null
+
+    rows.push({
+      tradeNumber: tn,
+      date: entryDT.date,
+      time: entryDT.time,
+      side,
+      entry_price: entryPrice,
+      exit_price: exitPrice,
+      entry_qty: entryQty,
+      exit_qty: entryQty,
+      exit_time: exitDT.time,
+      session,
+      stop_loss,
+      take_profit,
+      mae_price,
+      mfe_price,
+      notes,
+      statedNetPnl: num(get(entryRec.row, 'net_pnl')),
+    })
+  }
+
+  return { rows, warnings, errors }
+}
+
+function computePnl(row: ParsedRow, pointValue: number): { gross: number; net: number } {
+  const gross = row.side === 'long'
+    ? (row.exit_price - row.entry_price) * row.exit_qty * pointValue
+    : (row.entry_price - row.exit_price) * row.exit_qty * pointValue
+  return { gross: Math.round(gross * 100) / 100, net: Math.round(gross * 100) / 100 }
+}
+
+// Best-effort symbol guess from the export filename (TradingView exports carry no
+// symbol column) — e.g. "Replay_Trading_CME_MINI_MNQ1_20260712.csv" -> "MNQ".
+function guessSymbol(filename: string): string {
+  const tokens = filename.replace(/\.[^.]+$/, '').split(/[^A-Za-z0-9]+/)
+  for (const t of tokens) {
+    const root = t.toUpperCase().replace(/\d+$/, '')
+    if (root && FUTURES_POINT_VALUES[root] != null) return root
+  }
+  return 'MNQ'
+}
+
+export default function BacktestImportModal({ onClose }: { onClose: () => void }) {
+  const supabase = createClient()
+  const router = useRouter()
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [csvRows, setCsvRows] = useState<string[][] | null>(null)
+  const [headerMap, setHeaderMap] = useState<Map<string, number> | null>(null)
+  const [symbol, setSymbol] = useState('MNQ')
+  const [pointValue, setPointValue] = useState('2')
+  const [importing, setImporting] = useState(false)
+  const [done, setDone] = useState<{ count: number; dupes: number } | null>(null)
+  const [error, setError] = useState('')
+  const [skipDuplicates, setSkipDuplicates] = useState(true)
+
+  const pv = parseFloat(pointValue) || 1
+  const parsed: ParseResult | null = csvRows && headerMap ? parseRows(csvRows, headerMap, pv) : null
+
+  function processFile(file: File) {
+    setError('')
+    setCsvRows(null)
+    setHeaderMap(null)
+    const guessed = guessSymbol(file.name)
+    setSymbol(guessed)
+    setPointValue(String(FUTURES_POINT_VALUES[guessed] ?? 2))
+    const reader = new FileReader()
+    reader.onload = () => {
+      const text = reader.result as string
+      const rows = parseCSV(text)
+      if (rows.length < 2) { setError('CSV must have a header row and at least one data row'); return }
+      const headers = rows[0]
+      const hMap = normalizeHeaders(headers)
+      if (!hMap.has('trade_number') || !hMap.has('type') || !hMap.has('datetime') || !hMap.has('price')) {
+        setError('This doesn’t look like a TradingView "List of trades" export — missing Trade number / Type / Date and time / Price columns.')
+        return
+      }
+      setHeaderMap(hMap)
+      setCsvRows(rows.slice(1))
+    }
+    reader.readAsText(file)
+  }
+
+  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    processFile(file)
+  }
+
+  async function handleImport() {
+    if (!parsed || parsed.rows.length === 0) return
+    if (!symbol.trim()) { setError('Symbol is required'); return }
+    setImporting(true)
+    setError('')
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { setError('Not authenticated'); setImporting(false); return }
+
+    const dupKey = (t: { date: string; time: string | null; side: string; entry_price: number; exit_price: number; exit_qty: number }) =>
+      `${t.date}|${(t.time ?? '').slice(0, 5)}|${symbol.toUpperCase()}|${t.side}|${Number(t.entry_price)}|${Number(t.exit_price)}|${Number(t.exit_qty)}`
+    let importRows = parsed.rows
+    let dupCount = 0
+    if (skipDuplicates) {
+      const sortedDates = parsed.rows.map(r => r.date).sort()
+      const existingKeys = new Set<string>()
+      const PAGE = 1000
+      let offset = 0
+      for (;;) {
+        const { data: existing, error: exErr } = await supabase
+          .from('backtest_trades')
+          .select('date, time, side, entry_price, exit_price, exit_qty')
+          .eq('user_id', user.id)
+          .eq('symbol', symbol.toUpperCase())
+          .gte('date', sortedDates[0])
+          .lte('date', sortedDates[sortedDates.length - 1])
+          .range(offset, offset + PAGE - 1)
+        if (exErr) { setError(`Could not check for duplicates: ${exErr.message}`); setImporting(false); return }
+        const rows = existing ?? []
+        for (const r of rows) existingKeys.add(dupKey(r))
+        if (rows.length < PAGE) break
+        offset += PAGE
+      }
+      importRows = parsed.rows.filter(r => {
+        const k = dupKey(r)
+        if (existingKeys.has(k)) return false
+        existingKeys.add(k)
+        return true
+      })
+      dupCount = parsed.rows.length - importRows.length
+      if (importRows.length === 0) {
+        setImporting(false)
+        setDone({ count: 0, dupes: dupCount })
+        return
+      }
+    }
+
+    const payloads = importRows.map(row => {
+      const { gross, net } = computePnl(row, pv)
+      return {
+        user_id: user.id,
+        date: row.date,
+        time: row.time,
+        symbol: symbol.toUpperCase(),
+        asset_type: 'futures',
+        side: row.side,
+        entry_price: row.entry_price,
+        entry_qty: row.entry_qty,
+        exit_price: row.exit_price,
+        exit_qty: row.exit_qty,
+        fees: 0,
+        point_value: pv,
+        gross_pnl: gross,
+        net_pnl: net,
+        stop_loss: row.stop_loss,
+        take_profit: row.take_profit,
+        mae_price: row.mae_price,
+        mfe_price: row.mfe_price,
+        exit_time: row.exit_time,
+        session: row.session,
+        notes: row.notes,
+      }
+    })
+
+    const insertedIds: string[] = []
+    for (let i = 0; i < payloads.length; i += 100) {
+      const chunk = payloads.slice(i, i + 100)
+      const { data: ins, error: err } = await supabase.from('backtest_trades').insert(chunk).select('id')
+      if (err) {
+        let rollbackNote = ''
+        if (insertedIds.length > 0) {
+          let rollbackFailed = false
+          for (let j = 0; j < insertedIds.length; j += 100) {
+            const { error: delErr } = await supabase.from('backtest_trades').delete().in('id', insertedIds.slice(j, j + 100))
+            if (delErr) { rollbackFailed = true; break }
+          }
+          rollbackNote = rollbackFailed
+            ? ` WARNING: ${insertedIds.length} rows were already imported and could not be removed — do NOT re-import the full file.`
+            : ` The ${insertedIds.length} rows imported before the error were removed — fix the file and re-import it whole.`
+        }
+        setError(`Import failed: ${err.message}.${rollbackNote}`)
+        setImporting(false)
+        return
+      }
+      insertedIds.push(...(ins ?? []).map(r => r.id))
+    }
+
+    setImporting(false)
+    setDone({ count: insertedIds.length, dupes: dupCount })
+    router.refresh()
+  }
+
+  const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+  const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
+  const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }} onClick={onClose}>
+      <div className="relative flex flex-col w-full max-w-2xl max-h-[85vh] rounded-xl overflow-hidden" style={cardStyle} onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 py-4 shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
+          <h2 className="font-semibold text-lg flex items-center gap-2"><Upload size={18} /> Import Backtest Trades</h2>
+          <button onClick={onClose} className="p-1 rounded hover:opacity-70"><X size={18} /></button>
+        </div>
+
+        <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4">
+          {done ? (
+            <div className="flex flex-col items-center py-8 text-center">
+              <CheckCircle2 size={48} style={{ color: done.count > 0 ? 'var(--green)' : '#facc15' }} />
+              <h3 className="text-lg font-semibold mt-4">Imported {done.count} backtest trades</h3>
+              <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
+                {done.dupes > 0
+                  ? `${done.dupes} row${done.dupes > 1 ? 's' : ''} skipped — already in your backtest log (same date, time, side, prices & qty).`
+                  : 'Your backtest log has been updated.'}
+              </p>
+              <button onClick={onClose} className="mt-6 px-6 py-2 rounded-lg text-sm font-semibold" style={{ background: '#60a5fa', color: '#000' }}>
+                Done
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="space-y-2">
+                <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                  Upload a TradingView Strategy Tester &quot;List of trades&quot; CSV export (paired Entry/Exit rows per trade number).
+                  These import as backtest trades — kept fully separate from your live prop-eval log.
+                </p>
+                <div
+                  className="flex flex-col items-center justify-center py-8 rounded-xl cursor-pointer transition-opacity hover:opacity-80"
+                  style={{ background: 'var(--bg)', border: '2px dashed var(--border)' }}
+                  onClick={() => fileRef.current?.click()}
+                  onDragOver={e => e.preventDefault()}
+                  onDrop={e => { e.preventDefault(); const file = e.dataTransfer.files?.[0]; if (file) processFile(file) }}
+                >
+                  <Upload size={24} style={{ color: 'var(--text-muted)' }} />
+                  <p className="text-sm mt-2 font-semibold">Click to select CSV file</p>
+                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>or drag and drop</p>
+                </div>
+                <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={handleFile} />
+              </div>
+
+              {csvRows && (
+                <>
+                  {/* No symbol column in this export format — must be set explicitly */}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Symbol (not in the export — set it here)</label>
+                      <input value={symbol} onChange={e => {
+                        const v = e.target.value
+                        setSymbol(v)
+                        const preset = FUTURES_POINT_VALUES[v.toUpperCase()]
+                        if (preset) setPointValue(String(preset))
+                      }} placeholder="e.g. MNQ" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Point Value ($)</label>
+                      <input type="number" step="0.01" value={pointValue} onChange={e => setPointValue(e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
+                    </div>
+                  </div>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    Assumes trade times in the export are America/New_York (this app&apos;s Replay timezone) — check the times below if your TradingView chart used a different timezone.
+                  </p>
+                </>
+              )}
+
+              {parsed && (
+                <>
+                  {parsed.errors.length > 0 && (
+                    <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(248,113,113,0.1)', border: '1px solid var(--red)' }}>
+                      <p className="text-sm font-semibold flex items-center gap-1.5" style={{ color: 'var(--red)' }}>
+                        <AlertTriangle size={14} /> {parsed.errors.length} trades skipped
+                      </p>
+                      <div className="text-xs space-y-0.5 max-h-24 overflow-y-auto" style={{ color: 'var(--text-muted)' }}>
+                        {parsed.errors.slice(0, 10).map((e, i) => <p key={i}>{e}</p>)}
+                        {parsed.errors.length > 10 && <p>…and {parsed.errors.length - 10} more</p>}
+                      </div>
+                    </div>
+                  )}
+
+                  {(() => {
+                    // Cross-check our recomputed P&L against the CSV's own stated value —
+                    // a material mismatch almost always means the point value is wrong.
+                    const mismatches = parsed.rows.filter(r => {
+                      if (r.statedNetPnl == null) return false
+                      const { net } = computePnl(r, pv)
+                      return Math.abs(net - r.statedNetPnl) > Math.max(1, Math.abs(r.statedNetPnl) * 0.05)
+                    })
+                    if (mismatches.length === 0) return null
+                    return (
+                      <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(250,204,21,0.1)', border: '1px solid #facc15' }}>
+                        <p className="text-sm font-semibold flex items-center gap-1.5" style={{ color: '#facc15' }}>
+                          <AlertTriangle size={14} /> {mismatches.length} trade{mismatches.length > 1 ? 's' : ''} don&apos;t match the CSV&apos;s stated P&amp;L
+                        </p>
+                        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                          Trade {mismatches[0].tradeNumber}: CSV says {fmt(mismatches[0].statedNetPnl!)}, computed {fmt(computePnl(mismatches[0], pv).net)} at ${pv}/point — double-check the point value above.
+                        </p>
+                      </div>
+                    )
+                  })()}
+
+                  {parsed.rows.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-sm font-semibold">{parsed.rows.length} backtest trades ready to import</p>
+                      <div className="rounded-lg overflow-x-auto" style={{ border: '1px solid var(--border)' }}>
+                        <table className="w-full text-xs min-w-[600px]">
+                          <thead>
+                            <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                              {['Date', 'Time', 'Side', 'Entry', 'Exit', 'Qty', 'Net P&L'].map(h => (
+                                <th key={h} className="px-3 py-2 text-left" style={{ color: 'var(--text-muted)' }}>{h}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {parsed.rows.slice(0, 20).map((r, i) => {
+                              const { net } = computePnl(r, pv)
+                              return (
+                                <tr key={i} style={{ borderBottom: '1px solid var(--border)' }}>
+                                  <td className="px-3 py-2">{r.date}</td>
+                                  <td className="px-3 py-2 tabular-nums">{r.time}{r.exit_time ? `→${r.exit_time}` : ''}</td>
+                                  <td className="px-3 py-2 uppercase" style={{ color: r.side === 'long' ? 'var(--green)' : 'var(--red)' }}>{r.side}</td>
+                                  <td className="px-3 py-2">${r.entry_price}</td>
+                                  <td className="px-3 py-2">${r.exit_price}</td>
+                                  <td className="px-3 py-2">{r.exit_qty}</td>
+                                  <td className="px-3 py-2 font-semibold" style={{ color: net >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmt(net)}</td>
+                                </tr>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                        {parsed.rows.length > 20 && (
+                          <p className="text-xs text-center py-2" style={{ color: 'var(--text-muted)' }}>
+                            …and {parsed.rows.length - 20} more rows
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {error && <p className="text-sm" style={{ color: 'var(--red)' }}>{error}</p>}
+            </>
+          )}
+        </div>
+
+        {!done && (
+          <div className="flex items-center gap-3 px-6 py-4 shrink-0" style={{ borderTop: '1px solid var(--border)' }}>
+            <label className="flex items-center gap-2 text-xs cursor-pointer select-none mr-auto" style={{ color: 'var(--text-muted)' }}>
+              <input type="checkbox" checked={skipDuplicates} onChange={e => setSkipDuplicates(e.target.checked)} />
+              Skip rows already in my backtest log
+            </label>
+            <button onClick={onClose} className="px-5 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>Cancel</button>
+            <button onClick={handleImport} disabled={importing || !parsed || parsed.rows.length === 0}
+              className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: '#60a5fa', color: '#000' }}>
+              {importing ? 'Importing...' : `Import ${parsed?.rows.length ?? 0} Trades`}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -5,6 +5,7 @@ import { X, Upload, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 import { FUTURES_POINT_VALUES } from '@/lib/risk'
+import { parseCSV } from '@/lib/csv'
 
 interface ParsedRow {
   line: number // original CSV line number, for actionable error messages
@@ -36,36 +37,6 @@ interface ParseResult {
   rows: ParsedRow[]
   warnings: string[]
   errors: string[]
-}
-
-function parseCSV(text: string): string[][] {
-  // Strip a leading UTF-8 BOM — Excel/Sheets prepend it, and it otherwise glues
-  // onto the first header ("﻿date") so the date column never matches.
-  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1)
-  const rows: string[][] = []
-  let row: string[] = []
-  let cell = ''
-  let inQuote = false
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]
-    if (inQuote) {
-      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++ }
-      else if (c === '"') inQuote = false
-      else cell += c
-    } else {
-      if (c === '"') inQuote = true
-      else if (c === ',') { row.push(cell.trim()); cell = '' }
-      else if (c === '\n' || c === '\r') {
-        if (c === '\r' && text[i + 1] === '\n') i++
-        row.push(cell.trim()); cell = ''
-        if (row.some(c => c !== '')) rows.push(row)
-        row = []
-      } else cell += c
-    }
-  }
-  row.push(cell.trim())
-  if (row.some(c => c !== '')) rows.push(row)
-  return rows
 }
 
 const VALID_ASSET_TYPES = ['options', 'futures', 'stocks', 'crypto', 'bets']

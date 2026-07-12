@@ -1,10 +1,11 @@
 'use client'
 
 import { useState, useMemo } from 'react'
-import { Plus, FlaskConical } from 'lucide-react'
+import { Plus, FlaskConical, Upload } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import type { BacktestTrade, AssetType, Side } from '@/lib/types'
 import BacktestModal from '@/components/BacktestModal'
+import BacktestImportModal from '@/components/BacktestImportModal'
 
 const DAILY_GOAL = 5
 const PERIODS = ['Today', 'Week', 'Month', 'All'] as const
@@ -40,6 +41,7 @@ export default function BacktestClient({ backtests }: { backtests: BacktestTrade
   // Captured once — the purity rule bans new Date()/Date.now() during render.
   const [today] = useState(() => localISO(new Date()))
   const [showModal, setShowModal] = useState(false)
+  const [showImport, setShowImport] = useState(false)
   const [editRow, setEditRow] = useState<BacktestTrade | null>(null)
   const [period, setPeriod] = useState<Period>('Today')
   const [symbol, setSymbol] = useState('')
@@ -80,9 +82,14 @@ export default function BacktestClient({ backtests }: { backtests: BacktestTrade
             Hypothetical trades against historical data — kept fully separate from your live prop-eval journal.
           </p>
         </div>
-        <button onClick={() => setShowModal(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold" style={{ background: '#60a5fa', color: '#000' }}>
-          <Plus size={14} /> Log Backtest Trade
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={() => setShowImport(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+            <Upload size={14} /> Import CSV
+          </button>
+          <button onClick={() => setShowModal(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold" style={{ background: '#60a5fa', color: '#000' }}>
+            <Plus size={14} /> Log Backtest Trade
+          </button>
+        </div>
       </div>
 
       {/* Daily goal */}
@@ -222,6 +229,7 @@ export default function BacktestClient({ backtests }: { backtests: BacktestTrade
           onDeleted={() => { setEditRow(null); router.refresh() }}
         />
       )}
+      {showImport && <BacktestImportModal onClose={() => setShowImport(false)} />}
     </div>
   )
 }
