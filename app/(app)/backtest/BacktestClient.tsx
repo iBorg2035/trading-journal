@@ -17,12 +17,16 @@ function localISO(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-function filterByPeriod(rows: BacktestTrade[], period: Period): BacktestTrade[] {
-  const now = new Date()
-  const today = localISO(now)
+// `today` is passed in (already captured once via a lazy useState initializer),
+// not read here — this runs inside a useMemo during render, and reading the
+// wall clock there is the same purity hazard the mount-time capture exists to avoid.
+// new Date(todayISO) below is fine: it's deterministic given a fixed string, not a
+// read of "now".
+function filterByPeriod(rows: BacktestTrade[], period: Period, today: string): BacktestTrade[] {
   if (period === 'Today') return rows.filter(t => t.date === today)
   if (period === 'Week') {
-    const start = new Date(now); start.setDate(now.getDate() - now.getDay())
+    const start = new Date(`${today}T00:00:00`)
+    start.setDate(start.getDate() - start.getDay())
     return rows.filter(t => t.date >= localISO(start))
   }
   if (period === 'Month') return rows.filter(t => t.date.startsWith(today.slice(0, 7)))
@@ -47,12 +51,12 @@ export default function BacktestClient({ backtests }: { backtests: BacktestTrade
   const goalPct = Math.min(1, loggedToday / DAILY_GOAL)
 
   const filtered = useMemo(() => {
-    let t = filterByPeriod(backtests, period)
+    let t = filterByPeriod(backtests, period, today)
     if (symbol.trim()) t = t.filter(x => x.symbol.toLowerCase().includes(symbol.toLowerCase()))
     if (assetType !== 'All') t = t.filter(x => x.asset_type === assetType)
     if (side !== 'All') t = t.filter(x => x.side === side)
     return t
-  }, [backtests, period, symbol, assetType, side])
+  }, [backtests, period, symbol, assetType, side, today])
 
   const netPnl = filtered.reduce((s, t) => s + t.net_pnl, 0)
   const wins = filtered.filter(t => t.net_pnl > 0).length
