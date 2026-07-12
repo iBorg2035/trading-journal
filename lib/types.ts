@@ -104,6 +104,69 @@ export interface JournalScreenshot {
   created_at: string
 }
 
+// A backtest is a hypothetical trade against historical data — no real money, and
+// always evaluated with hindsight, so (unlike Trade) there's no "still open" state:
+// entry AND exit are both required from the start. Kept as a separate type/table
+// entirely, not a flag on Trade, so it can never reach the live Risk/Analytics math.
+export interface BacktestTrade {
+  id: string
+  user_id: string
+  date: string
+  time: string | null
+  symbol: string
+  asset_type: AssetType
+  side: Side
+  option_type: OptionType | null
+  strike: number | null
+  expiration: string | null
+  entry_price: number
+  entry_qty: number
+  exit_price: number
+  exit_qty: number
+  fees: number
+  point_value: number
+  gross_pnl: number
+  net_pnl: number
+  stop_loss: number | null
+  take_profit: number | null
+  mae_price: number | null
+  mfe_price: number | null
+  exit_time: string | null
+  session: Session | null
+  setup_tags: string | null
+  strategy: string | null
+  playbook: string | null
+  notes: string | null
+  created_at: string
+}
+
+export interface BacktestFormData {
+  date: string
+  time: string
+  symbol: string
+  asset_type: AssetType
+  side: Side
+  option_type: OptionType
+  strike: string
+  expiration: string
+  entry_price: string
+  entry_qty: string
+  exit_price: string
+  exit_qty: string
+  fees: string
+  point_value: string
+  stop_loss: string
+  take_profit: string
+  mae_price: string
+  mfe_price: string
+  exit_time: string
+  session: Session | ''
+  setup_tags: string
+  strategy: string
+  playbook: string
+  notes: string
+}
+
 export interface TradeFormData {
   date: string
   time: string

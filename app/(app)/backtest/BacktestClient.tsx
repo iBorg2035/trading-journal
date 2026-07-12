@@ -1,0 +1,223 @@
+'use client'
+
+import { useState, useMemo } from 'react'
+import { Plus, FlaskConical } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import type { BacktestTrade, AssetType, Side } from '@/lib/types'
+import BacktestModal from '@/components/BacktestModal'
+
+const DAILY_GOAL = 5
+const PERIODS = ['Today', 'Week', 'Month', 'All'] as const
+type Period = typeof PERIODS[number]
+
+// Local-date string — backtesting isn't gated by market hours, so plain calendar
+// date (the client's own) is the right "day" boundary here, unlike the live trades
+// pages which bucket by trading day.
+function localISO(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function filterByPeriod(rows: BacktestTrade[], period: Period): BacktestTrade[] {
+  const now = new Date()
+  const today = localISO(now)
+  if (period === 'Today') return rows.filter(t => t.date === today)
+  if (period === 'Week') {
+    const start = new Date(now); start.setDate(now.getDate() - now.getDay())
+    return rows.filter(t => t.date >= localISO(start))
+  }
+  if (period === 'Month') return rows.filter(t => t.date.startsWith(today.slice(0, 7)))
+  return rows
+}
+
+const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+
+export default function BacktestClient({ backtests }: { backtests: BacktestTrade[] }) {
+  const router = useRouter()
+  // Captured once — the purity rule bans new Date()/Date.now() during render.
+  const [today] = useState(() => localISO(new Date()))
+  const [showModal, setShowModal] = useState(false)
+  const [editRow, setEditRow] = useState<BacktestTrade | null>(null)
+  const [period, setPeriod] = useState<Period>('Today')
+  const [symbol, setSymbol] = useState('')
+  const [assetType, setAssetType] = useState<AssetType | 'All'>('All')
+  const [side, setSide] = useState<Side | 'All'>('All')
+
+  const loggedToday = useMemo(() => backtests.filter(t => t.date === today).length, [backtests, today])
+  const goalHit = loggedToday >= DAILY_GOAL
+  const goalPct = Math.min(1, loggedToday / DAILY_GOAL)
+
+  const filtered = useMemo(() => {
+    let t = filterByPeriod(backtests, period)
+    if (symbol.trim()) t = t.filter(x => x.symbol.toLowerCase().includes(symbol.toLowerCase()))
+    if (assetType !== 'All') t = t.filter(x => x.asset_type === assetType)
+    if (side !== 'All') t = t.filter(x => x.side === side)
+    return t
+  }, [backtests, period, symbol, assetType, side])
+
+  const netPnl = filtered.reduce((s, t) => s + t.net_pnl, 0)
+  const wins = filtered.filter(t => t.net_pnl > 0).length
+  const winRate = filtered.length ? ((wins / filtered.length) * 100).toFixed(1) : '0.0'
+  const avgPnl = filtered.length ? netPnl / filtered.length : 0
+
+  const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
+  const selectStyle = { ...inputStyle, appearance: 'none' as const }
+  const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
+
+  return (
+    <div className="space-y-4">
+      {/* Title row */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-xl font-semibold flex items-center gap-2">
+            <FlaskConical size={20} style={{ color: '#60a5fa' }} />
+            Backtest Log
+          </h2>
+          <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+            Hypothetical trades against historical data — kept fully separate from your live prop-eval journal.
+          </p>
+        </div>
+        <button onClick={() => setShowModal(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold" style={{ background: '#60a5fa', color: '#000' }}>
+          <Plus size={14} /> Log Backtest Trade
+        </button>
+      </div>
+
+      {/* Daily goal */}
+      <div className="rounded-xl p-5" style={cardStyle}>
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-sm font-semibold">Today&apos;s goal</span>
+          <span className="text-sm font-semibold" style={{ color: goalHit ? 'var(--green)' : 'var(--text-muted)' }}>
+            {loggedToday} of {DAILY_GOAL}{goalHit ? ' — done!' : ''}
+          </span>
+        </div>
+        <div className="h-2.5 rounded-full overflow-hidden" style={{ background: 'var(--bg)' }}>
+          <div className="h-full rounded-full transition-all" style={{ width: `${goalPct * 100}%`, background: goalHit ? 'var(--green)' : '#60a5fa' }} />
+        </div>
+        {!goalHit && (
+          <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>
+            {DAILY_GOAL - loggedToday} more to hit your daily backtesting goal.
+          </p>
+        )}
+      </div>
+
+      {/* Filters */}
+      <div className="rounded-xl p-5 space-y-4" style={cardStyle}>
+        <div className="flex flex-wrap gap-4 items-end">
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Period</label>
+            <div className="flex gap-1">
+              {PERIODS.map(p => (
+                <button key={p} onClick={() => setPeriod(p)}
+                  className="px-3 py-1.5 rounded-lg text-sm transition-colors"
+                  style={{ background: period === p ? '#60a5fa' : 'var(--bg)', color: period === p ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Symbol</label>
+            <input value={symbol} onChange={e => setSymbol(e.target.value)} placeholder="e.g. MNQ" className="px-3 py-1.5 text-sm w-32" style={inputStyle} />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Asset Type</label>
+            <select value={assetType} onChange={e => setAssetType(e.target.value as AssetType | 'All')} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
+              <option>All</option>
+              {(['options', 'futures', 'stocks', 'crypto', 'bets'] as AssetType[]).map(t => <option key={t} value={t} className="capitalize">{t}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Side</label>
+            <select value={side} onChange={e => setSide(e.target.value as Side | 'All')} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
+              <option>All</option>
+              <option value="long">Long</option>
+              <option value="short">Short</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Stats row */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-px rounded-xl overflow-hidden" style={{ border: '1px solid var(--border)' }}>
+        {[
+          { label: 'Backtests', value: String(filtered.length), color: 'var(--text)' },
+          { label: 'Net P&L', value: fmt(netPnl), color: netPnl >= 0 ? 'var(--green)' : 'var(--red)' },
+          { label: 'Win Rate', value: `${winRate}%`, color: parseFloat(winRate) >= 50 ? 'var(--green)' : 'var(--red)' },
+          { label: 'Avg P&L', value: fmt(avgPnl), color: avgPnl >= 0 ? 'var(--green)' : 'var(--red)' },
+        ].map(s => (
+          <div key={s.label} className="px-5 py-4 text-center" style={{ background: 'var(--bg-card)' }}>
+            <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>{s.label}</p>
+            <p className="font-semibold" style={{ color: s.color }}>{s.value}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Table */}
+      <div className="rounded-xl overflow-x-auto" style={cardStyle}>
+        {filtered.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-20 text-center">
+            {backtests.length > 0 ? (
+              <>
+                <p className="font-semibold mb-1">No backtests match these filters</p>
+                <button onClick={() => { setPeriod('All'); setSymbol(''); setAssetType('All'); setSide('All') }} className="text-sm underline" style={{ color: 'var(--text-muted)' }}>
+                  Clear filters
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="font-semibold mb-1">No backtests logged yet</p>
+                <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                  Log a hypothetical trade from a historical setup — try starting from the Replay page.
+                </p>
+              </>
+            )}
+          </div>
+        ) : (
+          <table className="w-full text-sm min-w-[680px]">
+            <thead>
+              <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                {['Date', 'Symbol', 'Side', 'Entry', 'Exit', 'Qty', 'Net P&L', 'Result', 'Strategy'].map(h => (
+                  <th key={h} className="px-4 py-3 text-left text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map(t => {
+                const win = t.net_pnl > 0
+                const be = t.net_pnl === 0
+                return (
+                  <tr key={t.id} style={{ borderBottom: '1px solid var(--border)', cursor: 'pointer' }} className="hover:opacity-80" onClick={() => setEditRow(t)}>
+                    <td className="px-4 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>{t.date}</td>
+                    <td className="px-4 py-3 font-semibold">{t.symbol}</td>
+                    <td className="px-4 py-3">
+                      <span className="text-xs font-semibold uppercase" style={{ color: t.side === 'long' ? 'var(--green)' : 'var(--red)' }}>{t.side}</span>
+                    </td>
+                    <td className="px-4 py-3">${t.entry_price}</td>
+                    <td className="px-4 py-3">${t.exit_price}</td>
+                    <td className="px-4 py-3" style={{ color: 'var(--text-muted)' }}>{t.entry_qty}</td>
+                    <td className="px-4 py-3 font-semibold" style={{ color: win ? 'var(--green)' : be ? 'var(--text)' : 'var(--red)' }}>{fmt(t.net_pnl)}</td>
+                    <td className="px-4 py-3">
+                      <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: win ? 'var(--green-bg)' : be ? 'var(--bg-hover)' : 'var(--red-bg)', color: win ? 'var(--green)' : be ? 'var(--text)' : 'var(--red)' }}>
+                        {win ? 'WIN' : be ? 'BE' : 'LOSS'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>{t.strategy || '—'}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {showModal && <BacktestModal onClose={() => setShowModal(false)} onSaved={() => router.refresh()} />}
+      {editRow && (
+        <BacktestModal
+          backtest={editRow}
+          onClose={() => setEditRow(null)}
+          onSaved={() => { setEditRow(null); router.refresh() }}
+          onDeleted={() => { setEditRow(null); router.refresh() }}
+        />
+      )}
+    </div>
+  )
+}
