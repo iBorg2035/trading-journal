@@ -1,7 +1,8 @@
 'use client'
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Play, Pause, RotateCcw, ChevronLeft, ChevronRight, Gauge, SkipBack, SkipForward, EyeOff, Clock } from 'lucide-react'
+import { Play, Pause, RotateCcw, ChevronLeft, ChevronRight, Gauge, SkipBack, SkipForward, EyeOff, Clock, FlaskConical } from 'lucide-react'
+import BacktestModal from '@/components/BacktestModal'
 
 // One OHLCV candle, stored compactly as a tuple in the static month files:
 // [ "HH:MM" (ET), open, high, low, close, volume, ma50, ma200 ]
@@ -101,6 +102,9 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
   // RTH-only: files span the full 24h session, so 9:30-4:00 (where almost all day
   // trades happen) is squeezed into a fraction of the chart width by default.
   const [rthOnly, setRthOnly] = useState(false)
+  // Log a hypothetical trade against the day currently being scrubbed — the natural
+  // place to backtest a setup is right where you're looking at the historical chart.
+  const [showBacktestModal, setShowBacktestModal] = useState(false)
 
   // Map, not a plain object — a Map's iteration order lets a re-set key jump to the
   // end, so re-`set`ting a touched entry turns insertion order into true LRU order
@@ -366,6 +370,12 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
           {index ? `MNQ · 5-min · ${index.first} → ${index.last}` : indexError || 'Loading price data…'}
         </span>
 
+        <button onClick={() => setShowBacktestModal(true)} disabled={!date}
+          className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold disabled:opacity-40"
+          style={{ background: '#60a5fa', color: '#000' }}>
+          <FlaskConical size={13} /> Log Backtest Trade
+        </button>
+
         <div className="flex items-center gap-4 ml-auto text-xs" style={{ color: 'var(--text-muted)' }}>
           <label className="flex items-center gap-1.5 cursor-pointer select-none">
             <input type="checkbox" checked={spoilerFree} onChange={e => setSpoilerFree(e.target.checked)} />
@@ -468,6 +478,15 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
 
       {dayTrades.length === 0 && candles.length > 0 && !dayError && (
         <p className="text-sm text-center" style={{ color: 'var(--text-muted)' }}>No journaled trades on this date — exploring price action only.</p>
+      )}
+
+      {showBacktestModal && (
+        <BacktestModal
+          initialDate={date}
+          initialSymbol={index?.symbol ?? 'MNQ'}
+          onClose={() => setShowBacktestModal(false)}
+          onSaved={() => setShowBacktestModal(false)}
+        />
       )}
     </div>
   )
