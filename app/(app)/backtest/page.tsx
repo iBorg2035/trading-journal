@@ -20,7 +20,7 @@ export default async function BacktestPage() {
   await supabase.from('backtest_trades').delete().eq('user_id', user!.id).not('deleted_at', 'is', null).lt('deleted_at', oneHourAgo)
 
   // Entirely separate table from `trades` — never touches the live prop-eval data.
-  const { data: backtests } = await supabase
+  const { data: backtests, error: backtestsErr } = await supabase
     .from('backtest_trades')
     .select('*')
     .eq('user_id', user!.id)
@@ -30,7 +30,7 @@ export default async function BacktestPage() {
     .order('created_at', { ascending: false })
     .limit(5000)
 
-  const { data: recentlyDeleted } = await supabase
+  const { data: recentlyDeleted, error: recentErr } = await supabase
     .from('backtest_trades')
     .select('*')
     .eq('user_id', user!.id)
@@ -39,10 +39,21 @@ export default async function BacktestPage() {
     .order('deleted_at', { ascending: false })
     .limit(200)
 
+  // A failed query and "zero trades" must never look the same — the trades are
+  // still in the database either way, but silently rendering an empty list reads
+  // as "my data is gone" when it's actually a query error (e.g. a migration that
+  // hasn't been run yet, so a column this query filters on doesn't exist).
+  const loadError = backtestsErr?.message ?? recentErr?.message ?? null
+
   return (
     <>
       <Header title="Backtest" />
       <div className="flex-1 overflow-y-auto p-8">
+        {loadError && (
+          <div className="mb-4 px-4 py-3 rounded-lg text-sm" style={{ background: 'rgba(248,113,113,0.1)', border: '1px solid var(--red)', color: 'var(--red)' }}>
+            Could not load your backtest trades: {loadError}. Your data is very likely still there — this usually means a database migration hasn&apos;t been run yet. Check the Supabase SQL Editor for <code>supabase/migrations/20260712010000_backtest_soft_delete.sql</code>.
+          </div>
+        )}
         <BacktestClient backtests={backtests ?? []} recentlyDeleted={recentlyDeleted ?? []} />
       </div>
     </>
