@@ -102,7 +102,10 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
   // trades happen) is squeezed into a fraction of the chart width by default.
   const [rthOnly, setRthOnly] = useState(false)
 
-  const monthCache = useRef<Record<string, MonthData>>({})
+  // Map, not a plain object — a Map's iteration order lets a re-set key jump to the
+  // end, so re-`set`ting a touched entry turns insertion order into true LRU order
+  // (the first key is always the least-recently-USED, not just least-recently-inserted).
+  const monthCache = useRef<Map<string, MonthData>>(new Map())
 
   // Trades grouped by date, and the set of dates that have candle coverage. Each day's
   // list is sorted chronologically — the server sends newest-first, but a replay reads
@@ -150,17 +153,25 @@ export default function ReplayClient({ trades }: { trades: ReplayTrade[] }) {
       setDayError('')
       const month = date.slice(0, 7)
       try {
-        let data = monthCache.current[month]
-        if (!data) {
+        let data = monthCache.current.get(month)
+        if (data) {
+          // Cache hit — touch it: delete+re-set moves this key to the MRU end.
+          monthCache.current.delete(month)
+          monthCache.current.set(month, data)
+        } else {
           const r = await fetch(`/data/mnq-5m/${month}.json`)
           if (!r.ok) throw new Error(`month ${r.status}`)
           data = await r.json() as MonthData
           // Cap the cache — a session browsing across years would otherwise retain
-          // tens of MB of parsed candles (enough to reload a mobile tab). Insertion
-          // order approximates LRU well enough here.
-          const keys = Object.keys(monthCache.current)
-          if (keys.length >= 6) delete monthCache.current[keys[0]]
-          monthCache.current[month] = data
+          // tens of MB of parsed candles (enough to reload a mobile tab). The first
+          // key is always the LRU entry now, so this evicts by actual usage, not
+          // just insertion order (which would thrash on a user revisiting an early
+          // month after browsing many others).
+          if (monthCache.current.size >= 6) {
+            const lruKey = monthCache.current.keys().next().value
+            if (lruKey !== undefined) monthCache.current.delete(lruKey)
+          }
+          monthCache.current.set(month, data)
         }
         if (!active) return
         const day = data[date] ?? []
@@ -478,12 +489,24 @@ const xOf = (i: number, n: number) => mL + (i + 0.5) * (innerW / Math.max(n, 1))
 const yOf = (p: number, lo: number, hi: number) => mT + (hi - p) / (hi - lo) * innerH
 
 // Full-session price extent (+ any trade levels so markers/lines always fit), padded.
-function priceExtent(candles: Candle[], trades: ReplayTrade[]): { lo: number; hi: number } {
+// Entry/SL/TP are the pre-trade PLAN — always safe to include. Exit/MAE/MFE are the
+// OUTCOME: in spoiler-free mode, folding an unrevealed trade's exit/MAE/MFE into a
+// "fixed" axis would leak how far the trade ran just from how much headroom the
+// chart reserves for it, before playback ever reaches that bar. Only include them
+// once that trade's exit bar has actually been revealed.
+function priceExtent(candles: Candle[], trades: ReplayTrade[], reveal: number, spoilerFree: boolean): { lo: number; hi: number } {
   let lo = Infinity, hi = -Infinity
   for (const c of candles) { if (c[3] < lo) lo = c[3]; if (c[2] > hi) hi = c[2] }
   for (const t of trades) {
-    for (const v of [t.entry_price, t.exit_price, t.stop_loss, t.take_profit, t.mae_price, t.mfe_price]) {
+    for (const v of [t.entry_price, t.stop_loss, t.take_profit]) {
       if (v != null) { if (v < lo) lo = v; if (v > hi) hi = v }
+    }
+    const exitIdx = candleIdxForMin(candles, toMin(t.exit_time))
+    const exitVisible = !spoilerFree || t.exit_time == null || (exitIdx != null && exitIdx < reveal)
+    if (exitVisible) {
+      for (const v of [t.exit_price, t.mae_price, t.mfe_price]) {
+        if (v != null) { if (v < lo) lo = v; if (v > hi) hi = v }
+      }
     }
   }
   if (!isFinite(lo) || !isFinite(hi)) { lo = 0; hi = 1 }
@@ -621,7 +644,7 @@ function CandleChart({ candles, cursor, trades, selected, spoilerFree }: {
   const n = candles.length
   const reveal = Math.min(cursor, n)
 
-  const { lo, hi } = useMemo(() => priceExtent(candles, trades), [candles, trades])
+  const { lo, hi } = useMemo(() => priceExtent(candles, trades, reveal, spoilerFree), [candles, trades, reveal, spoilerFree])
 
   // Map a screen point into viewBox units via the inverse screen CTM — robust to any
   // CSS scaling/letterboxing. Snap x to the nearest revealed bar; clamp y to the plot.

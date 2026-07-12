@@ -7,10 +7,12 @@ export default async function PortfolioPage() {
   const { data: { user } } = await supabase.auth.getUser()
 
   // Both open (net_pnl NULL) and closed trades — the page shows current positions
-  // on top of per-symbol history.
+  // on top of per-symbol history. Full row (not a narrow column list) so an open
+  // position can be edited/closed straight from here via the same TradeModal used
+  // elsewhere, and so exposure can be computed from point_value.
   const { data: trades } = await supabase
     .from('trades')
-    .select('id, date, symbol, asset_type, side, entry_price, exit_price, entry_qty, exit_qty, fees, net_pnl, gross_pnl')
+    .select('*')
     .eq('user_id', user!.id)
     .order('date', { ascending: false })
     .limit(5000)

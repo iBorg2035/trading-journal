@@ -14,10 +14,13 @@ export interface RiskTrade {
   date: string
   time: string | null
   created_at: string | null
-  net_pnl: number
+  // NULL marks an open position — no realized P&L yet, but its MAE/MFE (if
+  // journaled) still needs to feed the intraday unrealized-excursion check below.
+  net_pnl: number | null
   side?: string | null
   asset_type?: string | null
   entry_price?: number | null
+  entry_qty?: number | null
   exit_qty?: number | null
   point_value?: number | null
   mae_price?: number | null
@@ -35,7 +38,9 @@ function chronoKey(t: RiskTrade): string {
 function unrealizedExcursions(t: RiskTrade): { fav: number; adv: number } | null {
   if (t.entry_price == null || t.entry_price <= 0 || !t.side) return null
   if (t.mae_price == null && t.mfe_price == null) return null
-  const qty = t.exit_qty || 1
+  // A still-open position has no exit_qty yet — fall back to entry_qty, or the
+  // excursion collapses to 1 contract regardless of the actual position size.
+  const qty = t.exit_qty || t.entry_qty || 1
   const pv = t.point_value || 1
   const isLong = t.side === 'long'
   const plausible = (p: number) => t.asset_type !== 'futures' || Math.abs(p - t.entry_price!) / t.entry_price! <= 0.25
@@ -261,7 +266,10 @@ export function computeAccountStatus(
       if (equity <= floor) breached = true
     }
     equityCurve.push({
-      date: t.date,
+      // Trading day, not the raw calendar date — a Sunday-evening Globex trade should
+      // plot under Monday (matching the trading-day bucket the HWM/floor math above
+      // actually uses for it), not get mislabeled a day early on the chart.
+      date: td,
       equity: round2(equity),
       floor: floor === null ? null : round2(floor),
     })

@@ -13,11 +13,14 @@ export default async function RiskPage() {
 
   const account: AccountSettings = settings ?? { ...DEFAULT_ACCOUNT, user_id: user!.id }
 
+  // Open positions (net_pnl NULL) are included, not filtered out — an intraday-mode
+  // account (Apex/Topstep) trails UNREALIZED equity peaks/dips too, so a still-open
+  // trade with a deep journaled MAE needs to be able to trip the trailing-drawdown
+  // breach check in real time, not just once it closes.
   let tradesQuery = supabase
     .from('trades')
-    .select('date, time, created_at, net_pnl, side, asset_type, entry_price, exit_qty, point_value, mae_price, mfe_price')
+    .select('date, time, created_at, net_pnl, side, asset_type, entry_price, entry_qty, exit_qty, point_value, mae_price, mfe_price')
     .eq('user_id', user!.id)
-    .not('net_pnl', 'is', null)
   // Ignore a future-dated eval start (e.g. pre-configured for Monday) — filtering on
   // it would hide ALL trades and zero out today's loss-limit tracking. Vercel
   // functions run in UTC, so this MUST use the ET-aware trading day, not

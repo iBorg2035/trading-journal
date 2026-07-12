@@ -6,7 +6,7 @@ import {
   PieChart, Pie, Cell, AreaChart, Area,
   ScatterChart, Scatter, ZAxis, ReferenceLine,
 } from 'recharts'
-import { computeExecutionStats, computeCommissionDrag, type ExecutionTrade } from '@/lib/risk'
+import { computeExecutionStats, computeCommissionDrag, tradingDate, type ExecutionTrade } from '@/lib/risk'
 
 interface AnalyticsTrade {
   date: string
@@ -122,7 +122,9 @@ export default function AnalyticsClient({ trades: allTrades }: { trades: Analyti
       peak = Math.max(peak, equity)
       const dd = peak - equity
       maxDd = Math.max(maxDd, dd)
-      data.push({ date: t.date, equity: parseFloat(equity.toFixed(2)), drawdown: parseFloat(dd.toFixed(2)) })
+      // Trading day, not the raw calendar date — a Sunday-evening Globex trade
+      // belongs on Monday's point, matching the Risk page's equity curve.
+      data.push({ date: tradingDate(t.date, t.time), equity: parseFloat(equity.toFixed(2)), drawdown: parseFloat(dd.toFixed(2)) })
     }
     return { maxDrawdown: maxDd, drawdownData: data }
   }, [trades])
