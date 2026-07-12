@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useMemo } from 'react'
-import { Plus, FlaskConical, Upload, Undo2, Trash2 } from 'lucide-react'
+import { Plus, FlaskConical, Upload, Undo2, Trash2, Tag, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import type { BacktestTrade, AssetType, Side } from '@/lib/types'
@@ -70,10 +70,64 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
   }
   const [restoreError, setRestoreError] = useState('')
 
+  // Bulk tagging — CSV-imported trades always land with blank strategy/tags (the
+  // importer has no way to know your setup name), so retroactively tagging a whole
+  // batch of them one at a time in the modal is real friction. Select rows, set a
+  // Strategy and/or Setup Tags value once, apply to all of them in a single update.
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [bulkStrategy, setBulkStrategy] = useState('')
+  const [bulkTags, setBulkTags] = useState('')
+  const [bulkApplying, setBulkApplying] = useState(false)
+  const [bulkError, setBulkError] = useState('')
+
+  function toggleSelected(id: string) {
+    setSelectedIds(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function clearSelection() {
+    setSelectedIds(new Set())
+    setBulkStrategy('')
+    setBulkTags('')
+    setBulkError('')
+  }
+
+  async function applyBulkTags() {
+    if (selectedIds.size === 0) return
+    const strategy = bulkStrategy.trim()
+    const tags = bulkTags.trim()
+    if (!strategy && !tags) { setBulkError('Enter a Strategy and/or Setup Tags to apply'); return }
+    setBulkApplying(true)
+    setBulkError('')
+    // Only touch fields the user actually filled in — leaving one blank means
+    // "don't change this field" on the selected rows, not "clear it".
+    const patch: Record<string, string> = {}
+    if (strategy) patch.strategy = strategy
+    if (tags) patch.setup_tags = tags
+    const ids = Array.from(selectedIds)
+    const { error } = await supabase.from('backtest_trades').update(patch).in('id', ids)
+    setBulkApplying(false)
+    if (error) { setBulkError(`Could not apply tags: ${error.message}`); return }
+    setLocalBacktests(prev => prev.map(t => (selectedIds.has(t.id) ? { ...t, ...patch } : t)))
+    clearSelection()
+  }
+
   // The DB delete already happened (soft-delete, in BacktestModal) — just reflect it.
   function handleSoftDelete(row: BacktestTrade) {
     setLocalBacktests(prev => prev.filter(t => t.id !== row.id))
     setLocalRecentlyDeleted(prev => [row, ...prev])
+    // Drop it from any in-progress bulk-tag selection too — the bulk bar's count
+    // would otherwise include a row no longer visible in the table.
+    setSelectedIds(prev => {
+      if (!prev.has(row.id)) return prev
+      const next = new Set(prev)
+      next.delete(row.id)
+      return next
+    })
   }
 
   async function handleRestore(row: BacktestTrade) {
@@ -102,6 +156,19 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
   const wins = filtered.filter(t => t.net_pnl > 0).length
   const winRate = filtered.length ? ((wins / filtered.length) * 100).toFixed(1) : '0.0'
   const avgPnl = filtered.length ? netPnl / filtered.length : 0
+
+  // "Select all" only ever touches the currently-FILTERED rows — selections outside
+  // the current filter (if the user tweaks Period/Symbol mid-selection) are left
+  // alone rather than silently dropped.
+  const allFilteredSelected = filtered.length > 0 && filtered.every(t => selectedIds.has(t.id))
+  function toggleSelectAllFiltered() {
+    setSelectedIds(prev => {
+      const next = new Set(prev)
+      if (allFilteredSelected) filtered.forEach(t => next.delete(t.id))
+      else filtered.forEach(t => next.add(t.id))
+      return next
+    })
+  }
 
   const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
   const selectStyle = { ...inputStyle, appearance: 'none' as const }
@@ -236,6 +303,37 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
         ))}
       </div>
 
+      {/* Bulk tag bar — select rows below, set Strategy/Setup Tags once, apply to all
+          of them. Blank fields are left untouched on the selected rows, not cleared. */}
+      {selectedIds.size > 0 && (
+        <div className="rounded-xl p-4 space-y-3" style={{ background: 'var(--bg-card)', border: '1px solid #60a5fa' }}>
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-semibold flex items-center gap-2">
+              <Tag size={14} style={{ color: '#60a5fa' }} /> {selectedIds.size} selected
+            </span>
+            <button onClick={clearSelection} className="flex items-center gap-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+              <X size={13} /> Clear
+            </button>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1">
+              <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Strategy</label>
+              <input value={bulkStrategy} onChange={e => setBulkStrategy(e.target.value)} placeholder="e.g. 15 min FVG" className="px-3 py-1.5 text-sm w-48" style={inputStyle} />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Setup Tags</label>
+              <input value={bulkTags} onChange={e => setBulkTags(e.target.value)} placeholder="comma-separated" className="px-3 py-1.5 text-sm w-56" style={inputStyle} />
+            </div>
+            <button onClick={applyBulkTags} disabled={bulkApplying}
+              className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50"
+              style={{ background: '#60a5fa', color: '#000' }}>
+              {bulkApplying ? 'Applying...' : `Apply to ${selectedIds.size}`}
+            </button>
+          </div>
+          {bulkError && <p className="text-xs" style={{ color: 'var(--red)' }}>{bulkError}</p>}
+        </div>
+      )}
+
       {/* Table */}
       <div className="rounded-xl overflow-x-auto" style={cardStyle}>
         {filtered.length === 0 ? (
@@ -260,6 +358,9 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
           <table className="w-full text-sm min-w-[680px]">
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                <th className="px-4 py-3 text-left" style={{ width: 36 }}>
+                  <input type="checkbox" checked={allFilteredSelected} onChange={toggleSelectAllFiltered} aria-label="Select all" />
+                </th>
                 {['Date', 'Symbol', 'Side', 'Entry', 'Exit', 'Qty', 'Net P&L', 'Result', 'Strategy'].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
                 ))}
@@ -271,6 +372,9 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
                 const be = t.net_pnl === 0
                 return (
                   <tr key={t.id} style={{ borderBottom: '1px solid var(--border)', cursor: 'pointer' }} className="hover:opacity-80" onClick={() => setEditRow(t)}>
+                    <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
+                      <input type="checkbox" checked={selectedIds.has(t.id)} onChange={() => toggleSelected(t.id)} aria-label={`Select ${t.symbol} ${t.date}`} />
+                    </td>
                     <td className="px-4 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>{t.date}</td>
                     <td className="px-4 py-3 font-semibold">{t.symbol}</td>
                     <td className="px-4 py-3">
