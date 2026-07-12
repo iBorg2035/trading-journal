@@ -174,7 +174,14 @@ export default function CalendarClient({ trades }: { trades: DayTrade[] }) {
   function nextPeriod() {
     if (view === 'year') { setYear(y => y + 1) }
     else if (view === 'month') { if (month === 11) { setYear(y => y + 1); setMonth(0) } else setMonth(m => m + 1) }
-    else { setWeekOffset(w => w + 1) }
+    else {
+      // Mirror prevPeriod — keep year/month in sync with the new week so switching
+      // to Month view afterward shows the week's actual month, not the stale one.
+      const d = getWeekStart()
+      d.setDate(d.getDate() + 7)
+      setYear(d.getFullYear()); setMonth(d.getMonth())
+      setWeekOffset(w => w + 1)
+    }
   }
 
   // Week view state
@@ -319,7 +326,7 @@ export default function CalendarClient({ trades }: { trades: DayTrade[] }) {
                   style={{
                     borderRight: i < 6 ? '1px solid var(--border)' : 'none',
                     cursor: dayData ? 'pointer' : 'default',
-                    background: dayData ? (isWin ? 'rgba(74,222,128,0.05)' : 'rgba(248,113,113,0.05)') : 'transparent',
+                    background: dayData ? (isWin ? 'rgba(74,222,128,0.05)' : isLoss ? 'rgba(248,113,113,0.05)' : 'transparent') : 'transparent',
                   }}>
                   {dayData && (
                     <>

@@ -1,3 +1,13 @@
+// A trade is OPEN when it hasn't been closed yet. Check BOTH nullable exit columns
+// (not just one) — the app always writes exit_price/exit_qty/gross_pnl/net_pnl
+// together, but a future import path or manual SQL edit could leave them out of
+// sync, and different views previously checked different single columns, silently
+// disagreeing with each other about which trades were open. One shared predicate
+// keeps every page consistent.
+export function isOpenTrade(t: { exit_price: number | null; net_pnl: number | null }): boolean {
+  return t.exit_price == null || t.net_pnl == null
+}
+
 export type AssetType = 'options' | 'futures' | 'stocks' | 'crypto' | 'bets'
 export type Side = 'long' | 'short'
 export type OptionType = 'call' | 'put' | 'spread'

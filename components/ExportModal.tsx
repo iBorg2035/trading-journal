@@ -24,14 +24,38 @@ function toCSV(rows: Record<string, unknown>[]): string {
     lines.push(headers.map(h => {
       const v = row[h]
       if (v == null) return ''
-      const s = String(v)
-      return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s
+      let s = String(v)
+      // Formula-injection guard: trade notes are free text a user later opens
+      // straight in Excel/Sheets — a note starting with =/+/-/@ would otherwise
+      // execute as a formula. Prefix with a literal quote to force text.
+      if (/^[=+\-@]/.test(s)) s = `'${s}`
+      return s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r') ? `"${s.replace(/"/g, '""')}"` : s
     }).join(','))
   }
   // BOM + CRLF: Excel opens BOM-less UTF-8 as mojibake (en-dashes/emoji in trade
   // notes garble) and some builds mishandle bare \n. The import parser strips the
   // BOM back out, so round-tripping our own files stays lossless.
   return '\uFEFF' + lines.join('\r\n')
+}
+
+// Supabase/PostgREST caps unlimited selects at a server-side row limit (default
+// 1000) — a plain .select() on a large account silently truncates. Page through
+// with .range() until a short page comes back, so "All Time" actually means all time.
+async function fetchAllRows(
+  build: (from: number, to: number) => PromiseLike<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>,
+): Promise<{ data: Record<string, unknown>[]; error: string | null }> {
+  const PAGE = 1000
+  const out: Record<string, unknown>[] = []
+  let offset = 0
+  for (;;) {
+    const { data, error } = await build(offset, offset + PAGE - 1)
+    if (error) return { data: out, error: error.message }
+    const rows = data ?? []
+    out.push(...rows)
+    if (rows.length < PAGE) break
+    offset += PAGE
+  }
+  return { data: out, error: null }
 }
 
 function triggerDownload(content: string, filename: string, mime: string) {
@@ -77,7 +101,14 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
     const today = localToday()
     if (q === 'all') return { from: '1970-01-01', to: today, label: 'all-time' }
     if (q === 'ytd') return { from: `${today.slice(0, 4)}-01-01`, to: today, label: `ytd-${today.slice(0, 4)}` }
-    const d = new Date(); d.setMonth(d.getMonth() - 3)
+    // setMonth() on e.g. May 31 overflows "Feb 31" into Mar 3 — clamp to the target
+    // month's last day instead of silently rolling into a later month.
+    const d = new Date()
+    const day = d.getDate()
+    d.setDate(1)
+    d.setMonth(d.getMonth() - 3)
+    const lastDayOfTargetMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+    d.setDate(Math.min(day, lastDayOfTargetMonth))
     const from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
     return { from, to: today, label: 'last-3-months' }
   }
@@ -96,29 +127,35 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
     const result: Record<string, unknown> = { exported_at: new Date().toISOString(), from: range.from, to: range.to }
 
     if (scope === 'trades' || scope === 'both') {
-      const { data: trades, error: err } = await supabase
-        .from('trades')
-        .select('*')
-        .eq('user_id', user.id)
-        .gte('date', range.from)
-        .lte('date', range.to)
-        .order('date', { ascending: true })
-        .order('time', { ascending: true, nullsFirst: true })
-        .order('created_at', { ascending: true })
-      if (err) { setError(err.message); setExporting(false); return }
-      result.trades = trades ?? []
+      const { data: trades, error: err } = await fetchAllRows((from, to) =>
+        supabase
+          .from('trades')
+          .select('*')
+          .eq('user_id', user.id)
+          .gte('date', range.from)
+          .lte('date', range.to)
+          .order('date', { ascending: true })
+          .order('time', { ascending: true, nullsFirst: true })
+          .order('created_at', { ascending: true })
+          .range(from, to)
+      )
+      if (err) { setError(err); setExporting(false); return }
+      result.trades = trades
     }
 
     if (scope === 'journal' || scope === 'both') {
-      const { data: entries, error: err } = await supabase
-        .from('journal_entries')
-        .select('*')
-        .eq('user_id', user.id)
-        .gte('date', range.from)
-        .lte('date', range.to)
-        .order('date', { ascending: true })
-      if (err) { setError(err.message); setExporting(false); return }
-      result.journal = entries ?? []
+      const { data: entries, error: err } = await fetchAllRows((from, to) =>
+        supabase
+          .from('journal_entries')
+          .select('*')
+          .eq('user_id', user.id)
+          .gte('date', range.from)
+          .lte('date', range.to)
+          .order('date', { ascending: true })
+          .range(from, to)
+      )
+      if (err) { setError(err); setExporting(false); return }
+      result.journal = entries
     }
 
     // Nothing in range → say so instead of downloading a 0-byte file that reads as

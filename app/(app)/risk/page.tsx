@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import Header from '@/components/Header'
-import { DEFAULT_ACCOUNT } from '@/lib/risk'
+import { DEFAULT_ACCOUNT, serverCurrentTradingDate, shiftDateISO, tradingDate } from '@/lib/risk'
 import type { AccountSettings } from '@/lib/types'
 import RiskClient from './RiskClient'
 
@@ -19,18 +19,34 @@ export default async function RiskPage() {
     .eq('user_id', user!.id)
     .not('net_pnl', 'is', null)
   // Ignore a future-dated eval start (e.g. pre-configured for Monday) — filtering on
-  // it would hide ALL trades and zero out today's loss-limit tracking.
-  const todayISO = new Date().toISOString().slice(0, 10)
-  if (account.eval_start_date && account.eval_start_date <= todayISO) {
-    tradesQuery = tradesQuery.gte('date', account.eval_start_date)
+  // it would hide ALL trades and zero out today's loss-limit tracking. Vercel
+  // functions run in UTC, so this MUST use the ET-aware trading day, not
+  // toISOString() — otherwise the clamp flips on at ~8pm ET (once UTC has already
+  // rolled to tomorrow) and wipes the risk view mid-session for any eval pre-dated
+  // to that now-current UTC date.
+  const todayTradingDate = serverCurrentTradingDate()
+  let evalFilterApplied = false
+  if (account.eval_start_date && account.eval_start_date <= todayTradingDate) {
+    // Query one calendar day early to catch the eval's first Sunday-evening Globex
+    // session — it's dated the PRIOR calendar day but belongs to eval_start_date's
+    // trading day. The exact cut happens below, in JS, via tradingDate().
+    tradesQuery = tradesQuery.gte('date', shiftDateISO(account.eval_start_date, -1))
+    evalFilterApplied = true
   }
   // Descending + limit keeps the NEWEST 5000 rows when the account outgrows the cap
   // (ascending would silently drop today's trades). computeAccountStatus re-sorts.
-  const { data: trades } = await tradesQuery
+  const { data: rawTrades } = await tradesQuery
     .order('date', { ascending: false })
     .order('time', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false })
     .limit(5000)
+
+  // Drop the prior day's non-evening trades that the -1-day query floor let through
+  // (only that Sunday-evening slice belongs to the eval; everything else on that
+  // calendar day predates it).
+  const trades = evalFilterApplied
+    ? (rawTrades ?? []).filter(t => tradingDate(t.date, t.time) >= account.eval_start_date!)
+    : rawTrades
 
   return (
     <>

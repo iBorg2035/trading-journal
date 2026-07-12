@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { ChevronLeft, ChevronRight, Plus, Trash2, Image as ImageIcon, Upload, X, Paperclip } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import TradeModal from '@/components/TradeModal'
-import type { JournalEntry, JournalScreenshot, Rule, Trade } from '@/lib/types'
+import { isOpenTrade, type JournalEntry, type JournalScreenshot, type Rule, type Trade } from '@/lib/types'
 
 interface Props {
   userId: string
@@ -28,6 +28,10 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
   const [localEntries, setLocalEntries] = useState<JournalEntry[]>(entries)
   const [localRules, setLocalRules] = useState<Rule[]>(initRules)
   const [localScreenshots, setLocalScreenshots] = useState<JournalScreenshot[]>(initScreenshots)
+  // Tracks the last `initScreenshots` reference seen — lets a prop change be detected
+  // and mirrored into local state during render (React's "adjusting state when a prop
+  // changes" pattern), instead of a useEffect setState which would cascade an extra render.
+  const [prevInitScreenshots, setPrevInitScreenshots] = useState(initScreenshots)
   const [newRule, setNewRule] = useState('')
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -37,6 +41,14 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
   const [viewImage, setViewImage] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const supabase = createClient()
+
+  // TradeModal uploads/deletes trade-tied screenshots on its own (via router.refresh(),
+  // not this component's setLocalScreenshots) — without this, a screenshot attached or
+  // removed from inside the trade modal never appears/disappears here until a hard reload.
+  if (initScreenshots !== prevInitScreenshots) {
+    setPrevInitScreenshots(initScreenshots)
+    setLocalScreenshots(initScreenshots)
+  }
 
   const initialEntry = entries.find(e => e.date === initialDate)
   const [mood, setMood] = useState<number | null>(initialEntry?.mood ?? null)
@@ -131,6 +143,9 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
   // focus happens to be inside that card. Text pastes pass through untouched.
   useEffect(() => {
     function onWindowPaste(e: ClipboardEvent) {
+      // The trade modal owns paste-to-attach while it's open — without this, a chart
+      // pasted for the trade being edited would ALSO land here as a day-level shot.
+      if (editTrade) return
       const items = e.clipboardData?.items
       if (!items) return
       for (const item of Array.from(items)) {
@@ -272,7 +287,7 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
           ) : (
             <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
               {dayTrades.map(t => {
-                const isOpen = t.net_pnl == null
+                const isOpen = isOpenTrade(t)
                 const pnl = t.net_pnl ?? 0
                 const win = pnl > 0
                 const shotCount = localScreenshots.filter(s => s.trade_id === t.id).length
