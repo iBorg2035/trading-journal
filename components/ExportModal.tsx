@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { X, Download } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 
-type ExportScope = 'trades' | 'journal' | 'both'
 type ExportFormat = 'csv' | 'json'
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -77,7 +76,12 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
   const [month, setMonth] = useState(now.getMonth())
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
-  const [scope, setScope] = useState<ExportScope>('both')
+  // Independent toggles, not a single choice — reviewing backtests against live
+  // trades (the whole point of having both) means wanting them in the SAME export,
+  // not two separate runs.
+  const [includeTrades, setIncludeTrades] = useState(true)
+  const [includeJournal, setIncludeJournal] = useState(true)
+  const [includeBacktest, setIncludeBacktest] = useState(false)
   const [format, setFormat] = useState<ExportFormat>('csv')
   const [useCustom, setUseCustom] = useState(false)
   // Quick ranges save prop traders exporting month-by-month for taxes / full-eval review.
@@ -123,10 +127,13 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
     const range = quick ?? (useCustom ? { from: fromDate, to: toDate } : monthRange(year, month))
     if (!range.from || !range.to) { setError('Select a date range'); setExporting(false); return }
     if (range.from > range.to) { setError('"From" date is after "To" date'); setExporting(false); return }
+    if (!includeTrades && !includeJournal && !includeBacktest) { setError('Select at least one thing to include'); setExporting(false); return }
 
     const result: Record<string, unknown> = { exported_at: new Date().toISOString(), from: range.from, to: range.to }
+    // (key, resultKey, csvFilePrefix, label-for-the-empty-range error message)
+    const parts: { key: string; csvPrefix: string; errLabel: string }[] = []
 
-    if (scope === 'trades' || scope === 'both') {
+    if (includeTrades) {
       const { data: trades, error: err } = await fetchAllRows((from, to) =>
         supabase
           .from('trades')
@@ -141,9 +148,10 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
       )
       if (err) { setError(err); setExporting(false); return }
       result.trades = trades
+      parts.push({ key: 'trades', csvPrefix: 'trades', errLabel: 'trades' })
     }
 
-    if (scope === 'journal' || scope === 'both') {
+    if (includeJournal) {
       const { data: entries, error: err } = await fetchAllRows((from, to) =>
         supabase
           .from('journal_entries')
@@ -156,14 +164,37 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
       )
       if (err) { setError(err); setExporting(false); return }
       result.journal = entries
+      parts.push({ key: 'journal', csvPrefix: 'journal', errLabel: 'journal entries' })
+    }
+
+    if (includeBacktest) {
+      // Fully separate table from `trades` (see the migration's own comment) — pulled
+      // in here only when explicitly asked for, so a plain "export my trades" run
+      // never accidentally blends hypothetical backtest P&L into real numbers.
+      const { data: backtest, error: err } = await fetchAllRows((from, to) =>
+        supabase
+          .from('backtest_trades')
+          .select('*')
+          .eq('user_id', user.id)
+          .gte('date', range.from)
+          .lte('date', range.to)
+          .order('date', { ascending: true })
+          .order('time', { ascending: true, nullsFirst: true })
+          .order('created_at', { ascending: true })
+          .range(from, to)
+      )
+      if (err) { setError(err); setExporting(false); return }
+      result.backtest_trades = backtest
+      parts.push({ key: 'backtest_trades', csvPrefix: 'backtest', errLabel: 'backtest trades' })
     }
 
     // Nothing in range → say so instead of downloading a 0-byte file that reads as
     // "my data is gone". Keep the modal open so the user can adjust the range.
-    const tradeCount = (result.trades as unknown[] | undefined)?.length ?? 0
-    const journalCount = (result.journal as unknown[] | undefined)?.length ?? 0
-    if (tradeCount === 0 && journalCount === 0) {
-      setError(`No ${scope === 'journal' ? 'journal entries' : scope === 'trades' ? 'trades' : 'trades or journal entries'} between ${range.from} and ${range.to}`)
+    const counts = parts.map(p => ({ ...p, count: (result[p.key] as unknown[] | undefined)?.length ?? 0 }))
+    if (counts.every(p => p.count === 0)) {
+      const labels = counts.map(p => p.errLabel)
+      const joined = labels.length <= 1 ? (labels[0] ?? '') : `${labels.slice(0, -1).join(', ')} or ${labels[labels.length - 1]}`
+      setError(`No ${joined} between ${range.from} and ${range.to}`)
       setExporting(false)
       return
     }
@@ -173,19 +204,16 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
     if (format === 'json') {
       triggerDownload(JSON.stringify(result, null, 2), `trading-journal-${label}.json`, 'application/json')
     } else {
-      if (scope === 'journal') {
-        triggerDownload(toCSV(result.journal as Record<string, unknown>[]), `journal-${label}.csv`, 'text/csv')
-      } else {
-        // Skip an empty trades file ('both' can have journal-only ranges).
-        if (tradeCount > 0) {
-          triggerDownload(toCSV(result.trades as Record<string, unknown>[]), `trades-${label}.csv`, 'text/csv')
-        }
-        if (scope === 'both' && journalCount > 0) {
-          // Stagger the second download — back-to-back programmatic downloads in the
-          // same tick get suppressed by browsers. Journal lands as a separate CSV.
-          const journalCsv = toCSV(result.journal as Record<string, unknown>[])
-          setTimeout(() => triggerDownload(journalCsv, `journal-${label}.csv`, 'text/csv'), tradeCount > 0 ? 350 : 0)
-        }
+      // Stagger back-to-back downloads — browsers suppress multiple triggered in the
+      // same tick. Each non-empty part becomes its own CSV file.
+      let delay = 0
+      for (const p of counts) {
+        if (p.count === 0) continue
+        const csv = toCSV(result[p.key] as Record<string, unknown>[])
+        const filename = `${p.csvPrefix}-${label}.csv`
+        if (delay === 0) triggerDownload(csv, filename, 'text/csv')
+        else setTimeout(() => triggerDownload(csv, filename, 'text/csv'), delay)
+        delay += 350
       }
     }
 
@@ -260,18 +288,26 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
             )}
           </div>
 
-          {/* What to export */}
+          {/* What to export — independent toggles so trades + backtests can go in
+              ONE export for side-by-side AI review, not two separate runs. */}
           <div className="space-y-1.5">
             <label style={labelStyle}>Include</label>
             <div className="flex gap-1">
-              {([['both', 'Trades + Journal'], ['trades', 'Trades Only'], ['journal', 'Journal Only']] as const).map(([v, l]) => (
-                <button key={v} onClick={() => setScope(v)}
+              {([
+                ['trades', 'Trades', includeTrades, setIncludeTrades],
+                ['journal', 'Journal', includeJournal, setIncludeJournal],
+                ['backtest', 'Backtest', includeBacktest, setIncludeBacktest],
+              ] as const).map(([key, l, checked, setter]) => (
+                <button key={key} onClick={() => setter(v => !v)}
                   className="flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors"
-                  style={{ background: scope === v ? 'var(--green)' : 'var(--bg)', color: scope === v ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  style={{ background: checked ? 'var(--green)' : 'var(--bg)', color: checked ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                   {l}
                 </button>
               ))}
             </div>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Backtest trades are hypothetical — include them alongside your real trades to compare what worked in testing against what actually happened live.
+            </p>
           </div>
 
           {/* Format */}
@@ -287,7 +323,7 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
               ))}
             </div>
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              {format === 'json' ? 'Single file with trades + journal. Paste into Claude for AI review.' : 'One CSV per type. Works with Excel/Google Sheets.'}
+              {format === 'json' ? 'Single file with everything selected above. Paste into Claude for AI review.' : 'One CSV per type. Works with Excel/Google Sheets.'}
             </p>
           </div>
 
