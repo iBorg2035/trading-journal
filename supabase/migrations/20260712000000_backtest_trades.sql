@@ -41,6 +41,9 @@ create table if not exists backtest_trades (
 
 alter table backtest_trades enable row level security;
 
+-- Postgres has no CREATE POLICY IF NOT EXISTS — drop-then-create makes this safe
+-- to re-run (unlike a bare CREATE POLICY, which errors on a second run).
+drop policy if exists "own backtest_trades" on backtest_trades;
 create policy "own backtest_trades" on backtest_trades for all
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
