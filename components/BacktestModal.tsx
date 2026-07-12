@@ -10,7 +10,10 @@ interface Props {
   onClose: () => void
   onSaved?: () => void
   backtest?: BacktestTrade
-  onDeleted?: () => void
+  // Passes the deleted row back rather than deleting it here — the parent owns an
+  // undo window (soft-delete: hide immediately, commit the real delete only after
+  // the window expires) so an accidental click doesn't lose data outright.
+  onDeleted?: (deleted: BacktestTrade) => void
   // Pre-fills date/symbol when opened from Replay, so a hypothetical trade logged
   // while scrubbing a historical day lands on the day actually being looked at.
   initialDate?: string
@@ -104,7 +107,6 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
   const [knownTags, setKnownTags] = useState<string[]>([])
   const [knownStrategies, setKnownStrategies] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
-  const [deleting, setDeleting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [error, setError] = useState('')
   const lastFuturesPv = useRef<string | null>(null)
@@ -186,7 +188,6 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
   const previewValid = Number.isFinite(parseFloat(form.entry_price)) && Number.isFinite(parseFloat(form.exit_price))
 
   async function handleSave() {
-    if (deleting) return
     if (!form.symbol.trim()) { setError('Symbol is required'); return }
     const entryPrice = parseFloat(form.entry_price)
     const exitPrice = parseFloat(form.exit_price)
@@ -275,13 +276,10 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
     onClose()
   }
 
-  async function handleDelete() {
+  // No DB call here — deletion is deferred to the parent's undo window (see Props.onDeleted).
+  function handleDelete() {
     if (!backtest || saving) return
-    setDeleting(true)
-    const { error: err } = await supabase.from('backtest_trades').delete().eq('id', backtest.id)
-    setDeleting(false)
-    if (err) { setError(err.message); return }
-    onDeleted?.()
+    onDeleted?.(backtest)
     onClose()
   }
 
@@ -290,12 +288,12 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
   const sectionStyle = { borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 4 }
 
   function safeClose() {
-    if (!saving && !deleting) onClose()
+    if (!saving) onClose()
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'Escape') { safeClose() }
-    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving && !deleting) { handleSave() }
+    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving) { handleSave() }
   }
 
   return (
@@ -614,8 +612,8 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
             {isEditing && confirmDelete && (
               <div className="flex items-center gap-2">
                 <span className="text-sm" style={{ color: 'var(--text-muted)' }}>Sure?</span>
-                <button onClick={handleDelete} disabled={deleting || saving} className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--red)', color: '#fff' }}>
-                  {deleting ? 'Deleting...' : 'Yes, delete'}
+                <button onClick={handleDelete} disabled={saving} className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--red)', color: '#fff' }}>
+                  Yes, delete
                 </button>
                 <button onClick={() => setConfirmDelete(false)} className="px-4 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
                   Cancel
@@ -627,7 +625,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
             <button onClick={safeClose} className="px-5 py-2 rounded-lg text-sm transition-opacity hover:opacity-70" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
               Cancel
             </button>
-            <button onClick={handleSave} disabled={saving || deleting} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+            <button onClick={handleSave} disabled={saving} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
               {saving ? 'Saving...' : isEditing ? 'Update Backtest' : 'Save Backtest'}
             </button>
           </div>

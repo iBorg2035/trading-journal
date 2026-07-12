@@ -1,8 +1,9 @@
 'use client'
 
 import { useState, useMemo } from 'react'
-import { Plus, FlaskConical, Upload } from 'lucide-react'
+import { Plus, FlaskConical, Upload, Undo2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
+import { createClient } from '@/lib/supabase/client'
 import type { BacktestTrade, AssetType, Side } from '@/lib/types'
 import BacktestModal from '@/components/BacktestModal'
 import BacktestImportModal from '@/components/BacktestImportModal'
@@ -10,6 +11,7 @@ import BacktestImportModal from '@/components/BacktestImportModal'
 const DAILY_GOAL = 5
 const PERIODS = ['Today', 'Week', 'Month', 'All'] as const
 type Period = typeof PERIODS[number]
+const UNDO_WINDOW_MS = 6000
 
 // Local-date string — backtesting isn't gated by market hours, so plain calendar
 // date (the client's own) is the right "day" boundary here, unlike the live trades
@@ -38,6 +40,7 @@ const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
 
 export default function BacktestClient({ backtests }: { backtests: BacktestTrade[] }) {
   const router = useRouter()
+  const supabase = createClient()
   // Captured once — the purity rule bans new Date()/Date.now() during render.
   const [today] = useState(() => localISO(new Date()))
   const [showModal, setShowModal] = useState(false)
@@ -48,17 +51,72 @@ export default function BacktestClient({ backtests }: { backtests: BacktestTrade
   const [assetType, setAssetType] = useState<AssetType | 'All'>('All')
   const [side, setSide] = useState<Side | 'All'>('All')
 
-  const loggedToday = useMemo(() => backtests.filter(t => t.date === today).length, [backtests, today])
+  // Local mirror of the server list — deleting optimistically removes a row here
+  // immediately (before the DB delete actually commits), so Undo has something to
+  // restore without a round-trip. Resynced from the prop during render (not an
+  // effect — react-hooks/set-state-in-effect) whenever the server data changes.
+  const [localBacktests, setLocalBacktests] = useState(backtests)
+  const [prevBacktests, setPrevBacktests] = useState(backtests)
+  if (backtests !== prevBacktests) {
+    setPrevBacktests(backtests)
+    setLocalBacktests(backtests)
+  }
+  const [pendingDelete, setPendingDelete] = useState<{ row: BacktestTrade; timer: ReturnType<typeof setTimeout> } | null>(null)
+  const [deleteError, setDeleteError] = useState('')
+
+  // Finalizes a soft-deleted row: actually deletes it from Supabase. Called either
+  // when the undo window's timer fires, or immediately if a second delete starts
+  // while one is still pending (so the first one is never silently dropped). The
+  // row was already removed from view when the undo window started — if the DB
+  // delete itself fails, put it back rather than leaving the UI silently showing
+  // "deleted" for a row that's actually still in the database.
+  function commitDelete(row: BacktestTrade) {
+    supabase.from('backtest_trades').delete().eq('id', row.id).then(({ error }) => {
+      if (error) {
+        setLocalBacktests(prev =>
+          prev.some(t => t.id === row.id) ? prev
+            : [...prev, row].sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? '').localeCompare(a.time ?? '')),
+        )
+        setDeleteError(`Could not delete the ${row.symbol} backtest from ${row.date} — restored. (${error.message})`)
+      }
+    })
+  }
+
+  function handleSoftDelete(row: BacktestTrade) {
+    setDeleteError('')
+    if (pendingDelete) {
+      clearTimeout(pendingDelete.timer)
+      commitDelete(pendingDelete.row)
+    }
+    setLocalBacktests(prev => prev.filter(t => t.id !== row.id))
+    const timer = setTimeout(() => {
+      commitDelete(row)
+      setPendingDelete(null)
+    }, UNDO_WINDOW_MS)
+    setPendingDelete({ row, timer })
+  }
+
+  function handleUndo() {
+    if (!pendingDelete) return
+    clearTimeout(pendingDelete.timer)
+    const { row } = pendingDelete
+    setLocalBacktests(prev =>
+      [...prev, row].sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? '').localeCompare(a.time ?? '')),
+    )
+    setPendingDelete(null)
+  }
+
+  const loggedToday = useMemo(() => localBacktests.filter(t => t.date === today).length, [localBacktests, today])
   const goalHit = loggedToday >= DAILY_GOAL
   const goalPct = Math.min(1, loggedToday / DAILY_GOAL)
 
   const filtered = useMemo(() => {
-    let t = filterByPeriod(backtests, period, today)
+    let t = filterByPeriod(localBacktests, period, today)
     if (symbol.trim()) t = t.filter(x => x.symbol.toLowerCase().includes(symbol.toLowerCase()))
     if (assetType !== 'All') t = t.filter(x => x.asset_type === assetType)
     if (side !== 'All') t = t.filter(x => x.side === side)
     return t
-  }, [backtests, period, symbol, assetType, side, today])
+  }, [localBacktests, period, symbol, assetType, side, today])
 
   const netPnl = filtered.reduce((s, t) => s + t.net_pnl, 0)
   const wins = filtered.filter(t => t.net_pnl > 0).length
@@ -166,7 +224,7 @@ export default function BacktestClient({ backtests }: { backtests: BacktestTrade
       <div className="rounded-xl overflow-x-auto" style={cardStyle}>
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            {backtests.length > 0 ? (
+            {localBacktests.length > 0 ? (
               <>
                 <p className="font-semibold mb-1">No backtests match these filters</p>
                 <button onClick={() => { setPeriod('All'); setSymbol(''); setAssetType('All'); setSide('All') }} className="text-sm underline" style={{ color: 'var(--text-muted)' }}>
@@ -226,10 +284,32 @@ export default function BacktestClient({ backtests }: { backtests: BacktestTrade
           backtest={editRow}
           onClose={() => setEditRow(null)}
           onSaved={() => { setEditRow(null); router.refresh() }}
-          onDeleted={() => { setEditRow(null); router.refresh() }}
+          onDeleted={deleted => { setEditRow(null); handleSoftDelete(deleted) }}
         />
       )}
       {showImport && <BacktestImportModal onClose={() => setShowImport(false)} />}
+
+      {pendingDelete && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg"
+          style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <span className="text-sm">
+            Deleted {pendingDelete.row.symbol} backtest from {pendingDelete.row.date}
+          </span>
+          <button onClick={handleUndo}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-opacity hover:opacity-80"
+            style={{ background: '#60a5fa', color: '#000' }}>
+            <Undo2 size={13} /> Undo
+          </button>
+        </div>
+      )}
+
+      {deleteError && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg"
+          style={{ background: 'var(--bg-card)', border: '1px solid var(--red)' }}>
+          <span className="text-sm" style={{ color: 'var(--red)' }}>{deleteError}</span>
+          <button onClick={() => setDeleteError('')} className="text-xs underline shrink-0" style={{ color: 'var(--text-muted)' }}>Dismiss</button>
+        </div>
+      )}
     </div>
   )
 }
