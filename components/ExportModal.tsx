@@ -70,7 +70,17 @@ function triggerDownload(content: string, filename: string, mime: string) {
   setTimeout(() => { URL.revokeObjectURL(url); a.remove() }, 0)
 }
 
-export default function ExportModal({ onClose }: { onClose: () => void }) {
+interface Props {
+  onClose: () => void
+  // Same modal everywhere, but the sensible starting selection differs by where it
+  // was opened from (e.g. the Backtest page wants Backtest checked, not the global
+  // Trades+Journal default) — the caller knows that context, this doesn't.
+  initialIncludeTrades?: boolean
+  initialIncludeJournal?: boolean
+  initialIncludeBacktest?: boolean
+}
+
+export default function ExportModal({ onClose, initialIncludeTrades = true, initialIncludeJournal = true, initialIncludeBacktest = false }: Props) {
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth())
@@ -79,9 +89,9 @@ export default function ExportModal({ onClose }: { onClose: () => void }) {
   // Independent toggles, not a single choice — reviewing backtests against live
   // trades (the whole point of having both) means wanting them in the SAME export,
   // not two separate runs.
-  const [includeTrades, setIncludeTrades] = useState(true)
-  const [includeJournal, setIncludeJournal] = useState(true)
-  const [includeBacktest, setIncludeBacktest] = useState(false)
+  const [includeTrades, setIncludeTrades] = useState(initialIncludeTrades)
+  const [includeJournal, setIncludeJournal] = useState(initialIncludeJournal)
+  const [includeBacktest, setIncludeBacktest] = useState(initialIncludeBacktest)
   const [format, setFormat] = useState<ExportFormat>('csv')
   const [useCustom, setUseCustom] = useState(false)
   // Quick ranges save prop traders exporting month-by-month for taxes / full-eval review.
