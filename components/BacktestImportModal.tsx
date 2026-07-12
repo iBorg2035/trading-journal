@@ -236,7 +236,17 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
   const [skipDuplicates, setSkipDuplicates] = useState(true)
 
   const pv = parseFloat(pointValue) || 1
-  const parsed: ParseResult | null = csvRows && headerMap ? parseRows(csvRows, headerMap, pv) : null
+  // parseRows runs during render (it's derived from state, not memoized behind an
+  // effect) — this app has NO error boundary anywhere, so an uncaught exception here
+  // would silently blank the whole page instead of showing a message. Contain it.
+  let parsed: ParseResult | null = null
+  if (csvRows && headerMap) {
+    try {
+      parsed = parseRows(csvRows, headerMap, pv)
+    } catch (e) {
+      parsed = { rows: [], warnings: [], errors: [`Could not parse this file: ${e instanceof Error ? e.message : 'unknown error'}. Please share this file so the importer can be fixed.`] }
+    }
+  }
 
   function processFile(file: File) {
     setError('')
@@ -246,18 +256,23 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
     setSymbol(guessed)
     setPointValue(String(FUTURES_POINT_VALUES[guessed] ?? 2))
     const reader = new FileReader()
+    reader.onerror = () => setError('Could not read the file — try again, or check it isn’t corrupted.')
     reader.onload = () => {
-      const text = reader.result as string
-      const rows = parseCSV(text)
-      if (rows.length < 2) { setError('CSV must have a header row and at least one data row'); return }
-      const headers = rows[0]
-      const hMap = normalizeHeaders(headers)
-      if (!hMap.has('trade_number') || !hMap.has('type') || !hMap.has('datetime') || !hMap.has('price')) {
-        setError('This doesn’t look like a TradingView "List of trades" export — missing Trade number / Type / Date and time / Price columns.')
-        return
+      try {
+        const text = reader.result as string
+        const rows = parseCSV(text)
+        if (rows.length < 2) { setError('CSV must have a header row and at least one data row'); return }
+        const headers = rows[0]
+        const hMap = normalizeHeaders(headers)
+        if (!hMap.has('trade_number') || !hMap.has('type') || !hMap.has('datetime') || !hMap.has('price')) {
+          setError('This doesn’t look like a TradingView "List of trades" export — missing Trade number / Type / Date and time / Price columns.')
+          return
+        }
+        setHeaderMap(hMap)
+        setCsvRows(rows.slice(1))
+      } catch (e) {
+        setError(`Could not read this file: ${e instanceof Error ? e.message : 'unknown error'}.`)
       }
-      setHeaderMap(hMap)
-      setCsvRows(rows.slice(1))
     }
     reader.readAsText(file)
   }
