@@ -5,6 +5,7 @@ import { BarChart2 } from 'lucide-react'
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import TradeModal from '@/components/TradeModal'
 import { useRouter } from 'next/navigation'
+import { tradingDate, currentTradingDate, localISO } from '@/lib/risk'
 
 interface DashboardTrade {
   id: string
@@ -26,23 +27,21 @@ interface DashboardTrade {
 const PERIODS = ['Today', 'Week', 'Month', 'YTD'] as const
 type Period = typeof PERIODS[number]
 
-// Local-date string — toISOString() is UTC and rolls to tomorrow in the evening (ET),
-// which would drop today's trades from the "Today" filter.
-function localISO(d: Date) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-// Same period semantics as Trades/Analytics: Week starts Sunday, local dates.
-function filterByPeriod<T extends { date: string }>(trades: T[], period: Period): T[] {
+// Bucket by TRADING day, not calendar day — a Sunday-evening Globex session (stored
+// under Sunday's calendar date) belongs to Monday's trading day, and would otherwise
+// vanish from "Today" the moment the clock ticks past midnight into Monday. Safe to
+// use browser-local Date methods here: this runs client-side, so the local clock IS
+// the trader's own (unlike a server component, which runs in UTC).
+function filterByPeriod<T extends { date: string; time: string | null }>(trades: T[], period: Period): T[] {
   const now = new Date()
-  const today = localISO(now)
-  if (period === 'Today') return trades.filter(t => t.date === today)
+  const today = currentTradingDate(now)
+  if (period === 'Today') return trades.filter(t => tradingDate(t.date, t.time) === today)
   if (period === 'Week') {
     const start = new Date(now); start.setDate(now.getDate() - now.getDay())
-    return trades.filter(t => t.date >= localISO(start))
+    return trades.filter(t => tradingDate(t.date, t.time) >= localISO(start))
   }
-  if (period === 'Month') return trades.filter(t => t.date.startsWith(today.slice(0, 7)))
-  if (period === 'YTD') return trades.filter(t => t.date.startsWith(today.slice(0, 4)))
+  if (period === 'Month') return trades.filter(t => tradingDate(t.date, t.time).startsWith(today.slice(0, 7)))
+  if (period === 'YTD') return trades.filter(t => tradingDate(t.date, t.time).startsWith(today.slice(0, 4)))
   return trades
 }
 

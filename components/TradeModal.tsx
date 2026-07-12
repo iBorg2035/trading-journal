@@ -787,6 +787,11 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                 {posSize.cappedByMax && (
                   <p className="text-xs mt-1" style={{ color: '#facc15' }}>Capped at your max of {account?.max_contracts} (risk allows {posSize.uncappedContracts}).</p>
                 )}
+                {posSize.contracts === 0 && !posSize.cappedByMax && (
+                  <p className="text-xs mt-1" style={{ color: '#facc15' }}>
+                    Stop is too wide for your {account?.risk_per_trade_pct}% risk budget — 0 contracts fit (risk per contract is ${posSize.riskPerContract.toFixed(2)} against ${posSize.riskDollars.toFixed(0)} available). Tighten the stop or raise your risk %.
+                  </p>
+                )}
                 {(() => {
                   // Flag a logged size larger than the plan — the suggestion is useless
                   // if nothing reacts when the trader types 5 where the plan says 2.
@@ -857,11 +862,18 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
               const usedPct = Math.max(0, -todayPnlPrior) / dll
               const color = usedPct >= 0.8 ? 'var(--red)' : usedPct >= 0.5 ? '#facc15' : 'var(--green)'
               return (
-                <div className="flex items-center justify-between px-4 py-2.5 rounded-lg text-xs" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>
-                    Today: <span style={{ color: todayPnlPrior >= 0 ? 'var(--green)' : 'var(--red)', fontWeight: 600 }}>{todayPnlPrior >= 0 ? '+' : '-'}${Math.abs(todayPnlPrior).toFixed(2)}</span> · ${dll.toFixed(0)} daily limit
-                  </span>
-                  <span style={{ color, fontWeight: 600 }}>${left.toFixed(2)} of room left</span>
+                <div className="px-4 py-2.5 rounded-lg text-xs" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+                  <div className="flex items-center justify-between">
+                    <span style={{ color: 'var(--text-muted)' }}>
+                      Today: <span style={{ color: todayPnlPrior >= 0 ? 'var(--green)' : 'var(--red)', fontWeight: 600 }}>{todayPnlPrior >= 0 ? '+' : '-'}${Math.abs(todayPnlPrior).toFixed(2)}</span> · ${dll.toFixed(0)} daily limit
+                    </span>
+                    <span style={{ color, fontWeight: 600 }}>${left.toFixed(2)} of room left</span>
+                  </div>
+                  {positionOpen && (
+                    <p className="mt-1" style={{ color: 'var(--text-muted)' }}>
+                      This trade is still open — its P&amp;L won&apos;t count toward today&apos;s total until it&apos;s closed.
+                    </p>
+                  )}
                 </div>
               )
             })()}

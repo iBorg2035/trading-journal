@@ -141,8 +141,17 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
   // Window-level paste: the advertised "copy a chart, hit Ctrl+V" flow must work no
   // matter where focus sits — a paste handler on the screenshots card only fires when
   // focus happens to be inside that card. Text pastes pass through untouched.
+  //
+  // The listener itself is registered ONCE (empty deps) — re-adding/removing a
+  // window listener on every render was wasteful. Freshness (editTrade, selectedDate,
+  // etc., all captured inside uploadScreenshot's closure) comes from a ref updated
+  // every render instead, so the mounted listener always calls through to current state.
+  const pasteHandlerRef = useRef<(e: ClipboardEvent) => void>(() => {})
+  // Refs can't be written during render (react-hooks/refs) — refresh it in an effect
+  // instead. No deps array: this runs after every render, same as writing inline
+  // would have, but from a permitted spot. Just a function assignment, so it's cheap.
   useEffect(() => {
-    function onWindowPaste(e: ClipboardEvent) {
+    pasteHandlerRef.current = (e: ClipboardEvent) => {
       // The trade modal owns paste-to-attach while it's open — without this, a chart
       // pasted for the trade being edited would ALSO land here as a day-level shot.
       if (editTrade) return
@@ -156,9 +165,12 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
         }
       }
     }
+  })
+  useEffect(() => {
+    function onWindowPaste(e: ClipboardEvent) { pasteHandlerRef.current(e) }
     window.addEventListener('paste', onWindowPaste)
     return () => window.removeEventListener('paste', onWindowPaste)
-  })
+  }, [])
 
   async function deleteScreenshot(screenshot: JournalScreenshot) {
     const { error: storageErr } = await supabase.storage.from('journal-screenshots').remove([screenshot.storage_path])

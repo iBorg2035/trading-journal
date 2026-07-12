@@ -1,31 +1,27 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { Briefcase } from 'lucide-react'
-import { isOpenTrade } from '@/lib/types'
-
-interface PortfolioTrade {
-  id: string
-  date: string
-  symbol: string
-  asset_type: string
-  side: string
-  entry_price: number
-  exit_price: number | null
-  entry_qty: number
-  exit_qty: number | null
-  fees: number
-  net_pnl: number | null
-  gross_pnl: number | null
-}
+import { isOpenTrade, type Trade } from '@/lib/types'
+import TradeModal from '@/components/TradeModal'
 
 const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+const fmtWhole = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`
 
-export default function PortfolioClient({ trades }: { trades: PortfolioTrade[] }) {
+export default function PortfolioClient({ trades }: { trades: Trade[] }) {
+  const router = useRouter()
   // Captured once — the purity rule (correctly) bans Date.now() during render.
   const [renderedAt] = useState(() => Date.now())
+  const [editTrade, setEditTrade] = useState<Trade | null>(null)
   const openPositions = useMemo(() => trades.filter(t => isOpenTrade(t)), [trades])
   const closed = useMemo(() => trades.filter(t => !isOpenTrade(t)), [trades])
+  // Notional exposure — dollar value at risk, not what it cost to enter. Lets a
+  // 1-lot ES position and a 10-lot MES position be compared at a glance.
+  const totalExposure = useMemo(
+    () => openPositions.reduce((s, t) => s + Math.abs(t.entry_price * t.entry_qty * (t.point_value || 1)), 0),
+    [openPositions],
+  )
 
   // Per-symbol performance across closed trades.
   const bySymbol = useMemo(() => {
@@ -88,7 +84,9 @@ export default function PortfolioClient({ trades }: { trades: PortfolioTrade[] }
       <div className="rounded-xl overflow-hidden" style={cardStyle}>
         <div className="flex items-center justify-between px-6 py-4" style={{ borderBottom: '1px solid var(--border)' }}>
           <h3 className="font-semibold text-sm">Open Positions</h3>
-          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{openPositions.length} open</span>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            {openPositions.length} open{openPositions.length > 0 ? ` · ${fmtWhole(totalExposure)} notional` : ''}
+          </span>
         </div>
         {openPositions.length === 0 ? (
           <p className="px-6 py-6 text-sm" style={{ color: 'var(--text-muted)' }}>
@@ -98,7 +96,7 @@ export default function PortfolioClient({ trades }: { trades: PortfolioTrade[] }
           <table className="w-full text-sm">
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                {['Opened', 'Symbol', 'Side', 'Qty', 'Entry', 'Held'].map(h => (
+                {['Opened', 'Symbol', 'Side', 'Qty', 'Entry', 'Exposure', 'Held', ''].map(h => (
                   <th key={h} className="px-6 py-3 text-left text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
                 ))}
               </tr>
@@ -114,7 +112,17 @@ export default function PortfolioClient({ trades }: { trades: PortfolioTrade[] }
                   <td className="px-6 py-3">{t.entry_qty}</td>
                   <td className="px-6 py-3">${t.entry_price}</td>
                   <td className="px-6 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+                    {fmtWhole(Math.abs(t.entry_price * t.entry_qty * (t.point_value || 1)))}
+                  </td>
+                  <td className="px-6 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>
                     {ageDays(t.date) === 0 ? 'today' : `${ageDays(t.date)}d`}
+                  </td>
+                  <td className="px-6 py-3">
+                    <button onClick={() => setEditTrade(t)}
+                      className="px-3 py-1 rounded text-xs font-semibold hover:opacity-80 transition-opacity"
+                      style={{ background: 'var(--green)', color: '#000' }}>
+                      Close
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -165,6 +173,15 @@ export default function PortfolioClient({ trades }: { trades: PortfolioTrade[] }
             ))}
           </div>
         </div>
+      )}
+
+      {editTrade && (
+        <TradeModal
+          trade={editTrade}
+          onClose={() => setEditTrade(null)}
+          onSaved={() => { setEditTrade(null); router.refresh() }}
+          onDeleted={() => { setEditTrade(null); router.refresh() }}
+        />
       )}
     </div>
   )
