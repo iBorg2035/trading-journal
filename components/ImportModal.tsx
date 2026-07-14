@@ -86,6 +86,71 @@ function normalize(headers: string[]): Map<string, number> {
   return map
 }
 
+// NinjaTrader's "Performance" export (and similar platforms) is a fundamentally
+// different shape from everything else this importer handles: one row IS already a
+// closed round-trip trade, with separate buy/sell prices and timestamps instead of a
+// single side + entry/exit pair — and there's no side column at all. Side is implied
+// by which leg happened first: bought-then-sold is long, sold-then-bought is short
+// (opened short, bought back to cover). Detected and transformed into the same
+// canonical row shape everything else produces, then handed to the normal parseRows —
+// no changes needed to the core parsing/validation logic below.
+const NT_ALIASES: Record<string, string[]> = {
+  symbol: ['symbol'],
+  qty: ['qty', 'quantity'],
+  buy_price: ['buyprice'],
+  sell_price: ['sellprice'],
+  pnl: ['pnl'],
+  bought_timestamp: ['boughttimestamp'],
+  sold_timestamp: ['soldtimestamp'],
+}
+const NT_REQUIRED = ['symbol', 'qty', 'buy_price', 'sell_price', 'bought_timestamp', 'sold_timestamp']
+
+function detectNinjaTraderHeaders(headers: string[]): Map<string, number> | null {
+  const normalized = headers.map(h => h.toLowerCase().replace(/[\s_-]/g, ''))
+  const map = new Map<string, number>()
+  for (const [field, names] of Object.entries(NT_ALIASES)) {
+    for (const name of names) {
+      const idx = normalized.indexOf(name)
+      if (idx !== -1) { map.set(field, idx); break }
+    }
+  }
+  return NT_REQUIRED.every(f => map.has(f)) ? map : null
+}
+
+// "MM/DD/YYYY HH:MM:SS" -> { date: "YYYY-MM-DD", time: "HH:MM:SS" }. Lexicographic
+// comparison of the combined "date time" string then correctly orders two fills
+// (needed to tell which leg opened the trade) without a full Date object.
+function parseNinjaTimestamp(raw: string): { date: string; time: string } | null {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})$/.exec(raw.trim())
+  if (!m) return null
+  const [, mo, da, yr, h, mi, s] = m
+  return { date: `${yr}-${mo.padStart(2, '0')}-${da.padStart(2, '0')}`, time: `${h.padStart(2, '0')}:${mi}:${s}` }
+}
+
+const NT_CANONICAL_HEADERS = ['date', 'time', 'symbol', 'side', 'entry_price', 'exit_price', 'entry_qty', 'exit_qty', 'exit_time', 'net_pnl']
+
+function transformNinjaTraderRows(csvRows: string[][], headerMap: Map<string, number>): string[][] {
+  const get = (row: string[], field: string): string => {
+    const idx = headerMap.get(field)
+    return idx !== undefined && idx < row.length ? row[idx] : ''
+  }
+  return csvRows.map(row => {
+    const symbol = get(row, 'symbol')
+    const bought = parseNinjaTimestamp(get(row, 'bought_timestamp'))
+    const sold = parseNinjaTimestamp(get(row, 'sold_timestamp'))
+    // An empty/short row lets the normal "missing date"/"missing symbol" validation
+    // report it with the correct line number, instead of a special case here.
+    if (!symbol || !bought || !sold) return []
+    const isLong = `${bought.date} ${bought.time}` <= `${sold.date} ${sold.time}`
+    const entry = isLong ? bought : sold
+    const exit = isLong ? sold : bought
+    const entryPrice = isLong ? get(row, 'buy_price') : get(row, 'sell_price')
+    const exitPrice = isLong ? get(row, 'sell_price') : get(row, 'buy_price')
+    const qty = get(row, 'qty')
+    return [entry.date, entry.time, symbol, isLong ? 'long' : 'short', entryPrice, exitPrice, qty, qty, exit.time, get(row, 'pnl')]
+  })
+}
+
 function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseResult {
   const rows: ParsedRow[] = []
   const warnings: string[] = []
@@ -342,13 +407,20 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
       const csvRows = parseCSV(text)
       if (csvRows.length < 2) { setError('CSV must have a header row and at least one data row'); return }
       const headers = csvRows[0]
-      const hMap = normalize(headers)
+      let hMap = normalize(headers)
+      let dataRows = csvRows.slice(1)
       if (!hMap.has('date') || !hMap.has('symbol')) {
-        setError('CSV must have at least "date" and "symbol" columns')
-        return
+        const ntMap = detectNinjaTraderHeaders(headers)
+        if (ntMap) {
+          dataRows = transformNinjaTraderRows(dataRows, ntMap)
+          hMap = normalize(NT_CANONICAL_HEADERS)
+        } else {
+          setError('CSV must have at least "date" and "symbol" columns')
+          return
+        }
       }
       setHeaderMap(hMap)
-      setParsed(parseRows(csvRows.slice(1), hMap))
+      setParsed(parseRows(dataRows, hMap))
     }
     reader.readAsText(file)
   }
@@ -498,6 +570,7 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
                   Upload a CSV with your trades. Required columns: <strong>date</strong>, <strong>symbol</strong>, <strong>entry_price</strong>, <strong>exit_price</strong>.
                   Optional: time, side, asset_type, entry_qty, exit_qty, fees, point_value, stop_loss, take_profit, session, setup_tags, strategy, notes, mae_price, mfe_price.
                   Dates may be YYYY-MM-DD or MM/DD/YYYY (a combined date-time cell works too).
+                  A NinjaTrader-style &quot;Performance&quot; export (symbol/qty/buyPrice/sellPrice/boughtTimestamp/soldTimestamp) works too — side is inferred from fill order.
                 </p>
                 <div
                   className="flex flex-col items-center justify-center py-8 rounded-xl cursor-pointer transition-opacity hover:opacity-80"
