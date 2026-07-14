@@ -127,9 +127,14 @@ function parseNinjaTimestamp(raw: string): { date: string; time: string } | null
   return { date: `${yr}-${mo.padStart(2, '0')}-${da.padStart(2, '0')}`, time: `${h.padStart(2, '0')}:${mi}:${s}` }
 }
 
-const NT_CANONICAL_HEADERS = ['date', 'time', 'symbol', 'side', 'entry_price', 'exit_price', 'entry_qty', 'exit_qty', 'exit_time', 'net_pnl']
+// NinjaTrader's own pnl column is GROSS (matches the export's "Gross P/L" summary
+// exactly) — mapped to gross_pnl, not net_pnl. Net has its own stated-vs-computed
+// cross-check further down that exists to catch real side/multiplier bugs; feeding
+// it a gross figure once a per-contract commission is applied would trip that check
+// on a difference that isn't a bug at all, just the commission being subtracted.
+const NT_CANONICAL_HEADERS = ['date', 'time', 'symbol', 'side', 'entry_price', 'exit_price', 'entry_qty', 'exit_qty', 'exit_time', 'gross_pnl', 'fees']
 
-function transformNinjaTraderRows(csvRows: string[][], headerMap: Map<string, number>): string[][] {
+function transformNinjaTraderRows(csvRows: string[][], headerMap: Map<string, number>, commissionPerContract: number): string[][] {
   const get = (row: string[], field: string): string => {
     const idx = headerMap.get(field)
     return idx !== undefined && idx < row.length ? row[idx] : ''
@@ -147,7 +152,9 @@ function transformNinjaTraderRows(csvRows: string[][], headerMap: Map<string, nu
     const entryPrice = isLong ? get(row, 'buy_price') : get(row, 'sell_price')
     const exitPrice = isLong ? get(row, 'sell_price') : get(row, 'buy_price')
     const qty = get(row, 'qty')
-    return [entry.date, entry.time, symbol, isLong ? 'long' : 'short', entryPrice, exitPrice, qty, qty, exit.time, get(row, 'pnl')]
+    const qtyNum = parseFloat(qty) || 1
+    const fees = (qtyNum * commissionPerContract).toFixed(2)
+    return [entry.date, entry.time, symbol, isLong ? 'long' : 'short', entryPrice, exitPrice, qty, qty, exit.time, get(row, 'pnl'), fees]
   })
 }
 
@@ -391,36 +398,60 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
   const supabase = createClient()
   const router = useRouter()
   const fileRef = useRef<HTMLInputElement>(null)
-  const [parsed, setParsed] = useState<ParseResult | null>(null)
-  const [, setHeaderMap] = useState<Map<string, number> | null>(null)
+  const [rawHeaders, setRawHeaders] = useState<string[] | null>(null)
+  const [rawDataRows, setRawDataRows] = useState<string[][] | null>(null)
+  const [commissionPerContract, setCommissionPerContract] = useState('1')
   const [importing, setImporting] = useState(false)
   const [done, setDone] = useState<{ count: number; dupes: number } | null>(null)
   const [error, setError] = useState('')
   const [skipDuplicates, setSkipDuplicates] = useState(true)
 
+  // Derived from state during render (not stashed behind an effect) so that editing
+  // the commission field re-runs the NinjaTrader transform + parse live, without
+  // re-uploading the file. No error boundary exists anywhere in this app — an
+  // uncaught exception here would silently blank the whole page, so contain it.
+  let hMap: Map<string, number> | null = null
+  let dataRows: string[][] | null = null
+  let isNinjaTrader = false
+  let formatError: string | null = null
+  if (rawHeaders && rawDataRows) {
+    hMap = normalize(rawHeaders)
+    dataRows = rawDataRows
+    if (!hMap.has('date') || !hMap.has('symbol')) {
+      const ntMap = detectNinjaTraderHeaders(rawHeaders)
+      if (ntMap) {
+        isNinjaTrader = true
+        const commission = parseFloat(commissionPerContract) || 0
+        dataRows = transformNinjaTraderRows(rawDataRows, ntMap, commission)
+        hMap = normalize(NT_CANONICAL_HEADERS)
+      } else {
+        formatError = 'CSV must have at least "date" and "symbol" columns'
+        hMap = null
+        dataRows = null
+      }
+    }
+  }
+  let parsed: ParseResult | null = null
+  if (hMap && dataRows) {
+    try {
+      parsed = parseRows(dataRows, hMap)
+    } catch (e) {
+      parsed = { rows: [], warnings: [], errors: [`Could not parse this file: ${e instanceof Error ? e.message : 'unknown error'}. Please share this file so the importer can be fixed.`] }
+    }
+  }
+
   function processFile(file: File) {
     setError('')
-    setParsed(null)
+    setRawHeaders(null)
+    setRawDataRows(null)
     const reader = new FileReader()
+    reader.onerror = () => setError('Could not read the file — try again, or check it isn’t corrupted.')
     reader.onload = () => {
       const text = reader.result as string
       const csvRows = parseCSV(text)
       if (csvRows.length < 2) { setError('CSV must have a header row and at least one data row'); return }
-      const headers = csvRows[0]
-      let hMap = normalize(headers)
-      let dataRows = csvRows.slice(1)
-      if (!hMap.has('date') || !hMap.has('symbol')) {
-        const ntMap = detectNinjaTraderHeaders(headers)
-        if (ntMap) {
-          dataRows = transformNinjaTraderRows(dataRows, ntMap)
-          hMap = normalize(NT_CANONICAL_HEADERS)
-        } else {
-          setError('CSV must have at least "date" and "symbol" columns')
-          return
-        }
-      }
-      setHeaderMap(hMap)
-      setParsed(parseRows(dataRows, hMap))
+      setRawHeaders(csvRows[0])
+      setRawDataRows(csvRows.slice(1))
     }
     reader.readAsText(file)
   }
@@ -590,6 +621,21 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
                 <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={handleFile} />
               </div>
 
+              {isNinjaTrader && (
+                <div className="space-y-1">
+                  <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Commission per contract ($)</label>
+                  <input
+                    type="number" step="0.01" value={commissionPerContract}
+                    onChange={e => setCommissionPerContract(e.target.value)}
+                    className="w-full px-3 py-2 text-sm"
+                    style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }}
+                  />
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    NinjaTrader Performance exports don&apos;t include a fees column — this is applied as (qty × commission) per trade so Net P&amp;L reflects real costs.
+                  </p>
+                </div>
+              )}
+
               {/* Parse results */}
               {parsed && (
                 <>
@@ -658,7 +704,7 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
                 </>
               )}
 
-              {error && <p className="text-sm" style={{ color: 'var(--red)' }}>{error}</p>}
+              {(error || formatError) && <p className="text-sm" style={{ color: 'var(--red)' }}>{error || formatError}</p>}
             </>
           )}
         </div>
