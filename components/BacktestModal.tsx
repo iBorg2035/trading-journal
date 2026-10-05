@@ -194,7 +194,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
     const exitPrice = parseFloat(form.exit_price)
     const entryQty = parseFloat(form.entry_qty)
     const exitQty = parseFloat(form.exit_qty)
-    if (!Number.isFinite(entryPrice)) { setError('Entry price is required'); return }
+    if (!Number.isFinite(entryPrice) || entryPrice <= 0) { setError('Entry price is required and must be greater than 0'); return }
     if (!Number.isFinite(exitPrice)) { setError('Exit price is required'); return }
     if (!Number.isFinite(entryQty) || entryQty <= 0) { setError('Entry quantity must be greater than 0'); return }
     if (!Number.isFinite(exitQty) || exitQty <= 0) { setError('Exit quantity must be greater than 0'); return }

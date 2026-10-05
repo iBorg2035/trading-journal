@@ -32,7 +32,7 @@ function SignalBadge({ signal_type }: { signal_type: string }) {
   const color = isBullish ? 'var(--green-bg)' : isBearish ? 'var(--red-bg)' : 'var(--bg-hover)'
   const text = isBullish ? 'var(--green)' : isBearish ? 'var(--red)' : 'var(--text-muted)'
   return (
-    <span className="px-2 py-0.5 rounded text-xs font-mono" style={{ background: color, color }}>
+    <span className="px-2 py-0.5 rounded text-xs font-mono" style={{ background: color, color: text }}>
       {signal_type}
     </span>
   )
