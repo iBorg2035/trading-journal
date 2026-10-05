@@ -388,7 +388,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
     const exitPrice = parseFloat(form.exit_price)
     const entryQty = parseFloat(form.entry_qty)
     const exitQty = parseFloat(form.exit_qty)
-    if (!Number.isFinite(entryPrice)) { setError('Entry price is required'); return }
+    if (!Number.isFinite(entryPrice) || entryPrice <= 0) { setError('Entry price is required and must be greater than 0'); return }
     if (!positionOpen && !Number.isFinite(exitPrice)) { setError('Exit price is required — or tick "Position still open"'); return }
     // Fractional sizes are legitimate for crypto/fractional shares; contracts must be whole.
     if (!Number.isFinite(entryQty) || entryQty <= 0) { setError('Entry quantity must be greater than 0'); return }
