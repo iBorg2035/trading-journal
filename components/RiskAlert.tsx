@@ -1,0 +1,54 @@
+'use client'
+
+import { useMemo, useSyncExternalStore } from 'react'
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import { AlertTriangle } from 'lucide-react'
+import { computeAccountStatus, DAILY_LOSS_WARN_PCT, TRAILING_WARN_PCT, type RiskTrade } from '@/lib/risk'
+import type { AccountSettings } from '@/lib/types'
+
+const money = (n: number) => `$${Math.abs(n).toFixed(2)}`
+
+// App-wide banner: warns BEFORE the daily loss limit or trailing floor is hit, and
+// says stop once either is breached — so the warning reaches you on whatever page
+// you're logging trades from, not only on the Risk page.
+export default function RiskAlert({ trades, account }: { trades: RiskTrade[]; account: AccountSettings }) {
+  const pathname = usePathname()
+  // "Today" must be the browser's trading day, not the server's UTC clock — render
+  // nothing until mounted (hydration-safe, same pattern as RiskClient).
+  const mounted = useSyncExternalStore(() => () => {}, () => true, () => false)
+  const status = useMemo(
+    () => (mounted ? computeAccountStatus(trades, account) : null),
+    [trades, account, mounted],
+  )
+  // The Risk page has its own full breakdown.
+  if (!status || pathname.startsWith('/risk')) return null
+
+  const alerts: { level: 'stop' | 'warn'; text: string }[] = []
+  if (status.trailingBreached) {
+    alerts.push({ level: 'stop', text: `Trailing drawdown floor (${money(status.drawdownFloor)}) was hit — this account is likely failed. Check with your prop firm.` })
+  } else if (status.hasTrailing && account.trailing_drawdown && status.cushion <= account.trailing_drawdown * TRAILING_WARN_PCT) {
+    alerts.push({ level: 'warn', text: `Only ${money(status.cushion)} left above your trailing drawdown floor of ${money(status.drawdownFloor)}.` })
+  }
+  if (status.dailyLimitBreached) {
+    alerts.push({ level: 'stop', text: `Daily loss limit hit (${money(status.todayPnl)} down vs ${money(status.dailyLossLimit ?? 0)} limit) — stop trading for today.` })
+  } else if (status.hasDailyLimit && (status.dailyLossUsedPct ?? 0) >= DAILY_LOSS_WARN_PCT) {
+    alerts.push({ level: 'warn', text: `${Math.round((status.dailyLossUsedPct ?? 0) * 100)}% of today's ${money(status.dailyLossLimit ?? 0)} loss limit used — ${money(status.dailyLossRemaining ?? 0)} left. Consider stopping for the day.` })
+  }
+  if (alerts.length === 0) return null
+
+  return (
+    <div className="shrink-0 px-8 pt-4 space-y-2">
+      {alerts.map(a => {
+        const color = a.level === 'stop' ? 'var(--red)' : '#facc15'
+        return (
+          <Link key={a.text} href="/risk" className="flex items-center gap-3 rounded-lg px-4 py-2.5 text-sm hover:opacity-90"
+            style={{ background: a.level === 'stop' ? 'rgba(248,113,113,0.12)' : 'rgba(250,204,21,0.10)', border: `1px solid ${color}` }}>
+            <AlertTriangle size={16} style={{ color }} className="shrink-0" />
+            <span style={{ color: 'var(--text)' }}>{a.text}</span>
+          </Link>
+        )
+      })}
+    </div>
+  )
+}

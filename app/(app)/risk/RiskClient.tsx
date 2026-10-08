@@ -4,7 +4,7 @@ import { useMemo, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { Shield, AlertTriangle, TrendingDown, Target, Settings as SettingsIcon, Calculator } from 'lucide-react'
 import { Area, Line, ComposedChart, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
-import { computeAccountStatus, computePositionSize, FUTURES_POINT_VALUES, type RiskTrade } from '@/lib/risk'
+import { computeAccountStatus, computePositionSize, DAILY_LOSS_WARN_PCT, FUTURES_POINT_VALUES, type RiskTrade } from '@/lib/risk'
 import type { AccountSettings } from '@/lib/types'
 
 const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`
@@ -119,15 +119,15 @@ export default function RiskClient({ trades, account, configured }: { trades: Ri
             <span className="text-xs px-2 py-1 rounded-full font-semibold" style={
               !mounted ? { background: 'var(--bg)', color: 'var(--text-muted)' }
                 : status.dailyLimitBreached ? { background: 'rgba(248,113,113,0.15)', color: 'var(--red)' }
-                : (status.dailyLossUsedPct ?? 0) >= 0.8 ? { background: 'rgba(250,204,21,0.15)', color: '#facc15' }
+                : (status.dailyLossUsedPct ?? 0) >= DAILY_LOSS_WARN_PCT ? { background: 'rgba(250,204,21,0.15)', color: '#facc15' }
                 : { background: 'rgba(74,222,128,0.12)', color: 'var(--green)' }
             }>
-              {!mounted ? '—' : status.dailyLimitBreached ? 'BREACHED' : (status.dailyLossUsedPct ?? 0) >= 0.8 ? 'CAUTION' : 'OK'}
+              {!mounted ? '—' : status.dailyLimitBreached ? 'BREACHED' : (status.dailyLossUsedPct ?? 0) >= DAILY_LOSS_WARN_PCT ? 'CAUTION' : 'OK'}
             </span>
           </div>
           {mounted ? (
             <>
-              <Bar pct={status.dailyLossUsedPct ?? 0} color={status.dailyLimitBreached ? 'var(--red)' : (status.dailyLossUsedPct ?? 0) >= 0.8 ? '#facc15' : 'var(--green)'} />
+              <Bar pct={status.dailyLossUsedPct ?? 0} color={status.dailyLimitBreached ? 'var(--red)' : (status.dailyLossUsedPct ?? 0) >= DAILY_LOSS_WARN_PCT ? '#facc15' : 'var(--green)'} />
               <div className="flex justify-between mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
                 <span>Used {(Math.min(status.dailyLossUsedPct ?? 0, 1) * 100).toFixed(0)}% of {money(status.dailyLossLimit ?? 0)}</span>
                 <span>{money(status.dailyLossRemaining ?? 0)} of room left today</span>

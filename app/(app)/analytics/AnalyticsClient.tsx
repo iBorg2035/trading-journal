@@ -7,6 +7,8 @@ import {
   ScatterChart, Scatter, ZAxis, ReferenceLine,
 } from 'recharts'
 import { computeExecutionStats, computeCommissionDrag, tradingDate, type ExecutionTrade } from '@/lib/risk'
+import { computeAdherence, type RuleCheckDay } from '@/lib/adherence'
+import RulesAdherence from '@/components/RulesAdherence'
 
 interface AnalyticsTrade {
   date: string
@@ -57,7 +59,7 @@ function filterByPeriod<T extends { date: string }>(trades: T[], period: Period)
   return trades
 }
 
-export default function AnalyticsClient({ trades: allTrades }: { trades: AnalyticsTrade[] }) {
+export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDays = [] }: { trades: AnalyticsTrade[]; rules?: { id: string; name: string }[]; ruleDays?: RuleCheckDay[] }) {
   const [period, setPeriod] = useState<Period | null>(null)
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
@@ -73,6 +75,15 @@ export default function AnalyticsClient({ trades: allTrades }: { trades: Analyti
   }, [allTrades, period, fromDate, toDate])
 
   const filtersActive = period !== null || fromDate !== '' || toDate !== ''
+
+  // Rules adherence follows the same date filters as every other stat on the page.
+  const adherence = useMemo(() => {
+    let d = ruleDays
+    if (period) d = filterByPeriod(d, period)
+    if (fromDate) d = d.filter(x => x.date >= fromDate)
+    if (toDate) d = d.filter(x => x.date <= toDate)
+    return computeAdherence(d, rules, trades)
+  }, [ruleDays, rules, trades, period, fromDate, toDate])
   const wins = trades.filter(t => (t.net_pnl ?? 0) > 0)
   const losses = trades.filter(t => (t.net_pnl ?? 0) < 0)
   const winRate = trades.length ? ((wins.length / trades.length) * 100).toFixed(1) : '0.0'
@@ -665,6 +676,8 @@ export default function AnalyticsClient({ trades: allTrades }: { trades: Analyti
           </div>
         </div>
       )}
+
+      <RulesAdherence stats={adherence} hasRules={rules.length > 0} />
     </div>
   )
 }
