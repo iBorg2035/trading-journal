@@ -171,6 +171,10 @@ export const PROP_FIRM_PRESETS: PropFirmPreset[] = [
   { label: 'Lucid Pro 150K', starting_balance: 150000, trailing_drawdown: 4500, daily_loss_limit: 2700, daily_profit_target: 9000, trailing_locks_at_initial: true, trailing_mode: 'eod' },
 ]
 
+// Warning thresholds shared by the Risk page and the app-wide alert banner.
+export const DAILY_LOSS_WARN_PCT = 0.75 // warn once 75% of the daily loss limit is used
+export const TRAILING_WARN_PCT = 0.25   // warn once the cushion is under 25% of the trailing drawdown
+
 export interface EquityPoint {
   date: string
   equity: number

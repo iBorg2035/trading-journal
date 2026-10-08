@@ -2,15 +2,17 @@
 
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { ChevronLeft, ChevronRight, Plus, Trash2, Image as ImageIcon, Upload, X, Paperclip } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, Trash2, Image as ImageIcon, Upload, X, Paperclip, Check } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import TradeModal from '@/components/TradeModal'
 import { isOpenTrade, type JournalEntry, type JournalScreenshot, type Rule, type Trade } from '@/lib/types'
+import type { RuleCheckDay } from '@/lib/adherence'
 
 interface Props {
   userId: string
   entries: JournalEntry[]
   rules: Rule[]
+  ruleDays: RuleCheckDay[]
   trades: Trade[]
   screenshots: JournalScreenshot[]
   today: string
@@ -19,7 +21,7 @@ interface Props {
 
 const MOODS = ['😣', '😔', '😐', '🙂', '😄']
 
-export default function JournalClient({ userId, entries, rules: initRules, trades, screenshots: initScreenshots, today, initialDate }: Props) {
+export default function JournalClient({ userId, entries, rules: initRules, ruleDays, trades, screenshots: initScreenshots, today, initialDate }: Props) {
   const router = useRouter()
   const [selectedDate, setSelectedDate] = useState(initialDate)
   const [calYear, setCalYear] = useState(parseInt(initialDate.slice(0, 4)))
@@ -33,6 +35,23 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
   // changes" pattern), instead of a useEffect setState which would cascade an extra render.
   const [prevInitScreenshots, setPrevInitScreenshots] = useState(initScreenshots)
   const [newRule, setNewRule] = useState('')
+  // Rule check-offs per journal day: date -> rule id -> followed. A day appears here
+  // only once its checklist has been saved or touched, so an untouched day never
+  // records every rule as "broken" (that would poison the adherence analytics).
+  const [ruleChecks, setRuleChecks] = useState<Record<string, Record<string, boolean>>>(() => {
+    const m: Record<string, Record<string, boolean>> = {}
+    for (const d of ruleDays) m[d.date] = Object.fromEntries(d.checks.map(c => [c.rule_id, c.followed]))
+    return m
+  })
+  const dayChecks = ruleChecks[selectedDate]
+
+  function toggleRule(ruleId: string) {
+    setRuleChecks(prev => {
+      const day = { ...(prev[selectedDate] ?? {}) }
+      day[ruleId] = !day[ruleId]
+      return { ...prev, [selectedDate]: day }
+    })
+  }
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedFlash, setSavedFlash] = useState(false)
@@ -205,7 +224,20 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
       .upsert(payload, { onConflict: 'user_id,date' })
       .select()
       .single()
-    if (!error && data) {
+    let rulesError = false
+    if (!error && data && dayChecks && localRules.length > 0) {
+      const { error: rErr } = await supabase
+        .from('journal_rules')
+        .upsert(
+          localRules.map(r => ({ journal_entry_id: data.id, rule_id: r.id, followed: !!dayChecks[r.id] })),
+          { onConflict: 'journal_entry_id,rule_id' },
+        )
+      rulesError = !!rErr
+    }
+    if (!error && data && rulesError) {
+      setLocalEntries(prev => prev.some(e => e.date === selectedDate) ? prev : [...prev, data])
+      setSaveError('Entry saved, but the rules checklist did not — please retry')
+    } else if (!error && data) {
       setLocalEntries(prev => {
         const idx = prev.findIndex(e => e.date === selectedDate)
         if (idx >= 0) { const n = [...prev]; n[idx] = data; return n }
@@ -480,14 +512,37 @@ export default function JournalClient({ userId, entries, rules: initRules, trade
         {/* Rules checklist */}
         <div className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <p className="text-xs uppercase tracking-wider mb-3" style={{ color: 'var(--text-muted)' }}>Rules Checklist</p>
-          <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>Rules you check off for every trade. Analytics shows adherence impact.</p>
+          <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>
+            Tick each rule you followed today, then Save Entry. Analytics compares your P&amp;L on days you followed every rule vs. days you broke one.
+          </p>
           {localRules.length === 0 && (
-            <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>No rules yet. Add your trading checklist items above.</p>
+            <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>No rules yet. Add your trading rules below.</p>
+          )}
+          {localRules.length > 0 && (
+            <div className="flex items-center gap-3 mb-3">
+              <p className="text-xs" style={{ color: dayChecks ? 'var(--green)' : 'var(--text-muted)' }}>
+                {dayChecks
+                  ? `${localRules.filter(r => dayChecks[r.id]).length} of ${localRules.length} followed`
+                  : 'Not recorded for this day yet'}
+              </p>
+              {/* A day where every rule was broken has nothing to tick — this records it explicitly. */}
+              {!dayChecks && (
+                <button onClick={() => setRuleChecks(prev => ({ ...prev, [selectedDate]: {} }))}
+                  className="text-xs underline" style={{ color: 'var(--text-muted)' }}>
+                  None followed
+                </button>
+              )}
+            </div>
           )}
           <div className="space-y-2 mb-4">
             {localRules.map(rule => (
               <div key={rule.id} className="flex items-center gap-3 group">
-                <span className="text-sm flex-1">{rule.name}</span>
+                <button onClick={() => toggleRule(rule.id)} role="checkbox" aria-checked={!!dayChecks?.[rule.id]}
+                  className="w-5 h-5 rounded flex items-center justify-center shrink-0 transition-colors"
+                  style={{ background: dayChecks?.[rule.id] ? 'var(--green)' : 'var(--bg)', border: `1px solid ${dayChecks?.[rule.id] ? 'var(--green)' : 'var(--border)'}` }}>
+                  {dayChecks?.[rule.id] && <Check size={13} color="#000" strokeWidth={3} />}
+                </button>
+                <span className="text-sm flex-1 cursor-pointer select-none" onClick={() => toggleRule(rule.id)}>{rule.name}</span>
                 <button onClick={() => deleteRule(rule.id)} className="opacity-0 group-hover:opacity-100 transition-opacity p-1" style={{ color: 'var(--text-muted)' }}>
                   <Trash2 size={13} />
                 </button>

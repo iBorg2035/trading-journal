@@ -1,0 +1,24 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Rule } from './types'
+import type { RuleCheckDay } from './adherence'
+
+// Saved rule check-offs grouped by journal day. journal_rules hangs off
+// journal_entries (not user_id), so join on the entry id here; RLS already limits
+// both tables to the signed-in user.
+export async function loadRuleChecks(supabase: SupabaseClient, userId: string): Promise<{ rules: Rule[]; days: RuleCheckDay[] }> {
+  const [{ data: rules }, { data: entries }, { data: checks }] = await Promise.all([
+    supabase.from('rules').select('*').eq('user_id', userId).order('sort_order').limit(500),
+    supabase.from('journal_entries').select('id, date').eq('user_id', userId).limit(5000),
+    supabase.from('journal_rules').select('journal_entry_id, rule_id, followed').limit(50000),
+  ])
+  const dateById = new Map((entries ?? []).map(e => [e.id as string, e.date as string]))
+  const byDate = new Map<string, RuleCheckDay>()
+  for (const c of checks ?? []) {
+    const date = dateById.get(c.journal_entry_id)
+    if (!date) continue
+    const day = byDate.get(date) ?? { date, checks: [] }
+    day.checks.push({ rule_id: c.rule_id, followed: c.followed })
+    byDate.set(date, day)
+  }
+  return { rules: rules ?? [], days: [...byDate.values()] }
+}

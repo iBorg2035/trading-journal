@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import Header from '@/components/Header'
 import AnalyticsClient from './AnalyticsClient'
+import { loadRuleChecks } from '@/lib/ruleChecks'
 
 export default async function AnalyticsPage() {
   const supabase = await createClient()
@@ -19,6 +20,7 @@ export default async function AnalyticsPage() {
     .order('created_at', { ascending: false })
     .limit(5000)
   const trades = (data ?? []).reverse()
+  const { rules, days: ruleDays } = await loadRuleChecks(supabase, user!.id)
 
   return (
     <>
@@ -27,7 +29,7 @@ export default async function AnalyticsPage() {
         {trades.length === 5000 && (
           <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>Showing your most recent 5,000 trades.</p>
         )}
-        <AnalyticsClient trades={trades} />
+        <AnalyticsClient trades={trades} rules={rules.map(r => ({ id: r.id, name: r.name }))} ruleDays={ruleDays} />
       </div>
     </>
   )

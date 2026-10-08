@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import Header from '@/components/Header'
 import JournalClient from './JournalClient'
+import { loadRuleChecks } from '@/lib/ruleChecks'
 
 export default async function JournalPage({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
   const params = await searchParams
@@ -16,9 +17,9 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
 
   // Full trade rows — the day view opens trades in the trade modal for edit/close.
   // Open positions (net_pnl NULL) are part of the day's activity, so no closed filter.
-  const [{ data: entries }, { data: rules }, { data: trades }, { data: screenshots }] = await Promise.all([
+  const [{ data: entries }, { rules, days: ruleDays }, { data: trades }, { data: screenshots }] = await Promise.all([
     supabase.from('journal_entries').select('*').eq('user_id', user!.id).limit(5000),
-    supabase.from('rules').select('*').eq('user_id', user!.id).order('sort_order').limit(500),
+    loadRuleChecks(supabase, user!.id),
     supabase.from('trades').select('*').eq('user_id', user!.id).order('time', { ascending: true, nullsFirst: true }).limit(5000),
     supabase.from('journal_screenshots').select('*').eq('user_id', user!.id).limit(5000),
   ])
@@ -31,7 +32,8 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
           key={initialDate}
           userId={user!.id}
           entries={entries ?? []}
-          rules={rules ?? []}
+          rules={rules}
+          ruleDays={ruleDays}
           trades={trades ?? []}
           screenshots={screenshots ?? []}
           today={today}
