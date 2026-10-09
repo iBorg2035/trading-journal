@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import NotesField from '@/components/NotesField'
 import { X, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { FUTURES_POINT_VALUES } from '@/lib/risk'
@@ -602,7 +603,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
             </div>
             <div className="space-y-1">
               <label style={labelStyle}>Notes</label>
-              <textarea value={form.notes} onChange={e => set('notes', e.target.value)} rows={3} placeholder="What did you learn from this setup?" className="w-full px-3 py-2 text-sm resize-none" style={inputStyle} />
+              <NotesField value={form.notes} onChange={v => set('notes', v)} rows={3} placeholder="What did you learn from this setup?" className="w-full px-3 py-2 text-sm resize-none" style={inputStyle} />
             </div>
           </div>
 

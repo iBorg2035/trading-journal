@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { ChevronLeft, ChevronRight, Plus, Trash2, Image as ImageIcon, Upload, X, Paperclip, Check } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import TradeModal from '@/components/TradeModal'
+import NotesField from '@/components/NotesField'
 import { isOpenTrade, type JournalEntry, type JournalScreenshot, type Rule, type Trade } from '@/lib/types'
 import type { RuleCheckDay } from '@/lib/adherence'
 
@@ -419,8 +420,8 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
         {/* Notes */}
         <div className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <p className="text-xs uppercase tracking-wider mb-3" style={{ color: 'var(--text-muted)' }}>Notes / Reflection</p>
-          <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={6}
-            placeholder="What did you learn today? Any mistakes, wins, patterns to watch?"
+          <NotesField value={notes} onChange={setNotes} rows={6}
+            placeholder="What did you learn today? Any mistakes, wins, patterns to watch? (Tables pasted from a website or spreadsheet keep their columns.)"
             className="w-full px-3 py-2 text-sm resize-none" style={inputStyle} />
         </div>
 
