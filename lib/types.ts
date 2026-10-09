@@ -42,6 +42,8 @@ export interface Trade {
   exit_time: string | null
   session: Session | null
   setup_tags: string | null
+  // edge_signals tool keys this trade was taken on; [] = no edge
+  edges: string[]
   strategy: string | null
   emotion: Emotion | null
   exit_reason: string | null
@@ -192,6 +194,7 @@ export interface TradeFormData {
   exit_time: string
   session: Session | ''
   setup_tags: string
+  edges: string[]
   strategy: string
   emotion: Emotion | ''
   exit_reason: string

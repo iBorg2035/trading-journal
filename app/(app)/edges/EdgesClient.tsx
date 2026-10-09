@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from 'react'
 import { Activity, Signal, TrendingUp, TrendingDown, Minus, AlertTriangle } from 'lucide-react'
+import { computeEdgeStats } from '@/lib/edges'
+import EdgeResults from '@/components/EdgeResults'
 
 interface EdgeSignal {
   id: string
@@ -16,7 +18,6 @@ interface EdgeSignal {
   created_at: string
 }
 
-const TOOLS = ['All signals', ...new Set(['weekend_gap', 'monday_fade', 'tuesday_signal', 'range_extension', 'red_green_reversal', 'vix', 'monthly_seasonality'])]
 
 function SignalIcon({ signal_type, side }: { signal_type: string; side: string | null }) {
   if (signal_type === 'vix_low' || signal_type === 'vix_mid') return <Minus size={14} style={{ color: 'var(--green)' }} />
@@ -62,6 +63,9 @@ function SummaryCard({ signals, date }: { signals: EdgeSignal[]; date: string })
   )
 }
 
+// Reports the 7am scan couldn't compute (no Monday/RTH data in the tape yet) — not signals.
+const isNoSignal = (s: EdgeSignal) => /not in (the )?tape yet|no fade signal|no data \(last day/i.test(s.raw_output ?? '')
+
 function SignalRow({ signal }: { signal: EdgeSignal }) {
   const preview = signal.raw_output?.slice(0, 300) ?? ''
   const hasMore = (signal.raw_output?.length ?? 0) > 300
@@ -86,16 +90,20 @@ function SignalRow({ signal }: { signal: EdgeSignal }) {
   )
 }
 
-export default function EdgesClient({ signals }: { signals: EdgeSignal[] }) {
+export default function EdgesClient({ signals, trades }: { signals: EdgeSignal[]; trades: { edges: string[] | null; net_pnl: number | null }[] }) {
   const [filterTool, setFilterTool] = useState('All signals')
   const [filterDate, setFilterDate] = useState('')
+  const [hideEmpty, setHideEmpty] = useState(true)
+  const edgeStats = useMemo(() => computeEdgeStats(trades), [trades])
+  const lastScan = signals.reduce((m, s) => (s.date > m ? s.date : m), '')
 
   const filtered = useMemo(() => {
     let f = signals
     if (filterTool !== 'All signals') f = f.filter(s => s.tool === filterTool)
     if (filterDate) f = f.filter(s => s.date === filterDate)
+    if (hideEmpty) f = f.filter(s => !isNoSignal(s))
     return f
-  }, [signals, filterTool, filterDate])
+  }, [signals, filterTool, filterDate, hideEmpty])
 
   // Group remaining by date (most recent first)
   const byDate = useMemo(() => {
@@ -116,8 +124,6 @@ export default function EdgesClient({ signals }: { signals: EdgeSignal[] }) {
     return Object.entries(groups).sort(([a], [b]) => b.localeCompare(a))
   }, [signals])
 
-  // Extract unique dates for filter
-  const dates = useMemo(() => [...new Set(signals.map(s => s.date))].sort().reverse(), [signals])
 
   const uniqueTools = useMemo(() => [...new Set(signals.map(s => s.tool))], [signals])
 
@@ -129,8 +135,8 @@ export default function EdgesClient({ signals }: { signals: EdgeSignal[] }) {
         </div>
         <h2 className="text-xl font-semibold mb-2">No edge signals yet</h2>
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-          Edge signals appear here after each daily scan runs.<br />
-          First scan runs tomorrow at 7 AM ET.
+          Edge signals appear here when the daily scanner writes to the edge_signals table.<br />
+          You can still tag trades with an edge from the trade form.
         </p>
       </div>
     )
@@ -138,6 +144,18 @@ export default function EdgesClient({ signals }: { signals: EdgeSignal[] }) {
 
   return (
     <div className="space-y-6">
+      <EdgeResults stats={edgeStats} />
+
+      {/* Archive notice — the scanner stopped; don't present stale reports as live. */}
+      <div className="rounded-xl px-5 py-4 space-y-1 text-sm" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
+        <p className="font-semibold flex items-center gap-2"><AlertTriangle size={14} style={{ color: '#facc15' }} /> Scanner archive — last scan {lastScan}</p>
+        <p style={{ color: 'var(--text-muted)' }}>
+          The daily scanner is not running, so these reports are history, not today&apos;s signals. Its statistics are
+          unverified and some are known to be wrong (e.g. a &ldquo;100% next-day green&rdquo; reversal rate, &ldquo;fill guaranteed&rdquo;
+          gaps). Treat them as ideas to test — the table above shows what each edge has actually done for you.
+        </p>
+      </div>
+
       {/* Summary cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         {summaryByDate.slice(0, 5).map(([date, sigs]) => (
@@ -186,6 +204,10 @@ export default function EdgesClient({ signals }: { signals: EdgeSignal[] }) {
               Clear
             </button>
           )}
+          <label className="flex items-center gap-2 text-xs pb-2 cursor-pointer" style={{ color: 'var(--text-muted)' }}>
+            <input type="checkbox" checked={hideEmpty} onChange={e => setHideEmpty(e.target.checked)} />
+            Hide &ldquo;no data yet&rdquo; reports
+          </label>
           <span className="text-xs ml-auto pb-2" style={{ color: 'var(--text-muted)' }}>
             {filtered.length} signals
           </span>
