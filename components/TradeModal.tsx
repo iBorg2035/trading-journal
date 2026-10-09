@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import NotesField from '@/components/NotesField'
 import { X, Trash2, AlertTriangle, Upload, Image as ImageIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { computePositionSize, localISO, FUTURES_POINT_VALUES, tradingDate, currentTradingDate } from '@/lib/risk'
@@ -961,7 +962,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
             </div>
             <div className="space-y-1">
               <label style={labelStyle}>Notes</label>
-              <textarea value={form.notes} onChange={e => set('notes', e.target.value)} rows={3} placeholder="What happened?" className="w-full px-3 py-2 text-sm resize-none" style={inputStyle} />
+              <NotesField value={form.notes} onChange={v => set('notes', v)} rows={3} placeholder="What happened?" className="w-full px-3 py-2 text-sm resize-none" style={inputStyle} />
             </div>
 
             {/* Screenshots — attached to THIS trade, not the day's general gallery */}
