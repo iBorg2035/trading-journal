@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import NotesField from '@/components/NotesField'
+import { EDGES } from '@/lib/edges'
 import { X, Trash2, AlertTriangle, Upload, Image as ImageIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { computePositionSize, localISO, FUTURES_POINT_VALUES, tradingDate, currentTradingDate } from '@/lib/risk'
@@ -104,6 +105,7 @@ function defaultForm(trade?: Trade): TradeFormData {
       exit_time: trade.exit_time ?? '',
       session: trade.session ?? '',
       setup_tags: trade.setup_tags ?? '',
+      edges: trade.edges ?? [],
       strategy: trade.strategy ?? '',
       emotion: trade.emotion ?? '',
       exit_reason: trade.exit_reason ?? '',
@@ -137,6 +139,7 @@ function defaultForm(trade?: Trade): TradeFormData {
     exit_time: '',
     session: 'rth',
     setup_tags: '',
+    edges: [],
     strategy: '',
     emotion: '',
     exit_reason: '',
@@ -464,6 +467,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       session: form.session || null,
       // Normalize: trim each tag, drop empties (chip clicks leave a trailing comma).
       setup_tags: form.setup_tags.split(',').map(s => s.trim()).filter(Boolean).join(', ') || null,
+      edges: form.edges,
       strategy: form.strategy || null,
       emotion: form.emotion || null,
       exit_reason: form.exit_reason || null,
@@ -909,6 +913,23 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                   </button>
                 ))}
               </div>
+            </div>
+            <div className="space-y-1">
+              <label style={labelStyle}>Edge</label>
+              <div className="flex flex-wrap gap-1.5">
+                {EDGES.map(e => {
+                  const on = form.edges.includes(e.key)
+                  return (
+                    <button key={e.key} type="button"
+                      onClick={() => setForm(f => ({ ...f, edges: on ? f.edges.filter(k => k !== e.key) : [...f.edges, e.key] }))}
+                      className="px-2.5 py-1 rounded-full text-xs transition-colors"
+                      style={{ background: on ? 'var(--green)' : 'var(--bg)', color: on ? '#000' : 'var(--text-muted)', border: `1px solid ${on ? 'var(--green)' : 'var(--border)'}` }}>
+                      {e.label}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Which edge(s) was this trade based on? Leave blank if none — the Edges page compares each edge against your no-edge trades.</p>
             </div>
             <div className="space-y-1">
               <label style={labelStyle}>Setup Tags</label>
