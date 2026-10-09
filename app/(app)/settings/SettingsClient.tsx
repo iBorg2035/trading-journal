@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Check, RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PROP_FIRM_PRESETS, DEFAULT_ACCOUNT } from '@/lib/risk'
+import { LIMIT_LABELS, formatLimit } from '@/lib/limits'
 import type { AccountSettings } from '@/lib/types'
 
 // Empty string for an optional numeric field means "not set" → null in the DB.
@@ -62,6 +63,33 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
   // Evals often start before the trader gets around to resetting the journal —
   // let them pick the date instead of forcing "today".
   const [newEvalDate, setNewEvalDate] = useState(todayLocalISO)
+  // Why the limits are changing — stored in the limit-change history by the DB trigger.
+  const [reason, setReason] = useState('')
+  // Loosened limits the DB deferred to the next trading day.
+  const [pending, setPending] = useState<{ changes: Record<string, number | null>; date: string } | null>(
+    initial.pending_changes && initial.pending_effective_date ? { changes: initial.pending_changes, date: initial.pending_effective_date } : null,
+  )
+  const [startingBal, setStartingBal] = useState(initial.starting_balance)
+
+  // After a save, show what the DB actually kept — a loosened limit stays at its
+  // old value until the next trading day, so the form must not claim otherwise.
+  async function syncFromDb() {
+    const { data } = await supabase.from('account_settings').select('*').eq('user_id', userId).maybeSingle()
+    if (!data) return
+    setForm(toForm(data))
+    setStartingBal(data.starting_balance)
+    setPending(data.pending_changes && data.pending_effective_date ? { changes: data.pending_changes, date: data.pending_effective_date } : null)
+  }
+
+  async function cancelPending() {
+    const { error: err } = await supabase.from('account_settings')
+      .update({ pending_changes: null, change_reason: reason.trim() || 'Cancelled scheduled change' })
+      .eq('user_id', userId)
+    if (err) { setError(err.message); return }
+    setReason('')
+    await syncFromDb()
+    router.refresh()
+  }
 
   function set<K extends keyof FormState>(field: K, value: FormState[K]) {
     setForm(f => ({ ...f, [field]: value }))
@@ -129,6 +157,7 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
         trailing_mode: form.trailing_mode,
         max_contracts: maxC,
         risk_per_trade_pct: riskPct,
+        change_reason: reason.trim() || null,
         updated_at: new Date().toISOString(),
       },
     }
@@ -143,6 +172,9 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
     setSaving(false)
     if (err) { setError(err.message); return }
     setSaved(true)
+    setReason('')
+    await syncFromDb()
+    router.refresh()
   }
 
   async function handleNewEval() {
@@ -162,6 +194,7 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
     setShowResetConfirm(false)
     setEvalStartDate(newEvalDate)
     setSaved(true) // the form was persisted as part of the reset
+    await syncFromDb()
     router.refresh() // re-render server components (Risk page data) without losing state
   }
 
@@ -289,6 +322,26 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
         {sanityWarnings.length > 0 && (
           <div className="mt-4 px-3 py-2 rounded-lg space-y-1" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
             {sanityWarnings.map((w, i) => <p key={i} className="text-xs" style={{ color: '#facc15' }}>{w}</p>)}
+          </div>
+        )}
+
+        <div className="mt-5 space-y-1">
+          <label style={labelStyle}>Reason for change (optional)</label>
+          <input value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. new plan: $250/trade" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Changes are logged on the Trading Plan page. Raising your daily loss limit, risk per trade or max contracts takes effect the next trading day; lowering them applies immediately.
+          </p>
+        </div>
+
+        {pending && (
+          <div className="mt-4 rounded-lg p-4 space-y-2" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
+            <p className="text-sm font-semibold">Scheduled for {pending.date}</p>
+            {Object.entries(pending.changes).map(([f, v]) => (
+              <p key={f} className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                {LIMIT_LABELS[f] ?? f}: {formatLimit(f, form[f as keyof FormState] as string, startingBal)} → <span style={{ color: 'var(--text)' }}>{formatLimit(f, v, startingBal)}</span>
+              </p>
+            ))}
+            <button onClick={cancelPending} className="text-xs underline" style={{ color: 'var(--text-muted)' }}>Cancel scheduled change</button>
           </div>
         )}
 

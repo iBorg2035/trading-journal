@@ -9,6 +9,9 @@ import {
 import { computeExecutionStats, computeCommissionDrag, tradingDate, type ExecutionTrade } from '@/lib/risk'
 import { computeAdherence, type RuleCheckDay } from '@/lib/adherence'
 import RulesAdherence from '@/components/RulesAdherence'
+import PretradeResults from '@/components/PretradeResults'
+import { computePretradeStats } from '@/lib/pretrade'
+import type { PretradeCheck } from '@/lib/types'
 
 interface AnalyticsTrade {
   date: string
@@ -31,6 +34,7 @@ interface AnalyticsTrade {
   mfe_price: number | null
   session: string | null
   setup_tags: string | null
+  pretrade?: PretradeCheck[] | null
 }
 
 const COLORS = ['#4ade80', '#f87171', '#facc15', '#60a5fa', '#c084fc', '#f97316', '#14b8a6', '#e879f9']
@@ -84,6 +88,7 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
     if (toDate) d = d.filter(x => x.date <= toDate)
     return computeAdherence(d, rules, trades)
   }, [ruleDays, rules, trades, period, fromDate, toDate])
+  const pretradeStats = useMemo(() => computePretradeStats(trades.map(t => ({ pretrade: t.pretrade ?? null, net_pnl: t.net_pnl }))), [trades])
   const wins = trades.filter(t => (t.net_pnl ?? 0) > 0)
   const losses = trades.filter(t => (t.net_pnl ?? 0) < 0)
   const winRate = trades.length ? ((wins.length / trades.length) * 100).toFixed(1) : '0.0'
@@ -676,6 +681,8 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
           </div>
         </div>
       )}
+
+      <PretradeResults stats={pretradeStats} />
 
       <RulesAdherence stats={adherence} hasRules={rules.length > 0} />
     </div>

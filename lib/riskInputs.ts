@@ -9,6 +9,8 @@ export async function loadRiskInputs(supabase: SupabaseClient, userId: string): 
   configured: boolean
   trades: RiskTrade[]
 }> {
+  // A loosened limit scheduled for today takes effect before anything reads it.
+  await supabase.rpc('apply_due_account_settings')
   const { data: settings } = await supabase
     .from('account_settings').select('*').eq('user_id', userId).maybeSingle()
 

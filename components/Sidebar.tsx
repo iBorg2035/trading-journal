@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   LayoutDashboard, Calendar, BarChart2, TrendingUp, PieChart,
-  Play, ClipboardCheck, BookOpen, Settings, LogOut, Shield, FlaskConical, Activity,
+  Play, ClipboardCheck, BookOpen, Settings, LogOut, Shield, FlaskConical, Activity, ListChecks,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 
@@ -14,6 +14,7 @@ const nav = [
   { href: '/trades', label: 'Trades', icon: BarChart2 },
   { href: '/analytics', label: 'Analytics', icon: TrendingUp },
   { href: '/risk', label: 'Risk', icon: Shield },
+  { href: '/plan', label: 'Trading Plan', icon: ListChecks },
   { href: '/portfolio', label: 'Portfolio', icon: PieChart },
   { href: '/replay', label: 'Replay', icon: Play },
   { href: '/backtest', label: 'Backtest', icon: FlaskConical },

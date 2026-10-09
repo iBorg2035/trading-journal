@@ -8,6 +8,7 @@ export default async function SettingsPage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
+  await supabase.rpc('apply_due_account_settings')
   const { data: settings } = await supabase
     .from('account_settings')
     .select('*')

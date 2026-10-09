@@ -44,6 +44,8 @@ export interface Trade {
   setup_tags: string | null
   // edge_signals tool keys this trade was taken on; [] = no edge
   edges: string[]
+  // Pre-trade checklist snapshot at log time; null = not recorded
+  pretrade: PretradeCheck[] | null
   strategy: string | null
   emotion: Emotion | null
   exit_reason: string | null
@@ -65,6 +67,9 @@ export interface AccountSettings {
   risk_per_trade_pct: number
   eval_start_date: string | null
   updated_at: string | null
+  // Loosened limits waiting for the next trading day (set only by the DB trigger).
+  pending_changes?: Record<string, number | null> | null
+  pending_effective_date?: string | null
 }
 
 export interface JournalEntry {
@@ -195,9 +200,36 @@ export interface TradeFormData {
   session: Session | ''
   setup_tags: string
   edges: string[]
+  pretrade: PretradeCheck[]
   strategy: string
   emotion: Emotion | ''
   exit_reason: string
   playbook: string
   notes: string
+}
+
+export interface PretradeCheck {
+  id: string
+  name: string
+  checked: boolean
+}
+
+export interface PretradeItem {
+  id: string
+  user_id: string
+  name: string
+  sort_order: number
+  created_at: string
+}
+
+export interface SettingsHistoryRow {
+  id: number
+  changed_at: string
+  trading_date: string
+  field: string
+  old_value: string | null
+  new_value: string | null
+  status: 'applied' | 'scheduled' | 'cancelled'
+  effective_date: string | null
+  reason: string | null
 }

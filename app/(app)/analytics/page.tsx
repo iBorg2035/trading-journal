@@ -12,7 +12,7 @@ export default async function AnalyticsPage() {
   // then restore chronological order for streak/equity math.
   const { data } = await supabase
     .from('trades')
-    .select('date, time, exit_time, net_pnl, gross_pnl, fees, asset_type, side, symbol, entry_price, exit_price, entry_qty, exit_qty, point_value, stop_loss, take_profit, mae_price, mfe_price, session, setup_tags')
+    .select('date, time, exit_time, net_pnl, gross_pnl, fees, asset_type, side, symbol, entry_price, exit_price, entry_qty, exit_qty, point_value, stop_loss, take_profit, mae_price, mfe_price, session, setup_tags, pretrade')
     .eq('user_id', user!.id)
     .not('net_pnl', 'is', null)
     .order('date', { ascending: false })
