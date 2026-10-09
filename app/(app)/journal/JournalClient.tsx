@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { ChevronLeft, ChevronRight, Plus, Trash2, Image as ImageIcon, Upload, X, Paperclip, Check } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import TradeModal from '@/components/TradeModal'
@@ -29,13 +30,12 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
   const [calMonth, setCalMonth] = useState(parseInt(initialDate.slice(5, 7)) - 1)
   const [editTrade, setEditTrade] = useState<Trade | null>(null)
   const [localEntries, setLocalEntries] = useState<JournalEntry[]>(entries)
-  const [localRules, setLocalRules] = useState<Rule[]>(initRules)
+  const localRules = initRules
   const [localScreenshots, setLocalScreenshots] = useState<JournalScreenshot[]>(initScreenshots)
   // Tracks the last `initScreenshots` reference seen — lets a prop change be detected
   // and mirrored into local state during render (React's "adjusting state when a prop
   // changes" pattern), instead of a useEffect setState which would cascade an extra render.
   const [prevInitScreenshots, setPrevInitScreenshots] = useState(initScreenshots)
-  const [newRule, setNewRule] = useState('')
   // Rule check-offs per journal day: date -> rule id -> followed. A day appears here
   // only once its checklist has been saved or touched, so an untouched day never
   // records every rule as "broken" (that would poison the adherence analytics).
@@ -253,19 +253,7 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
     setSaving(false)
   }
 
-  async function addRule() {
-    if (!newRule.trim()) return
-    const { data, error } = await supabase
-      .from('rules')
-      .insert({ user_id: userId, name: newRule.trim(), sort_order: localRules.length })
-      .select().single()
-    if (!error && data) { setLocalRules(r => [...r, data]); setNewRule('') }
-  }
 
-  async function deleteRule(id: string) {
-    await supabase.from('rules').delete().eq('id', id)
-    setLocalRules(r => r.filter(x => x.id !== id))
-  }
 
   const dayTrades = trades.filter(t => t.date === selectedDate)
   const monthName = new Date(calYear, calMonth).toLocaleString('default', { month: 'long' })
@@ -517,7 +505,7 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
             Tick each rule you followed today, then Save Entry. Analytics compares your P&amp;L on days you followed every rule vs. days you broke one.
           </p>
           {localRules.length === 0 && (
-            <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>No rules yet. Add your trading rules below.</p>
+            <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>No rules yet. Add your daily rules on the Trading Plan page.</p>
           )}
           {localRules.length > 0 && (
             <div className="flex items-center gap-3 mb-3">
@@ -544,20 +532,10 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
                   {dayChecks?.[rule.id] && <Check size={13} color="#000" strokeWidth={3} />}
                 </button>
                 <span className="text-sm flex-1 cursor-pointer select-none" onClick={() => toggleRule(rule.id)}>{rule.name}</span>
-                <button onClick={() => deleteRule(rule.id)} className="opacity-0 group-hover:opacity-100 transition-opacity p-1" style={{ color: 'var(--text-muted)' }}>
-                  <Trash2 size={13} />
-                </button>
               </div>
             ))}
           </div>
-          <div className="flex gap-2">
-            <input value={newRule} onChange={e => setNewRule(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && addRule()}
-              placeholder="Add a rule..." className="flex-1 px-3 py-2 text-sm" style={inputStyle} />
-            <button onClick={addRule} className="px-3 py-2 rounded-lg" style={{ background: 'var(--green)', color: '#000' }}>
-              <Plus size={16} />
-            </button>
-          </div>
+          <Link href="/plan" className="text-xs underline" style={{ color: 'var(--text-muted)' }}>Add or edit rules on the Trading Plan page</Link>
         </div>
 
         <div className="flex justify-end items-center gap-3">

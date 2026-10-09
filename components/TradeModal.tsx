@@ -106,6 +106,7 @@ function defaultForm(trade?: Trade): TradeFormData {
       session: trade.session ?? '',
       setup_tags: trade.setup_tags ?? '',
       edges: trade.edges ?? [],
+      pretrade: trade.pretrade ?? [],
       strategy: trade.strategy ?? '',
       emotion: trade.emotion ?? '',
       exit_reason: trade.exit_reason ?? '',
@@ -140,6 +141,7 @@ function defaultForm(trade?: Trade): TradeFormData {
     session: 'rth',
     setup_tags: '',
     edges: [],
+    pretrade: [],
     strategy: '',
     emotion: '',
     exit_reason: '',
@@ -203,18 +205,24 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       const todayCal = localISO(now)
       const yesterdayCal = localISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
       const tradingToday = currentTradingDate(now)
-      const [{ data: acct, error: acctErr }, { data: todays, error: todaysErr }, { data: vocab }] = await Promise.all([
+      const [{ data: acct, error: acctErr }, { data: todays, error: todaysErr }, { data: vocab }, { data: checkItems }] = await Promise.all([
         supabase.from('account_settings').select('*').eq('user_id', user.id).maybeSingle(),
         supabase.from('trades').select('id, date, time, net_pnl').eq('user_id', user.id).in('date', [yesterdayCal, todayCal]),
         // Recent tag/strategy vocabulary — anything used on a saved trade becomes a
         // suggestion, so the taxonomy stays consistent without a separate list to manage.
         supabase.from('trades').select('setup_tags, strategy').eq('user_id', user.id).order('date', { ascending: false }).limit(1000),
+        supabase.from('pretrade_checks').select('id, name').eq('user_id', user.id).order('sort_order'),
       ])
       if (!active) return
       // A failed fetch silently disables the circuit breaker + position sizer —
       // surface it instead of letting the trader believe there's nothing to warn about.
       if (acctErr || todaysErr) setRiskDataFailed(true)
       if (acct) setAccount(acct)
+      // Pre-trade checklist from the Trading Plan. A trade that already has a snapshot
+      // keeps it (what was true when it was logged); otherwise start unticked.
+      if (checkItems && checkItems.length > 0) {
+        setForm(f => (f.pretrade.length > 0 ? f : { ...f, pretrade: checkItems.map(c => ({ id: c.id, name: c.name, checked: false })) }))
+      }
       const prior = (todays ?? [])
         .filter(r => !trade || r.id !== trade.id) // exclude the trade being edited
         .filter(r => tradingDate(r.date, r.time) === tradingToday)
@@ -468,6 +476,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       // Normalize: trim each tag, drop empties (chip clicks leave a trailing comma).
       setup_tags: form.setup_tags.split(',').map(s => s.trim()).filter(Boolean).join(', ') || null,
       edges: form.edges,
+      pretrade: form.pretrade.length > 0 ? form.pretrade : null,
       strategy: form.strategy || null,
       emotion: form.emotion || null,
       exit_reason: form.exit_reason || null,
@@ -586,6 +595,28 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
               ))}
             </div>
           )}
+
+          {/* Pre-trade checklist (managed on the Trading Plan page) */}
+          {form.pretrade.length > 0 && (() => {
+            const done = form.pretrade.filter(c => c.checked).length
+            const all = done === form.pretrade.length
+            return (
+              <div className="rounded-lg p-3 space-y-2" style={{ background: 'var(--bg)', border: `1px solid ${all ? 'var(--green)' : 'var(--border)'}` }}>
+                <div className="flex items-center justify-between">
+                  <p style={labelStyle}>Pre-trade checklist</p>
+                  <span className="text-xs font-semibold" style={{ color: all ? 'var(--green)' : '#facc15' }}>{done}/{form.pretrade.length}{all ? ' ✓' : ''}</span>
+                </div>
+                {form.pretrade.map(c => (
+                  <label key={c.id} className="flex items-center gap-2 text-sm cursor-pointer select-none">
+                    <input type="checkbox" checked={c.checked}
+                      onChange={() => setForm(f => ({ ...f, pretrade: f.pretrade.map(x => x.id === c.id ? { ...x, checked: !x.checked } : x) }))} />
+                    {c.name}
+                  </label>
+                ))}
+                {!all && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Unticked items are recorded — Analytics compares trades that passed every check against ones that didn&apos;t.</p>}
+              </div>
+            )
+          })()}
 
           {/* Contract */}
           <div className="space-y-3">
