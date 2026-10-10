@@ -138,6 +138,7 @@ export const DEFAULT_ACCOUNT: AccountSettings = {
   risk_per_trade_pct: 1,
   eval_start_date: null,
   updated_at: null,
+  trailing_lock_offset: 0,
 }
 
 // Common prop-firm rule sets. These are STARTING POINTS — firms change rules and
@@ -152,9 +153,15 @@ export interface PropFirmPreset {
   daily_profit_target: number | null
   trailing_locks_at_initial: boolean
   trailing_mode: 'intraday' | 'eod'
+  trailing_lock_offset?: number
 }
 
 export const PROP_FIRM_PRESETS: PropFirmPreset[] = [
+  // Apex EOD-trail accounts (2026): 50K = $2,000 drawdown, recalculated at the
+  // 4:59pm ET close, stops trailing at start + $100. Apex's own daily loss limit
+  // (50K: $1,000) pauses trading rather than failing the account. VERIFY against your
+  // Apex dashboard — Apex changes these rules.
+  { label: 'Apex 50K EOD', starting_balance: 50000, trailing_drawdown: 2000, daily_loss_limit: 1000, daily_profit_target: null, trailing_locks_at_initial: true, trailing_mode: 'eod', trailing_lock_offset: 100 },
   { label: 'Apex 50K', starting_balance: 50000, trailing_drawdown: 2500, daily_loss_limit: null, daily_profit_target: 3000, trailing_locks_at_initial: true, trailing_mode: 'intraday' },
   { label: 'Apex 100K', starting_balance: 100000, trailing_drawdown: 3000, daily_loss_limit: null, daily_profit_target: 6000, trailing_locks_at_initial: true, trailing_mode: 'intraday' },
   { label: 'Apex 150K', starting_balance: 150000, trailing_drawdown: 5000, daily_loss_limit: null, daily_profit_target: 9000, trailing_locks_at_initial: true, trailing_mode: 'intraday' },
@@ -219,6 +226,8 @@ export function computeAccountStatus(
 
   const trailing = settings.trailing_drawdown && settings.trailing_drawdown > 0 ? settings.trailing_drawdown : null
   const eodMode = settings.trailing_mode === 'eod'
+  // Where the trailing floor stops: the starting balance, or start + an offset (Apex: +$100).
+  const lockAt = start + (settings.trailing_lock_offset ?? 0)
 
   // Walk the equity curve once: cumulative P&L, running high-water mark, and the
   // trailing floor (which only ever ratchets up, never down). A breach is permanent:
@@ -254,7 +263,7 @@ export function computeAccountStatus(
       if (exc) {
         if (trailing !== null && exc.adv > 0) {
           const raw = hwm - trailing
-          const f = settings.trailing_locks_at_initial ? Math.min(raw, start) : raw
+          const f = settings.trailing_locks_at_initial ? Math.min(raw, lockAt) : raw
           if (equity - exc.adv <= f) breached = true
         }
         hwm = Math.max(hwm, equity + exc.fav)
@@ -266,7 +275,7 @@ export function computeAccountStatus(
     let floor: number | null = null
     if (trailing !== null) {
       const raw = hwm - trailing
-      floor = settings.trailing_locks_at_initial ? Math.min(raw, start) : raw
+      floor = settings.trailing_locks_at_initial ? Math.min(raw, lockAt) : raw
       if (equity <= floor) breached = true
     }
     equityCurve.push({
@@ -298,8 +307,8 @@ export function computeAccountStatus(
   if (trailing !== null) {
     const raw = hwm - trailing
     if (settings.trailing_locks_at_initial) {
-      drawdownFloor = Math.min(raw, start)
-      trailingLocked = raw >= start
+      drawdownFloor = Math.min(raw, lockAt)
+      trailingLocked = raw >= lockAt
     } else {
       drawdownFloor = raw
     }

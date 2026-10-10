@@ -1,21 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { DEFAULT_ACCOUNT, serverCurrentTradingDate, shiftDateISO, tradingDate, type RiskTrade } from './risk'
-import type { AccountSettings } from './types'
+import { serverCurrentTradingDate, shiftDateISO, tradingDate, type RiskTrade } from './risk'
+import type { Account } from './types'
 
-// Account settings + the current eval's trades, shaped for computeAccountStatus().
+// One account's rules + its current-eval trades, shaped for computeAccountStatus().
 // Shared by the Risk page and the app-wide risk alert banner so both always agree.
-export async function loadRiskInputs(supabase: SupabaseClient, userId: string): Promise<{
-  account: AccountSettings
-  configured: boolean
+// (Call apply_due_account_settings first — accountContext() in lib/accounts does.)
+export async function loadRiskInputs(supabase: SupabaseClient, account: Account): Promise<{
+  account: Account
   trades: RiskTrade[]
 }> {
-  // A loosened limit scheduled for today takes effect before anything reads it.
-  await supabase.rpc('apply_due_account_settings')
-  const { data: settings } = await supabase
-    .from('account_settings').select('*').eq('user_id', userId).maybeSingle()
-
-  const account: AccountSettings = settings ?? { ...DEFAULT_ACCOUNT, user_id: userId }
-
   // Open positions (net_pnl NULL) are included, not filtered out — an intraday-mode
   // account (Apex/Topstep) trails UNREALIZED equity peaks/dips too, so a still-open
   // trade with a deep journaled MAE needs to be able to trip the trailing-drawdown
@@ -23,7 +16,7 @@ export async function loadRiskInputs(supabase: SupabaseClient, userId: string): 
   let tradesQuery = supabase
     .from('trades')
     .select('date, time, created_at, net_pnl, side, asset_type, entry_price, entry_qty, exit_qty, point_value, mae_price, mfe_price')
-    .eq('user_id', userId)
+    .eq('account_id', account.id)
   // Ignore a future-dated eval start (e.g. pre-configured for Monday) — filtering on
   // it would hide ALL trades and zero out today's loss-limit tracking. Vercel
   // functions run in UTC, so this MUST use the ET-aware trading day, not
@@ -54,5 +47,5 @@ export async function loadRiskInputs(supabase: SupabaseClient, userId: string): 
     ? (rawTrades ?? []).filter(t => tradingDate(t.date, t.time) >= account.eval_start_date!)
     : (rawTrades ?? [])
 
-  return { account, configured: !!settings, trades }
+  return { account, trades }
 }

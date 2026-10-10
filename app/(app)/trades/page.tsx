@@ -1,16 +1,18 @@
 import { createClient } from '@/lib/supabase/server'
+import { accountContext, accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import TradesClient from './TradesClient'
 
 export default async function TradesPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
+  const { accounts, selection } = await accountContext(supabase, user!.id)
   const params = await searchParams
 
   const { data: trades } = await supabase
     .from('trades')
     .select('*')
-    .eq('user_id', user!.id)
+    .eq('user_id', user!.id).match(accountMatch(selection))
     .order('date', { ascending: false })
     .order('time', { ascending: false, nullsFirst: false })
     .limit(5000)
@@ -22,7 +24,8 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
         {/* Key on the filter params: they seed useState once, so navigating between two
             /trades URLs (calendar day-link → sidebar "Trades") must remount the client
             or the stale date filter sticks while the URL says otherwise. */}
-        <TradesClient key={`${params.from ?? ''}|${params.to ?? ''}`} trades={trades ?? []} initialFrom={params.from ?? ''} initialTo={params.to ?? ''} />
+        <TradesClient key={`${params.from ?? ''}|${params.to ?? ''}`} trades={trades ?? []} initialFrom={params.from ?? ''} initialTo={params.to ?? ''}
+          accountNames={selection === 'all' && accounts.length > 1 ? Object.fromEntries(accounts.map(a => [a.id, a.name])) : undefined} />
       </div>
     </>
   )

@@ -6,10 +6,17 @@ import { Check, RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PROP_FIRM_PRESETS, DEFAULT_ACCOUNT } from '@/lib/risk'
 import { LIMIT_LABELS, formatLimit } from '@/lib/limits'
-import type { AccountSettings } from '@/lib/types'
+import type { Account } from '@/lib/types'
 
 // Empty string for an optional numeric field means "not set" → null in the DB.
 interface FormState {
+  name: string
+  broker_account: string
+  kind: Account['kind']
+  status: Account['status']
+  expires_on: string
+  profit_target: string
+  trailing_lock_offset: string
   starting_balance: string
   prop_firm: string
   daily_loss_limit: string
@@ -21,9 +28,16 @@ interface FormState {
   risk_per_trade_pct: string
 }
 
-function toForm(s: AccountSettings): FormState {
+function toForm(s: Account): FormState {
   const numOrEmpty = (n: number | null) => (n == null ? '' : String(n))
   return {
+    name: s.name,
+    broker_account: s.broker_account ?? '',
+    kind: s.kind,
+    status: s.status,
+    expires_on: s.expires_on ?? '',
+    profit_target: numOrEmpty(s.profit_target),
+    trailing_lock_offset: String(s.trailing_lock_offset ?? 0),
     starting_balance: String(s.starting_balance ?? DEFAULT_ACCOUNT.starting_balance),
     prop_firm: s.prop_firm ?? '',
     daily_loss_limit: numOrEmpty(s.daily_loss_limit),
@@ -48,7 +62,8 @@ function todayLocalISO() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-export default function SettingsClient({ userId, email, initial }: { userId: string; email: string; initial: AccountSettings }) {
+export default function SettingsClient({ initial }: { initial: Account }) {
+  const accountId = initial.id
   const supabase = createClient()
   const router = useRouter()
   const [form, setForm] = useState<FormState>(toForm(initial))
@@ -74,7 +89,7 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
   // After a save, show what the DB actually kept — a loosened limit stays at its
   // old value until the next trading day, so the form must not claim otherwise.
   async function syncFromDb() {
-    const { data } = await supabase.from('account_settings').select('*').eq('user_id', userId).maybeSingle()
+    const { data } = await supabase.from('accounts').select('*').eq('id', accountId).maybeSingle()
     if (!data) return
     setForm(toForm(data))
     setStartingBal(data.starting_balance)
@@ -82,9 +97,9 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
   }
 
   async function cancelPending() {
-    const { error: err } = await supabase.from('account_settings')
+    const { error: err } = await supabase.from('accounts')
       .update({ pending_changes: null, change_reason: reason.trim() || 'Cancelled scheduled change' })
-      .eq('user_id', userId)
+      .eq('id', accountId)
     if (err) { setError(err.message); return }
     setReason('')
     await syncFromDb()
@@ -121,6 +136,7 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
       daily_profit_target: p.daily_profit_target == null ? '' : String(p.daily_profit_target),
       trailing_locks_at_initial: p.trailing_locks_at_initial,
       trailing_mode: p.trailing_mode,
+      trailing_lock_offset: String(p.trailing_lock_offset ?? 0),
     }))
     setSaved(false)
   }
@@ -130,6 +146,7 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
   // the page-load snapshot back would silently revert an eval reset made in another
   // tab (or in the window before this page reloads after "Start New Eval").
   function buildPayload(): { payload: Record<string, unknown> } | { error: string } {
+    if (!form.name.trim()) return { error: 'Account name is required' }
     const startingBalance = parseFloat(form.starting_balance)
     if (!Number.isFinite(startingBalance) || startingBalance <= 0) return { error: 'Starting balance must be a positive number' }
     const riskPct = parseFloat(form.risk_per_trade_pct)
@@ -147,7 +164,13 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
     if (maxC !== null && (maxC < 0 || !Number.isInteger(maxC))) return { error: 'Max contracts must be a whole number' }
     return {
       payload: {
-        user_id: userId,
+        name: form.name.trim(),
+        broker_account: form.broker_account.trim() || null,
+        kind: form.kind,
+        status: form.status,
+        expires_on: form.expires_on || null,
+        profit_target: optNum(form.profit_target),
+        trailing_lock_offset: optNum(form.trailing_lock_offset) ?? 0,
         starting_balance: startingBalance,
         prop_firm: form.prop_firm.trim() || null,
         daily_loss_limit: dll,
@@ -168,7 +191,7 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
     if ('error' in built) { setError(built.error); return }
     setSaving(true)
     setError('')
-    const { error: err } = await supabase.from('account_settings').upsert(built.payload, { onConflict: 'user_id' })
+    const { error: err } = await supabase.from('accounts').update(built.payload).eq('id', accountId)
     setSaving(false)
     if (err) { setError(err.message); return }
     setSaved(true)
@@ -187,8 +210,9 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
     setResetting(true)
     setError('')
     const { error: err } = await supabase
-      .from('account_settings')
-      .upsert({ ...built.payload, eval_start_date: newEvalDate }, { onConflict: 'user_id' })
+      .from('accounts')
+      .update({ ...built.payload, eval_start_date: newEvalDate })
+      .eq('id', accountId)
     setResetting(false)
     if (err) { setError(err.message); return }
     setShowResetConfirm(false)
@@ -221,23 +245,44 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
 
   return (
     <div className="space-y-6">
-      {/* Account identity */}
-      <div className="rounded-xl p-6" style={cardStyle}>
-        <h3 className="font-semibold mb-4">Account</h3>
-        <div className="space-y-3">
-          <div>
-            <p style={labelStyle} className="mb-1">Email</p>
-            <p className="text-sm">{email}</p>
-          </div>
-          <div>
-            <p style={labelStyle} className="mb-1">User ID</p>
-            <p className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>{userId}</p>
-          </div>
-        </div>
-      </div>
-
       {/* Risk profile */}
       <div className="rounded-xl p-6" style={cardStyle}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+          <div className="space-y-1">
+            <label style={labelStyle}>Account name (as your firm shows it)</label>
+            <input value={form.name} onChange={e => set('name', e.target.value)} placeholder="PA-APEX-655162-01" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+          </div>
+          <div className="space-y-1">
+            <label style={labelStyle}>Platform account ID (as Tradovate shows it)</label>
+            <input value={form.broker_account} onChange={e => set('broker_account', e.target.value)} placeholder="PAAPEX6551620000001" className="w-full px-3 py-2 text-sm font-mono" style={inputStyle} />
+          </div>
+          <div className="space-y-1">
+            <label style={labelStyle}>Type</label>
+            <select value={form.kind} onChange={e => set('kind', e.target.value as FormState['kind'])} className="w-full px-3 py-2 text-sm" style={inputStyle}>
+              <option value="evaluation">Evaluation</option>
+              <option value="performance">Performance (funded)</option>
+              <option value="personal">Personal</option>
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label style={labelStyle}>Status</label>
+            <select value={form.status} onChange={e => set('status', e.target.value as FormState['status'])} className="w-full px-3 py-2 text-sm" style={inputStyle}>
+              <option value="active">Active</option>
+              <option value="passed">Passed</option>
+              <option value="failed">Failed</option>
+              <option value="closed">Closed</option>
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label style={labelStyle}>Expires on (evals)</label>
+            <input type="date" value={form.expires_on} onChange={e => set('expires_on', e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
+          </div>
+          <div className="space-y-1">
+            <label style={labelStyle}>Profit target to pass ($)</label>
+            <input type="number" value={form.profit_target} onChange={e => set('profit_target', e.target.value)} placeholder="3000" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+          </div>
+        </div>
+
         <h3 className="font-semibold mb-1">Risk Profile</h3>
         <p className="text-sm mb-5" style={{ color: 'var(--text-muted)' }}>
           Powers the daily loss-limit circuit breaker, trailing-drawdown tracker, and position-sizing calculator.
@@ -296,11 +341,19 @@ export default function SettingsClient({ userId, email, initial }: { userId: str
 
         <label className="flex items-center gap-2 mt-4 cursor-pointer select-none">
           <input type="checkbox" checked={form.trailing_locks_at_initial} onChange={e => set('trailing_locks_at_initial', e.target.checked)} />
-          <span className="text-sm">Trailing floor locks at starting balance once reached</span>
+          <span className="text-sm">Trailing floor stops trailing once it reaches the starting balance</span>
         </label>
         <p className="text-xs mt-1 ml-6" style={{ color: 'var(--text-muted)' }}>
           On for Apex/Topstep-style accounts. Off for a pure trailing drawdown that keeps following your peak.
         </p>
+        {form.trailing_locks_at_initial && (
+          <div className="mt-2 ml-6 flex items-center gap-2 text-sm">
+            <span style={{ color: 'var(--text-muted)' }}>…plus</span>
+            <input type="number" value={form.trailing_lock_offset} onChange={e => set('trailing_lock_offset', e.target.value)}
+              className="w-24 px-2 py-1 text-sm" style={inputStyle} />
+            <span style={{ color: 'var(--text-muted)' }}>$ (Apex: 100 — the floor stops at starting balance + $100)</span>
+          </div>
+        )}
 
         <div className="mt-4 space-y-1.5">
           <label style={labelStyle}>Trailing Drawdown Recalculates</label>

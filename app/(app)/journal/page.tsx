@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { accountContext, accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import JournalClient from './JournalClient'
 import { loadRuleChecks } from '@/lib/ruleChecks'
@@ -7,6 +8,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
   const params = await searchParams
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
+  const { selection } = await accountContext(supabase, user!.id)
 
   // "Today" in US-Eastern trading time, not server UTC — toISOString() rolls to
   // tomorrow from 8pm ET onward, which would open the journal on the wrong day and
@@ -20,7 +22,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
   const [{ data: entries }, { rules, days: ruleDays }, { data: trades }, { data: screenshots }] = await Promise.all([
     supabase.from('journal_entries').select('*').eq('user_id', user!.id).limit(5000),
     loadRuleChecks(supabase, user!.id),
-    supabase.from('trades').select('*').eq('user_id', user!.id).order('time', { ascending: true, nullsFirst: true }).limit(5000),
+    supabase.from('trades').select('*').eq('user_id', user!.id).match(accountMatch(selection)).order('time', { ascending: true, nullsFirst: true }).limit(5000),
     supabase.from('journal_screenshots').select('*').eq('user_id', user!.id).limit(5000),
   ])
 

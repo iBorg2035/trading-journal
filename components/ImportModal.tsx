@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { X, Upload, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
@@ -405,6 +405,19 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
   const [done, setDone] = useState<{ count: number; dupes: number } | null>(null)
   const [error, setError] = useState('')
   const [skipDuplicates, setSkipDuplicates] = useState(true)
+  // Every imported row goes to ONE account — a broker export is per account. Required
+  // when there are several, so an import can't land in the wrong account's risk math.
+  const [accounts, setAccounts] = useState<{ id: string; name: string; broker_account: string | null; kind: string }[]>([])
+  const [accountId, setAccountId] = useState('')
+  useEffect(() => {
+    let active = true
+    supabase.from('accounts').select('id, name, broker_account, kind').eq('status', 'active').order('sort_order').then(({ data }) => {
+      if (!active || !data) return
+      setAccounts(data)
+      if (data.length === 1) setAccountId(data[0].id)
+    })
+    return () => { active = false }
+  }, [supabase])
 
   // Derived from state during render (not stashed behind an effect) so that editing
   // the commission field re-runs the NinjaTrader transform + parse live, without
@@ -467,6 +480,7 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
 
   async function handleImport() {
     if (!parsed || parsed.rows.length === 0) return
+    if (accounts.length > 0 && !accountId) { setError('Choose which account these trades are from'); return }
     setImporting(true)
     setError('')
     const { data: { user } } = await supabase.auth.getUser()
@@ -494,6 +508,8 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
           .from('trades')
           .select('date, time, symbol, side, entry_price, exit_price, exit_qty')
           .eq('user_id', user.id)
+          // Per account: copy-traded fills legitimately appear in two accounts.
+          .match(accountId ? { account_id: accountId } : {})
           .gte('date', sortedDates[0])
           .lte('date', sortedDates[sortedDates.length - 1])
           .range(offset, offset + PAGE - 1)
@@ -527,6 +543,7 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
       void _line
       return {
         user_id: user.id,
+        account_id: accountId || null,
         ...cols,
         gross_pnl: gross,
         net_pnl: net,
@@ -711,6 +728,14 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
 
         {!done && (
           <div className="flex items-center gap-3 px-6 py-4 shrink-0" style={{ borderTop: '1px solid var(--border)' }}>
+            {accounts.length > 0 && (
+              <select value={accountId} onChange={e => setAccountId(e.target.value)} aria-label="Account"
+                className="px-2 py-1.5 text-xs rounded-lg"
+                style={{ background: 'var(--bg)', border: `1px solid ${accountId ? 'var(--border)' : '#facc15'}`, color: 'var(--text)' }}>
+                <option value="">Choose account…</option>
+                {accounts.map(a => <option key={a.id} value={a.id}>{a.name}{a.broker_account ? ` — ${a.broker_account}` : ''}</option>)}
+              </select>
+            )}
             <label className="flex items-center gap-2 text-xs cursor-pointer select-none mr-auto" style={{ color: 'var(--text-muted)' }}>
               <input type="checkbox" checked={skipDuplicates} onChange={e => setSkipDuplicates(e.target.checked)} />
               Skip rows already in my trade log

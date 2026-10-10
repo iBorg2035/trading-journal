@@ -6,7 +6,7 @@ import { EDGES } from '@/lib/edges'
 import { X, Trash2, AlertTriangle, Upload, Image as ImageIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { computePositionSize, localISO, FUTURES_POINT_VALUES, tradingDate, currentTradingDate } from '@/lib/risk'
-import { isOpenTrade, type AssetType, type OptionType, type Side, type Emotion, type Session, type TradeFormData, type Trade, type AccountSettings, type JournalScreenshot } from '@/lib/types'
+import { isOpenTrade, type AssetType, type OptionType, type Side, type Emotion, type Session, type TradeFormData, type Trade, type Account, type JournalScreenshot } from '@/lib/types'
 
 const MAX_SHOT_BYTES = 10 * 1024 * 1024 // mirror of the storage bucket limit
 
@@ -107,6 +107,7 @@ function defaultForm(trade?: Trade): TradeFormData {
       setup_tags: trade.setup_tags ?? '',
       edges: trade.edges ?? [],
       pretrade: trade.pretrade ?? [],
+      account_id: trade.account_id ?? '',
       strategy: trade.strategy ?? '',
       emotion: trade.emotion ?? '',
       exit_reason: trade.exit_reason ?? '',
@@ -142,6 +143,7 @@ function defaultForm(trade?: Trade): TradeFormData {
     setup_tags: '',
     edges: [],
     pretrade: [],
+    account_id: '',
     strategy: '',
     emotion: '',
     exit_reason: '',
@@ -182,8 +184,10 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   const [deleting, setDeleting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [error, setError] = useState('')
-  const [account, setAccount] = useState<AccountSettings | null>(null)
-  const [todayPnlPrior, setTodayPnlPrior] = useState(0) // realized P&L from OTHER trades today
+  const [accounts, setAccounts] = useState<Account[]>([])
+  // Today's trading-day trades across ALL accounts; the daily-limit math below
+  // filters to the account chosen in the form.
+  const [todaysTrades, setTodaysTrades] = useState<{ id: string; net_pnl: number | null; account_id: string | null }[]>([])
   const [riskDataFailed, setRiskDataFailed] = useState(false)
   // Remember a manually entered futures point value so brushing the asset-type tabs
   // doesn't silently reset it to 1 (which corrupts P&L by orders of magnitude).
@@ -206,8 +210,8 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       const yesterdayCal = localISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
       const tradingToday = currentTradingDate(now)
       const [{ data: acct, error: acctErr }, { data: todays, error: todaysErr }, { data: vocab }, { data: checkItems }] = await Promise.all([
-        supabase.from('account_settings').select('*').eq('user_id', user.id).maybeSingle(),
-        supabase.from('trades').select('id, date, time, net_pnl').eq('user_id', user.id).in('date', [yesterdayCal, todayCal]),
+        supabase.from('accounts').select('*').eq('user_id', user.id).order('sort_order'),
+        supabase.from('trades').select('id, date, time, net_pnl, account_id').eq('user_id', user.id).in('date', [yesterdayCal, todayCal]),
         // Recent tag/strategy vocabulary — anything used on a saved trade becomes a
         // suggestion, so the taxonomy stays consistent without a separate list to manage.
         supabase.from('trades').select('setup_tags, strategy').eq('user_id', user.id).order('date', { ascending: false }).limit(1000),
@@ -217,17 +221,22 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       // A failed fetch silently disables the circuit breaker + position sizer —
       // surface it instead of letting the trader believe there's nothing to warn about.
       if (acctErr || todaysErr) setRiskDataFailed(true)
-      if (acct) setAccount(acct)
+      if (acct) {
+        setAccounts(acct)
+        // One active account: preselect it. Several: leave it blank so the account is
+        // always an explicit choice (a wrong default silently corrupts that account's
+        // drawdown/daily-limit tracking).
+        const active = acct.filter(a => a.status === 'active')
+        if (active.length === 1) setForm(f => (f.account_id ? f : { ...f, account_id: active[0].id }))
+      }
       // Pre-trade checklist from the Trading Plan. A trade that already has a snapshot
       // keeps it (what was true when it was logged); otherwise start unticked.
       if (checkItems && checkItems.length > 0) {
         setForm(f => (f.pretrade.length > 0 ? f : { ...f, pretrade: checkItems.map(c => ({ id: c.id, name: c.name, checked: false })) }))
       }
-      const prior = (todays ?? [])
+      setTodaysTrades((todays ?? [])
         .filter(r => !trade || r.id !== trade.id) // exclude the trade being edited
-        .filter(r => tradingDate(r.date, r.time) === tradingToday)
-        .reduce((s, r) => s + (r.net_pnl ?? 0), 0)
-      setTodayPnlPrior(prior)
+        .filter(r => tradingDate(r.date, r.time) === tradingToday))
       // Rank by frequency; dedupe case-insensitively keeping the MOST-USED casing
       // (analytics group by exact string, so surfacing ONE canonical spelling
       // matters). Tracks every casing's own count so one fresh typo can't outrank
@@ -376,6 +385,8 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
 
   // Position sizing off the configured risk profile (sized on starting balance,
   // standard for prop accounts where you don't compound an eval).
+  const account = accounts.find(a => a.id === form.account_id) ?? null
+  const todayPnlPrior = todaysTrades.filter(r => r.account_id === form.account_id).reduce((s, r) => s + (r.net_pnl ?? 0), 0)
   const posSize = account
     ? computePositionSize(
         { balance: account.starting_balance, riskPct: account.risk_per_trade_pct },
@@ -394,6 +405,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   async function handleSave() {
     if (deleting) return
     if (!form.symbol.trim()) { setError('Symbol is required'); return }
+    if (accounts.length > 0 && !form.account_id) { setError('Choose the account this trade was on'); return }
     // Validate prices/qty instead of silently coercing blanks to 0 (which fabricates a
     // huge fake loss when exit is left empty and corrupts every downstream analytic).
     const entryPrice = parseFloat(form.entry_price)
@@ -477,6 +489,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       setup_tags: form.setup_tags.split(',').map(s => s.trim()).filter(Boolean).join(', ') || null,
       edges: form.edges,
       pretrade: form.pretrade.length > 0 ? form.pretrade : null,
+      account_id: form.account_id || null,
       strategy: form.strategy || null,
       emotion: form.emotion || null,
       exit_reason: form.exit_reason || null,
@@ -593,6 +606,23 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
                   {t}
                 </button>
               ))}
+            </div>
+          )}
+
+          {/* Account — required; matched by the broker ID shown in Tradovate */}
+          {accounts.length > 0 && (
+            <div className="space-y-1">
+              <label style={labelStyle} htmlFor="trade-account">Account</label>
+              <select id="trade-account" name="account" value={form.account_id}
+                onChange={e => setForm(f => ({ ...f, account_id: e.target.value }))}
+                className="w-full px-3 py-2 text-sm" style={{ ...inputStyle, borderColor: form.account_id ? 'var(--border)' : '#facc15' }}>
+                <option value="">Choose account…</option>
+                {accounts.filter(a => a.status === 'active' || a.id === form.account_id).map(a => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}{a.broker_account ? ` — ${a.broker_account}` : ''} ({a.kind}){a.status !== 'active' ? ` [${a.status}]` : ''}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 
