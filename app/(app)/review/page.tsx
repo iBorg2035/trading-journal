@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { accountContext, accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import ReviewClient from './ReviewClient'
 
@@ -6,6 +7,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const params = await searchParams
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
+  const { selection } = await accountContext(supabase, user!.id)
 
   // Default to the current month in US-Eastern (trading) time — the server clock is
   // UTC, which is already "next month" on month-end evenings ET and would open the
@@ -26,7 +28,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     supabase
       .from('trades')
       .select('*')
-      .eq('user_id', user!.id)
+      .eq('user_id', user!.id).match(accountMatch(selection))
       .not('net_pnl', 'is', null)
       .gte('date', from)
       .lte('date', to)

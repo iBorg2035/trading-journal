@@ -24,10 +24,20 @@ const nav = [
   { href: '/settings', label: 'Settings', icon: Settings },
 ]
 
-export default function Sidebar({ email }: { email: string }) {
+type SidebarAccount = { id: string; name: string; kind: string; status: string }
+
+const KIND_LABEL: Record<string, string> = { performance: 'PA', evaluation: 'Eval', personal: 'Personal' }
+
+export default function Sidebar({ email, accounts, selection }: { email: string; accounts: SidebarAccount[]; selection: string }) {
   const pathname = usePathname()
   const router = useRouter()
   const supabase = createClient()
+
+  // Scope every page to one account (or all). Stored in a cookie the server reads.
+  function selectAccount(id: string) {
+    document.cookie = `tj_account=${id}; path=/; max-age=31536000; samesite=lax`
+    router.refresh()
+  }
 
   async function signOut() {
     await supabase.auth.signOut()
@@ -45,6 +55,23 @@ export default function Sidebar({ email }: { email: string }) {
           <div className="text-xs font-semibold tracking-widest uppercase" style={{ color: 'var(--text-muted)' }}>Trading Journal</div>
         </div>
       </div>
+
+      {/* Account switcher */}
+      {accounts.length > 0 && (
+        <div className="px-4 py-3" style={{ borderBottom: '1px solid var(--border)' }}>
+          <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Account</label>
+          <select value={selection} onChange={e => selectAccount(e.target.value)}
+            className="w-full mt-1 px-2 py-1.5 text-sm rounded-lg"
+            style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }}>
+            {accounts.length > 1 && <option value="all">All accounts</option>}
+            {accounts.map(a => (
+              <option key={a.id} value={a.id}>
+                {KIND_LABEL[a.kind] ?? a.kind} · {a.name}{a.status !== 'active' ? ` (${a.status})` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Nav */}
       <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-0.5">

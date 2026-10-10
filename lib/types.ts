@@ -44,6 +44,7 @@ export interface Trade {
   setup_tags: string | null
   // edge_signals tool keys this trade was taken on; [] = no edge
   edges: string[]
+  account_id: string | null
   // Pre-trade checklist snapshot at log time; null = not recorded
   pretrade: PretradeCheck[] | null
   strategy: string | null
@@ -67,6 +68,8 @@ export interface AccountSettings {
   risk_per_trade_pct: number
   eval_start_date: string | null
   updated_at: string | null
+  // Trailing floor stops at starting_balance + this (Apex: $100). Optional for old rows.
+  trailing_lock_offset?: number
   // Loosened limits waiting for the next trading day (set only by the DB trigger).
   pending_changes?: Record<string, number | null> | null
   pending_effective_date?: string | null
@@ -201,6 +204,7 @@ export interface TradeFormData {
   setup_tags: string
   edges: string[]
   pretrade: PretradeCheck[]
+  account_id: string
   strategy: string
   emotion: Emotion | ''
   exit_reason: string
@@ -224,6 +228,7 @@ export interface PretradeItem {
 
 export interface SettingsHistoryRow {
   id: number
+  account_id: string | null
   changed_at: string
   trading_date: string
   field: string
@@ -232,4 +237,19 @@ export interface SettingsHistoryRow {
   status: 'applied' | 'scheduled' | 'cancelled'
   effective_date: string | null
   reason: string | null
+}
+
+// A trading account (e.g. an Apex performance account or an eval). Carries its own
+// risk rules — the AccountSettings fields — plus identity and lifecycle.
+export interface Account extends AccountSettings {
+  id: string
+  name: string
+  broker_account: string | null
+  kind: 'evaluation' | 'performance' | 'personal'
+  status: 'active' | 'passed' | 'failed' | 'closed'
+  sort_order: number
+  expires_on: string | null
+  profit_target: number | null
+  trailing_lock_offset: number
+  created_at: string
 }

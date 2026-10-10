@@ -27,7 +27,7 @@ function filterByPeriod(trades: Trade[], period: typeof PERIODS[number]): Trade[
   return trades
 }
 
-export default function TradesClient({ trades, initialFrom = '', initialTo = '' }: { trades: Trade[], initialFrom?: string, initialTo?: string }) {
+export default function TradesClient({ trades, initialFrom = '', initialTo = '', accountNames }: { trades: Trade[], initialFrom?: string, initialTo?: string, accountNames?: Record<string, string> }) {
   const router = useRouter()
   const [showModal, setShowModal] = useState(false)
   const [editTrade, setEditTrade] = useState<Trade | null>(null)
@@ -168,7 +168,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '' 
           <table className="w-full text-sm min-w-[720px]">
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                {['Date', 'Time', 'Symbol', 'Type', 'Side', 'Entry', 'Exit', 'Qty', 'Fees', 'Gross P&L', 'Net P&L', 'Result'].map(h => (
+                {['Date', ...(accountNames ? ['Account'] : []), 'Time', 'Symbol', 'Type', 'Side', 'Entry', 'Exit', 'Qty', 'Fees', 'Gross P&L', 'Net P&L', 'Result'].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
                 ))}
               </tr>
@@ -182,6 +182,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '' 
                 return (
                   <tr key={t.id} style={{ borderBottom: '1px solid var(--border)', cursor: 'pointer' }} className="hover:opacity-80" onClick={() => setEditTrade(t)}>
                     <td className="px-4 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>{t.date}</td>
+                    {accountNames && <td className="px-4 py-3 text-xs whitespace-nowrap" style={{ color: t.account_id ? 'var(--text-muted)' : '#facc15' }}>{t.account_id ? accountNames[t.account_id] ?? '—' : 'unassigned'}</td>}
                     <td className="px-4 py-3 text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
                       {t.time ? `${t.time.slice(0, 5)}${t.exit_time ? `→${t.exit_time.slice(0, 5)}` : ''}` : '—'}
                     </td>

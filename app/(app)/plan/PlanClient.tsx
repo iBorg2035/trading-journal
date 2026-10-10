@@ -8,17 +8,17 @@ import { createClient } from '@/lib/supabase/client'
 import NotesField from '@/components/NotesField'
 import { tradingDate } from '@/lib/risk'
 import { FREQUENT_COUNT, FREQUENT_WINDOW_DAYS, LIMIT_LABELS, PERSONAL_LIMITS, formatLimit, isLoosening } from '@/lib/limits'
-import type { AccountSettings, PretradeItem, Rule, SettingsHistoryRow } from '@/lib/types'
+import type { Account, PretradeItem, Rule, SettingsHistoryRow } from '@/lib/types'
 
 interface Props {
   userId: string
-  account: AccountSettings
+  accounts: Account[]
   planText: string
   planUpdatedAt: string | null
   pretradeItems: PretradeItem[]
   rules: Rule[]
   history: SettingsHistoryRow[]
-  trades: { date: string; time: string | null; created_at: string; net_pnl: number | null }[]
+  trades: { date: string; time: string | null; created_at: string; net_pnl: number | null; account_id: string | null }[]
   frequentCutoff: string // first trading date inside the FREQUENT_WINDOW_DAYS window (computed on the server)
 }
 
@@ -81,7 +81,7 @@ function ItemList({ table, userId, initial, placeholder, empty }: {
   )
 }
 
-export default function PlanClient({ userId, account, planText, planUpdatedAt, pretradeItems, rules, history, trades, frequentCutoff }: Props) {
+export default function PlanClient({ userId, accounts, planText, planUpdatedAt, pretradeItems, rules, history, trades, frequentCutoff }: Props) {
   const supabase = createClient()
   const router = useRouter()
   const [plan, setPlan] = useState(planText)
@@ -101,63 +101,74 @@ export default function PlanClient({ userId, account, planText, planUpdatedAt, p
     setPlanSavedAt(now)
   }
 
-  async function cancelPending() {
-    const { error } = await supabase.from('account_settings').update({ pending_changes: null, change_reason: 'Cancelled scheduled change' }).eq('user_id', userId)
+  async function cancelPending(accountId: string) {
+    const { error } = await supabase.from('accounts').update({ pending_changes: null, change_reason: 'Cancelled scheduled change' }).eq('id', accountId)
     if (!error) router.refresh()
   }
+  const accountName = (id: string | null) => accounts.find(a => a.id === id)?.name ?? '—'
+  const multi = accounts.length > 1
 
   // Realized P&L on the change's trading day BEFORE the change was made.
   const dayPnlBefore = useMemo(() => {
     return (row: SettingsHistoryRow) => trades
-      .filter(t => tradingDate(t.date, t.time) === row.trading_date && t.created_at <= row.changed_at)
+      .filter(t => t.account_id === row.account_id && tradingDate(t.date, t.time) === row.trading_date && t.created_at <= row.changed_at)
       .reduce((s, t) => s + (t.net_pnl ?? 0), 0)
   }, [trades])
 
   // Personal limits changed FREQUENT_COUNT+ times in the last FREQUENT_WINDOW_DAYS days.
   const frequent = useMemo(() => {
-    return PERSONAL_LIMITS.map(f => ({
+    return accounts.flatMap(a => PERSONAL_LIMITS.map(f => ({
+      account: a.name,
       field: f,
-      count: history.filter(h => h.field === f && h.status !== 'cancelled' && h.trading_date >= frequentCutoff).length,
-    })).filter(x => x.count >= FREQUENT_COUNT)
-  }, [history, frequentCutoff])
+      count: history.filter(h => h.account_id === a.id && h.field === f && h.status !== 'cancelled' && h.trading_date >= frequentCutoff).length,
+    }))).filter(x => x.count >= FREQUENT_COUNT)
+  }, [history, frequentCutoff, accounts])
 
-  const pending = account.pending_changes && account.pending_effective_date ? account.pending_changes : null
-  const sb = account.starting_balance
+  const sbOf = (id: string | null) => accounts.find(a => a.id === id)?.starting_balance ?? 50000
 
   return (
     <div className="space-y-6 max-w-4xl">
-      {/* Current limits */}
-      <div className="rounded-xl p-6" style={cardStyle}>
-        <div className="flex items-baseline justify-between mb-4">
-          <h3 className="font-semibold">Current Limits</h3>
-          <Link href="/settings" className="text-xs underline" style={{ color: 'var(--text-muted)' }}>Change in Settings</Link>
-        </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[
-            { label: 'Daily loss limit', value: formatLimit('daily_loss_limit', account.daily_loss_limit) },
-            { label: 'Risk per trade', value: formatLimit('risk_per_trade_pct', account.risk_per_trade_pct, sb) },
-            { label: 'Max contracts', value: formatLimit('max_contracts', account.max_contracts) },
-            { label: 'Account', value: account.prop_firm ?? formatLimit('starting_balance', sb) },
-          ].map(c => (
-            <div key={c.label}>
-              <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>{c.label}</p>
-              <p className="text-lg font-semibold">{c.value}</p>
+      {/* Current limits — one card per account in view */}
+      {accounts.length === 0 && (
+        <div className="rounded-xl p-6 text-sm" style={{ ...cardStyle, color: 'var(--text-muted)' }}>No accounts yet — add one in <Link href="/settings" className="underline">Settings</Link>.</div>
+      )}
+      {accounts.map(account => {
+        const pending = account.pending_changes && account.pending_effective_date ? account.pending_changes : null
+        const sb = account.starting_balance
+        return (
+          <div key={account.id} className="rounded-xl p-6" style={cardStyle}>
+            <div className="flex items-baseline justify-between mb-4">
+              <h3 className="font-semibold">{multi ? account.name : 'Current Limits'} <span className="text-xs font-normal uppercase tracking-wider ml-2" style={{ color: 'var(--text-muted)' }}>{account.kind}</span></h3>
+              <Link href="/settings" className="text-xs underline" style={{ color: 'var(--text-muted)' }}>Change in Settings</Link>
             </div>
-          ))}
-        </div>
-        {pending && (
-          <div className="mt-4 rounded-lg px-4 py-3 text-sm space-y-1" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
-            <p className="font-semibold">Scheduled for {account.pending_effective_date}</p>
-            {Object.entries(pending).map(([f, v]) => (
-              <p key={f} style={{ color: 'var(--text-muted)' }}>{LIMIT_LABELS[f] ?? f} → <span style={{ color: 'var(--text)' }}>{formatLimit(f, v, sb)}</span></p>
-            ))}
-            <button onClick={cancelPending} className="text-xs underline" style={{ color: 'var(--text-muted)' }}>Cancel scheduled change</button>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {[
+                { label: 'Daily loss limit', value: formatLimit('daily_loss_limit', account.daily_loss_limit) },
+                { label: 'Risk per trade', value: formatLimit('risk_per_trade_pct', account.risk_per_trade_pct, sb) },
+                { label: 'Max contracts', value: formatLimit('max_contracts', account.max_contracts) },
+                { label: 'Account', value: account.prop_firm ?? formatLimit('starting_balance', sb) },
+              ].map(c => (
+                <div key={c.label}>
+                  <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>{c.label}</p>
+                  <p className="text-lg font-semibold">{c.value}</p>
+                </div>
+              ))}
+            </div>
+            {pending && (
+              <div className="mt-4 rounded-lg px-4 py-3 text-sm space-y-1" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
+                <p className="font-semibold">Scheduled for {account.pending_effective_date}</p>
+                {Object.entries(pending).map(([f, v]) => (
+                  <p key={f} style={{ color: 'var(--text-muted)' }}>{LIMIT_LABELS[f] ?? f} → <span style={{ color: 'var(--text)' }}>{formatLimit(f, v, sb)}</span></p>
+                ))}
+                <button onClick={() => cancelPending(account.id)} className="text-xs underline" style={{ color: 'var(--text-muted)' }}>Cancel scheduled change</button>
+              </div>
+            )}
           </div>
-        )}
-        <p className="text-xs mt-4" style={{ color: 'var(--text-muted)' }}>
-          Raising a limit takes effect the next trading day (after 6pm ET counts as the next day); lowering one applies immediately.
-        </p>
-      </div>
+        )
+      })}
+      <p className="text-xs -mt-3" style={{ color: 'var(--text-muted)' }}>
+        Raising a limit takes effect the next trading day (after 6pm ET counts as the next day); lowering one applies immediately.
+      </p>
 
       {/* Written plan */}
       <div className="rounded-xl p-6" style={cardStyle}>
@@ -208,7 +219,7 @@ export default function PlanClient({ userId, account, planText, planUpdatedAt, p
           <div className="mb-4 rounded-lg px-4 py-3 text-sm flex items-start gap-2" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
             <AlertTriangle size={15} style={{ color: '#facc15' }} className="mt-0.5 shrink-0" />
             <span>
-              {frequent.map(f => `${LIMIT_LABELS[f.field]} changed ${f.count} times`).join(' · ')} in the last {FREQUENT_WINDOW_DAYS} days.
+              {frequent.map(f => `${multi ? `${f.account} ` : ''}${LIMIT_LABELS[f.field]} changed ${f.count} times`).join(' · ')} in the last {FREQUENT_WINDOW_DAYS} days.
               Constantly moving your limits makes them meaningless — pick numbers and keep them for a few weeks.
             </span>
           </div>
@@ -221,7 +232,7 @@ export default function PlanClient({ userId, account, planText, planUpdatedAt, p
             <table className="w-full text-sm">
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                  {['When', 'Limit', 'Change', 'Status', 'Reason'].map(h => (
+                  {[...(multi ? ['Account'] : []), 'When', 'Limit', 'Change', 'Status', 'Reason'].map(h => (
                     <th key={h} className="py-2 pr-4 text-left text-xs uppercase tracking-wider font-normal" style={{ color: 'var(--text-muted)' }}>{h}</th>
                   ))}
                 </tr>
@@ -229,9 +240,11 @@ export default function PlanClient({ userId, account, planText, planUpdatedAt, p
               <tbody>
                 {history.map(h => {
                   const loosened = isLoosening(h)
+                  const sb = sbOf(h.account_id)
                   const redDay = loosened ? dayPnlBefore(h) : 0
                   return (
                     <tr key={h.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                      {multi && <td className="py-2 pr-4 whitespace-nowrap">{accountName(h.account_id)}</td>}
                       <td className="py-2 pr-4 whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
                         {new Date(h.changed_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
                       </td>

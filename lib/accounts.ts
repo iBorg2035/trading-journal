@@ -1,0 +1,46 @@
+import { cookies } from 'next/headers'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Account } from './types'
+
+// The account the app is scoped to, kept in a cookie set by the sidebar switcher.
+// 'all' = every account combined.
+export const ACCOUNT_COOKIE = 'tj_account'
+export type AccountSelection = string | 'all'
+
+export async function loadAccounts(supabase: SupabaseClient, userId: string): Promise<Account[]> {
+  const { data } = await supabase.from('accounts').select('*').eq('user_id', userId).order('sort_order').order('created_at')
+  return (data ?? []) as Account[]
+}
+
+// Cookie value if it names one of the user's accounts (or 'all'); otherwise the
+// first active account, so a stale cookie never scopes the app to a deleted account.
+export async function getSelectedAccount(accounts: Account[]): Promise<AccountSelection> {
+  const raw = (await cookies()).get(ACCOUNT_COOKIE)?.value
+  if (raw === 'all') return 'all'
+  if (raw && accounts.some(a => a.id === raw)) return raw
+  return accounts.find(a => a.status === 'active')?.id ?? accounts[0]?.id ?? 'all'
+}
+
+// Accounts a page should show: the selected one, or every account for 'all'.
+export function selectedAccounts(accounts: Account[], sel: AccountSelection): Account[] {
+  return sel === 'all' ? accounts : accounts.filter(a => a.id === sel)
+}
+
+// Restrict a trades query to the selected account (no-op for 'all').
+export function scopeToAccount<Q extends { eq: (col: string, val: string) => Q }>(q: Q, sel: AccountSelection): Q {
+  return sel === 'all' ? q : q.eq('account_id', sel)
+}
+
+// One call for server pages: accounts + the current selection.
+export async function accountContext(supabase: SupabaseClient, userId: string) {
+  await supabase.rpc('apply_due_account_settings')
+  const accounts = await loadAccounts(supabase, userId)
+  const selection = await getSelectedAccount(accounts)
+  return { accounts, selection }
+}
+
+// Filter object for a trades query: `.match(accountMatch(sel))` — empty (no filter)
+// for 'all', so trades not yet assigned to an account still show in the combined view.
+export function accountMatch(sel: AccountSelection): Record<string, string> {
+  return sel === 'all' ? {} : { account_id: sel }
+}

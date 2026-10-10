@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { accountContext, accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import AnalyticsClient from './AnalyticsClient'
 import { loadRuleChecks } from '@/lib/ruleChecks'
@@ -6,6 +7,7 @@ import { loadRuleChecks } from '@/lib/ruleChecks'
 export default async function AnalyticsPage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
+  const { selection } = await accountContext(supabase, user!.id)
 
   // Fetch newest-first so the 5000-row cap trims OLD history, not this week's trades
   // (ascending + limit would freeze analytics in the past for high-volume accounts),
@@ -13,7 +15,7 @@ export default async function AnalyticsPage() {
   const { data } = await supabase
     .from('trades')
     .select('date, time, exit_time, net_pnl, gross_pnl, fees, asset_type, side, symbol, entry_price, exit_price, entry_qty, exit_qty, point_value, stop_loss, take_profit, mae_price, mfe_price, session, setup_tags, pretrade')
-    .eq('user_id', user!.id)
+    .eq('user_id', user!.id).match(accountMatch(selection))
     .not('net_pnl', 'is', null)
     .order('date', { ascending: false })
     .order('time', { ascending: false, nullsFirst: false })
