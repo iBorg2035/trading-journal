@@ -41,7 +41,9 @@ interface ParseResult {
 
 const VALID_ASSET_TYPES = ['options', 'futures', 'stocks', 'crypto', 'bets']
 const VALID_SIDES = ['long', 'short']
-const VALID_SESSIONS = ['pre-market', 'rth', 'after-hours', 'overnight']
+// Anything else (blank, or an old-style value) is left empty and the database sets it
+// from the entry time (public.session_for).
+const VALID_SESSIONS = ['asia', 'london', 'ny_pre', 'ny_am', 'ny_lunch', 'ny_pm']
 const VALID_EMOTIONS = ['great', 'good', 'neutral', 'bad', 'terrible']
 
 function normalize(headers: string[]): Map<string, number> {

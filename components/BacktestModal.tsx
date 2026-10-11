@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import NotesField from '@/components/NotesField'
+import { SESSIONS, sessionFor } from '@/lib/sessions'
 import { X, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { FUTURES_POINT_VALUES } from '@/lib/risk'
@@ -21,12 +22,6 @@ interface Props {
 }
 
 const ASSET_TYPES: AssetType[] = ['options', 'futures', 'stocks', 'crypto', 'bets']
-const SESSIONS: { value: Session; label: string }[] = [
-  { value: 'pre-market', label: 'Pre-Market' },
-  { value: 'rth', label: 'RTH' },
-  { value: 'after-hours', label: 'After Hours' },
-  { value: 'overnight', label: 'Overnight' },
-]
 
 // Common futures point values — shared with the trade modal / CSV importer via lib/risk.
 const FUTURES_PRESETS = FUTURES_POINT_VALUES
@@ -84,7 +79,7 @@ function defaultForm(backtest?: BacktestTrade, initialDate?: string, initialSymb
     mae_price: '',
     mfe_price: '',
     exit_time: '',
-    session: 'rth',
+    session: '',
     setup_tags: '',
     strategy: '',
     playbook: '',
@@ -168,6 +163,8 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
   function set(field: keyof BacktestFormData, value: string) {
     setForm(f => {
       const next = { ...f, [field]: value }
+      // Entry time decides the session (ET); pick another button to override.
+      if (field === 'time') next.session = sessionFor(value)
       if (field === 'symbol' && next.asset_type === 'futures') {
         const preset = FUTURES_PRESETS[value.toUpperCase()]
         if (preset) next.point_value = String(preset)
@@ -210,8 +207,8 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
       if (!Number.isFinite(feesNum)) { setError('Fees must be a number'); return }
       if (feesNum < 0) { setError('Fees must be 0 or greater'); return }
     }
-    if (form.time && form.exit_time && form.session !== 'overnight' && form.exit_time < form.time) {
-      setError('Exit time is before entry time — select the Overnight session if the test held past midnight'); return
+    if (form.time && form.exit_time && form.time < '18:00' && form.exit_time < form.time) {
+      setError('Exit time is before entry time — only an entry from 18:00 ET on (Asia) can run past midnight'); return
     }
     const maeNum = form.mae_price.trim() !== '' ? parseFloat(form.mae_price) : null
     const mfeNum = form.mfe_price.trim() !== '' ? parseFloat(form.mfe_price) : null
@@ -399,9 +396,9 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
             {/* Session */}
             <div className="space-y-1">
               <label style={labelStyle}>Session</label>
-              <div className="flex gap-1">
-                {SESSIONS.map(({ value, label }) => (
-                  <button key={value} onClick={() => set('session', form.session === value ? '' : value)}
+              <div className="flex flex-wrap gap-1">
+                {SESSIONS.map(({ value, label, hours }) => (
+                  <button key={value} title={`${label} ${hours} ET`} onClick={() => set('session', form.session === value ? '' : value)}
                     className="flex-1 py-1.5 rounded-md text-xs font-semibold transition-colors"
                     style={{ background: form.session === value ? 'var(--green)' : 'var(--bg)', color: form.session === value ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                     {label}

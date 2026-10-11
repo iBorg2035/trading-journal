@@ -178,7 +178,7 @@ export default function PlanClient({ userId, accounts, planText, planUpdatedAt, 
         </div>
         <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>What you trade, when, your setups, and what makes you stop. Tables pasted from a website or spreadsheet keep their columns.</p>
         <NotesField value={plan} onChange={setPlan} rows={12}
-          placeholder={'e.g.\n- Instrument: MNQ only, pre-market + first 2 hours of RTH\n- Setups: 15m/5m FVG entries, liquidity sweeps\n- Risk: $250 per trade, stop always placed\n- Close any trade still open after 120 minutes\n- Done for the day at -$500'}
+          placeholder={'e.g.\n- Instrument: MNQ only, London + NY AM sessions\n- Setups: 15m/5m FVG entries, liquidity sweeps\n- Risk: $250 per trade, stop always placed\n- Close any trade still open after 120 minutes\n- Done for the day at -$500'}
           className="w-full px-3 py-2 text-sm resize-none" style={inputStyle} />
         <div className="flex items-center justify-end gap-3 mt-3">
           {planError && <span className="text-sm" style={{ color: 'var(--red)' }}>{planError}</span>}
