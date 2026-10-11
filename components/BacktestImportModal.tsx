@@ -29,6 +29,8 @@ interface ParsedRow {
   mfe_price: number | null
   notes: string | null
   statedNetPnl: number | null
+  // Commission TradingView itself charged (entry + exit rows); 0 in Bar Replay exports.
+  fileCommission: number
 }
 
 interface ParseResult {
@@ -53,6 +55,7 @@ function normalizeHeaders(headers: string[]): Map<string, number> {
     net_pnl: ['net_pnl_usd', 'net_pnl', 'pnl_usd', 'net_p&l_usd', 'profit'],
     fav_usd: ['favorable_excursion_usd', 'mfe_usd', 'favorable_excursion'],
     adv_usd: ['adverse_excursion_usd', 'mae_usd', 'adverse_excursion'],
+    commission: ['commission_usd', 'commission'],
   }
   const normalized = headers.map(norm)
   for (const [field, names] of Object.entries(aliases)) {
@@ -198,17 +201,23 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>, pointVal
       mfe_price,
       notes,
       statedNetPnl: num(get(entryRec.row, 'net_pnl')),
+      fileCommission: Math.abs(num(get(entryRec.row, 'commission')) ?? 0) + Math.abs(num(get(exitRec.row, 'commission')) ?? 0),
     })
   }
 
   return { rows, warnings, errors }
 }
 
-function computePnl(row: ParsedRow, pointValue: number): { gross: number; net: number } {
+// Fees: TradingView's own commission when the export has one; otherwise the
+// per-contract round-trip rate entered in the importer (Bar Replay exports show $0,
+// which would make every backtest look better than live trading).
+function computePnl(row: ParsedRow, pointValue: number, feePerContract: number): { gross: number; fees: number; net: number } {
   const gross = row.side === 'long'
     ? (row.exit_price - row.entry_price) * row.exit_qty * pointValue
     : (row.entry_price - row.exit_price) * row.exit_qty * pointValue
-  return { gross: Math.round(gross * 100) / 100, net: Math.round(gross * 100) / 100 }
+  const fees = row.fileCommission > 0 ? row.fileCommission : feePerContract * row.exit_qty
+  const r2 = (n: number) => Math.round(n * 100) / 100
+  return { gross: r2(gross), fees: r2(fees), net: r2(gross - fees) }
 }
 
 // Best-effort symbol guess from the export filename (TradingView exports carry no
@@ -236,6 +245,10 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
   const [skipDuplicates, setSkipDuplicates] = useState(true)
 
   const pv = parseFloat(pointValue) || 1
+  // Round-trip commission per contract (Tradovate via Apex: $1.04). Applied only when
+  // the export carries no commission of its own.
+  const [feePerContract, setFeePerContract] = useState('1.04')
+  const fpc = Math.max(0, parseFloat(feePerContract) || 0)
   // parseRows runs during render (it's derived from state, not memoized behind an
   // effect) — this app has NO error boundary anywhere, so an uncaught exception here
   // would silently blank the whole page instead of showing a message. Contain it.
@@ -332,7 +345,7 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
     }
 
     const payloads = importRows.map(row => {
-      const { gross, net } = computePnl(row, pv)
+      const { gross, fees, net } = computePnl(row, pv, fpc)
       return {
         user_id: user.id,
         date: row.date,
@@ -344,7 +357,7 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
         entry_qty: row.entry_qty,
         exit_price: row.exit_price,
         exit_qty: row.exit_qty,
-        fees: 0,
+        fees,
         point_value: pv,
         gross_pnl: gross,
         net_pnl: net,
@@ -451,6 +464,13 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
                       <input type="number" step="0.01" value={pointValue} onChange={e => setPointValue(e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
                     </div>
                   </div>
+                  <div className="space-y-1">
+                    <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Commission per contract, round trip ($)</label>
+                    <input type="number" step="0.01" min="0" value={feePerContract} onChange={e => setFeePerContract(e.target.value)} className="w-40 px-3 py-2 text-sm" style={inputStyle} />
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                      Bar Replay exports show $0 commission. Apex on Tradovate charges $1.04 per contract round trip — applied so backtests match live costs. Ignored for trades where the export has its own commission.
+                    </p>
+                  </div>
                   <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                     Assumes trade times in the export are America/New_York (this app&apos;s Replay timezone) — check the times below if your TradingView chart used a different timezone.
                   </p>
@@ -476,8 +496,9 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
                     // a material mismatch almost always means the point value is wrong.
                     const mismatches = parsed.rows.filter(r => {
                       if (r.statedNetPnl == null) return false
-                      const { net } = computePnl(r, pv)
-                      return Math.abs(net - r.statedNetPnl) > Math.max(1, Math.abs(r.statedNetPnl) * 0.05)
+                      // The CSV's net only includes TradingView's own commission, so compare like for like.
+                      const { gross } = computePnl(r, pv, 0)
+                      return Math.abs(gross - r.fileCommission - r.statedNetPnl) > Math.max(1, Math.abs(r.statedNetPnl) * 0.05)
                     })
                     if (mismatches.length === 0) return null
                     return (
@@ -486,7 +507,7 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
                           <AlertTriangle size={14} /> {mismatches.length} trade{mismatches.length > 1 ? 's' : ''} don&apos;t match the CSV&apos;s stated P&amp;L
                         </p>
                         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                          Trade {mismatches[0].tradeNumber}: CSV says {fmt(mismatches[0].statedNetPnl!)}, computed {fmt(computePnl(mismatches[0], pv).net)} at ${pv}/point — double-check the point value above.
+                          Trade {mismatches[0].tradeNumber}: CSV says {fmt(mismatches[0].statedNetPnl!)}, computed {fmt(computePnl(mismatches[0], pv, 0).gross - mismatches[0].fileCommission)} at ${pv}/point — double-check the point value above.
                         </p>
                       </div>
                     )
@@ -506,7 +527,7 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
                           </thead>
                           <tbody>
                             {parsed.rows.slice(0, 20).map((r, i) => {
-                              const { net } = computePnl(r, pv)
+                              const { net } = computePnl(r, pv, fpc)
                               return (
                                 <tr key={i} style={{ borderBottom: '1px solid var(--border)' }}>
                                   <td className="px-3 py-2">{r.date}</td>
