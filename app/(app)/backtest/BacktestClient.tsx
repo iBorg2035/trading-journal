@@ -24,14 +24,16 @@ function localISO(d: Date) {
 // wall clock there is the same purity hazard the mount-time capture exists to avoid.
 // new Date(todayISO) below is fine: it's deterministic given a fixed string, not a
 // read of "now".
+// Period = when you DID the backtest (backtested_on), not the market day replayed —
+// a February replay done today must show under "Today".
 function filterByPeriod(rows: BacktestTrade[], period: Period, today: string): BacktestTrade[] {
-  if (period === 'Today') return rows.filter(t => t.date === today)
+  if (period === 'Today') return rows.filter(t => t.backtested_on === today)
   if (period === 'Week') {
     const start = new Date(`${today}T00:00:00`)
     start.setDate(start.getDate() - start.getDay())
-    return rows.filter(t => t.date >= localISO(start))
+    return rows.filter(t => t.backtested_on >= localISO(start))
   }
-  if (period === 'Month') return rows.filter(t => t.date.startsWith(today.slice(0, 7)))
+  if (period === 'Month') return rows.filter(t => t.backtested_on.startsWith(today.slice(0, 7)))
   return rows
 }
 
@@ -46,6 +48,12 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
   const [showImport, setShowImport] = useState(false)
   const [editRow, setEditRow] = useState<BacktestTrade | null>(null)
   const [period, setPeriod] = useState<Period>('Today')
+  // A specific session ("View this session" after an import) — overrides Period.
+  const [sessionDate, setSessionDate] = useState<string | null>(null)
+  // Market-day (replayed date) range, independent of when you backtested.
+  const [replayFrom, setReplayFrom] = useState('')
+  const [replayTo, setReplayTo] = useState('')
+  const [sortBy, setSortBy] = useState<'backtested' | 'replayed'>('backtested')
   const [symbol, setSymbol] = useState('')
   const [assetType, setAssetType] = useState<AssetType | 'All'>('All')
   const [side, setSide] = useState<Side | 'All'>('All')
@@ -140,17 +148,22 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
     )
   }
 
-  const loggedToday = useMemo(() => localBacktests.filter(t => t.date === today).length, [localBacktests, today])
+  const loggedToday = useMemo(() => localBacktests.filter(t => t.backtested_on === today).length, [localBacktests, today])
   const goalHit = loggedToday >= DAILY_GOAL
   const goalPct = Math.min(1, loggedToday / DAILY_GOAL)
 
   const filtered = useMemo(() => {
-    let t = filterByPeriod(localBacktests, period, today)
+    let t = sessionDate ? localBacktests.filter(x => x.backtested_on === sessionDate) : filterByPeriod(localBacktests, period, today)
+    if (replayFrom) t = t.filter(x => x.date >= replayFrom)
+    if (replayTo) t = t.filter(x => x.date <= replayTo)
     if (symbol.trim()) t = t.filter(x => x.symbol.toLowerCase().includes(symbol.toLowerCase()))
     if (assetType !== 'All') t = t.filter(x => x.asset_type === assetType)
     if (side !== 'All') t = t.filter(x => x.side === side)
-    return t
-  }, [localBacktests, period, symbol, assetType, side, today])
+    const byReplay = (a: BacktestTrade, b: BacktestTrade) => b.date.localeCompare(a.date) || (b.time ?? '').localeCompare(a.time ?? '')
+    return [...t].sort(sortBy === 'replayed'
+      ? byReplay
+      : (a, b) => b.backtested_on.localeCompare(a.backtested_on) || byReplay(a, b))
+  }, [localBacktests, period, sessionDate, replayFrom, replayTo, sortBy, symbol, assetType, side, today])
 
   const netPnl = filtered.reduce((s, t) => s + t.net_pnl, 0)
   const wins = filtered.filter(t => t.net_pnl > 0).length
@@ -255,12 +268,18 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
       <div className="rounded-xl p-5 space-y-4" style={cardStyle}>
         <div className="flex flex-wrap gap-4 items-end">
           <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Period</label>
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Backtested</label>
             <div className="flex gap-1">
+              {sessionDate && (
+                <button onClick={() => setSessionDate(null)} title="Clear session filter"
+                  className="px-3 py-1.5 rounded-lg text-sm flex items-center gap-1" style={{ background: '#60a5fa', color: '#000', border: '1px solid var(--border)' }}>
+                  {sessionDate} <X size={12} />
+                </button>
+              )}
               {PERIODS.map(p => (
-                <button key={p} onClick={() => setPeriod(p)}
+                <button key={p} onClick={() => { setPeriod(p); setSessionDate(null) }}
                   className="px-3 py-1.5 rounded-lg text-sm transition-colors"
-                  style={{ background: period === p ? '#60a5fa' : 'var(--bg)', color: period === p ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  style={{ background: !sessionDate && period === p ? '#60a5fa' : 'var(--bg)', color: !sessionDate && period === p ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                   {p}
                 </button>
               ))}
@@ -283,6 +302,21 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
               <option>All</option>
               <option value="long">Long</option>
               <option value="short">Short</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Replayed from</label>
+            <input type="date" value={replayFrom} onChange={e => setReplayFrom(e.target.value)} className="px-3 py-1.5 text-sm" style={inputStyle} />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>to</label>
+            <input type="date" value={replayTo} onChange={e => setReplayTo(e.target.value)} className="px-3 py-1.5 text-sm" style={inputStyle} />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Sort by</label>
+            <select value={sortBy} onChange={e => setSortBy(e.target.value as 'backtested' | 'replayed')} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
+              <option value="backtested">Date backtested</option>
+              <option value="replayed">Replayed date</option>
             </select>
           </div>
         </div>
@@ -341,7 +375,7 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
             {localBacktests.length > 0 ? (
               <>
                 <p className="font-semibold mb-1">No backtests match these filters</p>
-                <button onClick={() => { setPeriod('All'); setSymbol(''); setAssetType('All'); setSide('All') }} className="text-sm underline" style={{ color: 'var(--text-muted)' }}>
+                <button onClick={() => { setPeriod('All'); setSessionDate(null); setReplayFrom(''); setReplayTo(''); setSymbol(''); setAssetType('All'); setSide('All') }} className="text-sm underline" style={{ color: 'var(--text-muted)' }}>
                   Clear filters
                 </button>
               </>
@@ -361,7 +395,7 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
                 <th className="px-4 py-3 text-left" style={{ width: 36 }}>
                   <input type="checkbox" checked={allFilteredSelected} onChange={toggleSelectAllFiltered} aria-label="Select all" />
                 </th>
-                {['Date', 'Symbol', 'Side', 'Entry', 'Exit', 'Qty', 'Net P&L', 'Result', 'Strategy'].map(h => (
+                {['Backtested', 'Replayed', 'Symbol', 'Side', 'Entry', 'Exit', 'Qty', 'Net P&L', 'Result', 'Strategy'].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
                 ))}
               </tr>
@@ -375,7 +409,8 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
                     <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                       <input type="checkbox" checked={selectedIds.has(t.id)} onChange={() => toggleSelected(t.id)} aria-label={`Select ${t.symbol} ${t.date}`} />
                     </td>
-                    <td className="px-4 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>{t.date}</td>
+                    <td className="px-4 py-3 text-xs whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{t.backtested_on}</td>
+                    <td className="px-4 py-3 text-xs whitespace-nowrap">{t.date}{t.time ? ` ${t.time.slice(0, 5)}` : ''}</td>
                     <td className="px-4 py-3 font-semibold">{t.symbol}</td>
                     <td className="px-4 py-3">
                       <span className="text-xs font-semibold uppercase" style={{ color: t.side === 'long' ? 'var(--green)' : 'var(--red)' }}>{t.side}</span>
@@ -407,7 +442,7 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
           onDeleted={deleted => { setEditRow(null); handleSoftDelete(deleted) }}
         />
       )}
-      {showImport && <BacktestImportModal onClose={() => setShowImport(false)} />}
+      {showImport && <BacktestImportModal onClose={() => setShowImport(false)} onViewImported={d => { setSessionDate(d); setReplayFrom(''); setReplayTo('') }} />}
     </div>
   )
 }
