@@ -7,6 +7,8 @@ import Link from 'next/link'
 import TradeModal from './TradeModal'
 import ExportModal from './ExportModal'
 import ImportModal from './ImportModal'
+import BacktestImportModal from './BacktestImportModal'
+import BacktestModal from './BacktestModal'
 
 interface Props {
   title: string
@@ -44,7 +46,7 @@ export default function Header({ title }: Props) {
         <div className="flex items-center gap-2">
           <button onClick={() => setShowImport(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm transition-opacity hover:opacity-80" style={btnStyle}>
             <Upload size={14} />
-            Import
+            {onBacktestPage ? 'Import Backtest' : 'Import'}
           </button>
           <button onClick={() => setShowExport(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm transition-opacity hover:opacity-80" style={btnStyle}>
             <Download size={14} />
@@ -60,11 +62,15 @@ export default function Header({ title }: Props) {
             style={{ background: 'var(--green)', color: '#000' }}
           >
             <Plus size={14} />
-            Add Trade
+            {onBacktestPage ? 'Add Backtest' : 'Add Trade'}
           </button>
         </div>
       </header>
-      {showTrade && <TradeModal onClose={() => setShowTrade(false)} onSaved={() => router.refresh()} />}
+      {/* On the Backtest page these open the BACKTEST versions — a replay trade must
+          never be able to land in the live trades table (and a prop account's risk). */}
+      {showTrade && (onBacktestPage
+        ? <BacktestModal onClose={() => setShowTrade(false)} onSaved={() => router.refresh()} />
+        : <TradeModal onClose={() => setShowTrade(false)} onSaved={() => router.refresh()} />)}
       {showExport && (
         <ExportModal
           onClose={() => setShowExport(false)}
@@ -73,7 +79,9 @@ export default function Header({ title }: Props) {
           initialIncludeBacktest={onBacktestPage}
         />
       )}
-      {showImport && <ImportModal onClose={() => setShowImport(false)} />}
+      {showImport && (onBacktestPage
+        ? <BacktestImportModal onClose={() => setShowImport(false)} />
+        : <ImportModal onClose={() => setShowImport(false)} />)}
     </>
   )
 }

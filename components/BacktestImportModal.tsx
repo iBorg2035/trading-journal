@@ -307,6 +307,7 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
           .select('date, time, side, entry_price, exit_price, exit_qty')
           .eq('user_id', user.id)
           .eq('symbol', symbol.toUpperCase())
+          .is('deleted_at', null) // a trade you just deleted shouldn't block re-importing it
           .gte('date', sortedDates[0])
           .lte('date', sortedDates[sortedDates.length - 1])
           .range(offset, offset + PAGE - 1)
