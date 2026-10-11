@@ -1,7 +1,9 @@
 'use client'
 
+import Link from 'next/link'
+import { tradingDate } from '@/lib/risk'
 import { useState, useMemo } from 'react'
-import { Plus, FlaskConical, Upload, Undo2, Trash2, Tag, X } from 'lucide-react'
+import { Plus, FlaskConical, Upload, Undo2, Trash2, Tag, X, PlayCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import type { BacktestTrade, AssetType, Side } from '@/lib/types'
@@ -395,7 +397,7 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
                 <th className="px-4 py-3 text-left" style={{ width: 36 }}>
                   <input type="checkbox" checked={allFilteredSelected} onChange={toggleSelectAllFiltered} aria-label="Select all" />
                 </th>
-                {['Backtested', 'Replayed', 'Symbol', 'Side', 'Entry', 'Exit', 'Qty', 'Net P&L', 'Result', 'Strategy'].map(h => (
+                {['Backtested', 'Replayed', 'Symbol', 'Side', 'Entry', 'Exit', 'Qty', 'Net P&L', 'Result', 'Strategy', ''].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
                 ))}
               </tr>
@@ -425,6 +427,14 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
                       </span>
                     </td>
                     <td className="px-4 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>{t.strategy || '—'}</td>
+                    <td className="px-2 py-3" onClick={e => e.stopPropagation()}>
+                      {t.time && (
+                        <Link href={`/replay?day=${tradingDate(t.date, t.time)}&trade=${t.id}&kind=backtest`} title="Replay this trade on the chart"
+                          className="inline-flex p-1.5 rounded-md hover:opacity-80" style={{ color: 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                          <PlayCircle size={14} />
+                        </Link>
+                      )}
+                    </td>
                   </tr>
                 )
               })}

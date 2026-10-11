@@ -19,6 +19,9 @@ interface Props {
   // while scrubbing a historical day lands on the day actually being looked at.
   initialDate?: string
   initialSymbol?: string
+  // From Replay's "Log backtest here": the bar time (ET) and price at the cursor.
+  initialTime?: string
+  initialEntryPrice?: number
 }
 
 const ASSET_TYPES: AssetType[] = ['options', 'futures', 'stocks', 'crypto', 'bets']
@@ -26,7 +29,7 @@ const ASSET_TYPES: AssetType[] = ['options', 'futures', 'stocks', 'crypto', 'bet
 // Common futures point values — shared with the trade modal / CSV importer via lib/risk.
 const FUTURES_PRESETS = FUTURES_POINT_VALUES
 
-function defaultForm(backtest?: BacktestTrade, initialDate?: string, initialSymbol?: string): BacktestFormData {
+function defaultForm(backtest?: BacktestTrade, initialDate?: string, initialSymbol?: string, initialTime?: string, initialEntryPrice?: number): BacktestFormData {
   if (backtest) {
     return {
       date: backtest.date,
@@ -61,14 +64,14 @@ function defaultForm(backtest?: BacktestTrade, initialDate?: string, initialSymb
   return {
     date: initialDate ?? localDate,
     backtested_on: localDate,
-    time: '',
+    time: initialTime ?? '',
     symbol: initialSymbol ?? 'MNQ',
     asset_type: 'futures',
     side: 'long',
     option_type: 'call',
     strike: '',
     expiration: '',
-    entry_price: '',
+    entry_price: initialEntryPrice != null ? String(initialEntryPrice) : '',
     entry_qty: '1',
     exit_price: '',
     exit_qty: '1',
@@ -79,7 +82,7 @@ function defaultForm(backtest?: BacktestTrade, initialDate?: string, initialSymb
     mae_price: '',
     mfe_price: '',
     exit_time: '',
-    session: '',
+    session: sessionFor(initialTime),
     setup_tags: '',
     strategy: '',
     playbook: '',
@@ -99,8 +102,8 @@ function computePnl(form: BacktestFormData) {
   return { gross: parseFloat(gross.toFixed(2)), net: parseFloat((gross - fees).toFixed(2)) }
 }
 
-export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, initialDate, initialSymbol }: Props) {
-  const [form, setForm] = useState<BacktestFormData>(defaultForm(backtest, initialDate, initialSymbol))
+export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, initialDate, initialSymbol, initialTime, initialEntryPrice }: Props) {
+  const [form, setForm] = useState<BacktestFormData>(defaultForm(backtest, initialDate, initialSymbol, initialTime, initialEntryPrice))
   const [knownTags, setKnownTags] = useState<string[]>([])
   const [knownStrategies, setKnownStrategies] = useState<string[]>([])
   const [saving, setSaving] = useState(false)

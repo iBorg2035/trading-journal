@@ -1,7 +1,9 @@
 'use client'
 
+import Link from 'next/link'
+import { tradingDate } from '@/lib/risk'
 import { useState, useMemo } from 'react'
-import { Share2, Plus } from 'lucide-react'
+import { Share2, Plus, PlayCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { isOpenTrade, type Trade, type AssetType, type Side } from '@/lib/types'
 import TradeModal from '@/components/TradeModal'
@@ -168,7 +170,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
           <table className="w-full text-sm min-w-[720px]">
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                {['Date', ...(accountNames ? ['Account'] : []), 'Time', 'Symbol', 'Type', 'Side', 'Entry', 'Exit', 'Qty', 'Fees', 'Gross P&L', 'Net P&L', 'Result'].map(h => (
+                {['Date', ...(accountNames ? ['Account'] : []), 'Time', 'Symbol', 'Type', 'Side', 'Entry', 'Exit', 'Qty', 'Fees', 'Gross P&L', 'Net P&L', 'Result', ''].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
                 ))}
               </tr>
@@ -204,6 +206,14 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
                         <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: win ? 'var(--green-bg)' : be ? 'var(--bg-hover)' : 'var(--red-bg)', color: win ? 'var(--green)' : be ? 'var(--text)' : 'var(--red)' }}>
                           {win ? 'WIN' : be ? 'BE' : 'LOSS'}
                         </span>
+                      )}
+                    </td>
+                    <td className="px-2 py-3" onClick={e => e.stopPropagation()}>
+                      {t.time && (
+                        <Link href={`/replay?day=${tradingDate(t.date, t.time)}&trade=${t.id}&kind=live`} title="Replay this trade on the chart"
+                          className="inline-flex p-1.5 rounded-md hover:opacity-80" style={{ color: 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                          <PlayCircle size={14} />
+                        </Link>
                       )}
                     </td>
                   </tr>
