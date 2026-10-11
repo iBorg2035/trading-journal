@@ -148,6 +148,8 @@ export interface BacktestTrade {
   playbook: string | null
   notes: string | null
   created_at: string
+  // The day you DID the backtest (your replay session) — `date` is the market day replayed.
+  backtested_on: string
   // NULL = active. A timestamp marks it soft-deleted — hidden from the normal log
   // but recoverable for 1 hour via the Recently Deleted panel.
   deleted_at: string | null
@@ -155,6 +157,7 @@ export interface BacktestTrade {
 
 export interface BacktestFormData {
   date: string
+  backtested_on: string
   time: string
   symbol: string
   asset_type: AssetType

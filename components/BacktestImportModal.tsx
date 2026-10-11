@@ -231,7 +231,8 @@ function guessSymbol(filename: string): string {
   return 'MNQ'
 }
 
-export default function BacktestImportModal({ onClose }: { onClose: () => void }) {
+// `onViewImported` (from the Backtest page) jumps the list to the session just imported.
+export default function BacktestImportModal({ onClose, onViewImported }: { onClose: () => void; onViewImported?: (backtestedOn: string) => void }) {
   const supabase = createClient()
   const router = useRouter()
   const fileRef = useRef<HTMLInputElement>(null)
@@ -247,6 +248,11 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
   // Round-trip commission per contract (Tradovate via Apex: $1.04). Applied only when
   // the export carries no commission of its own.
   const [feePerContract, setFeePerContract] = useState('1.04')
+  // The day you did this replay session (not the market day replayed). Today by default.
+  const [backtestedOn, setBacktestedOn] = useState(() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })
   const fpc = Math.max(0, parseFloat(feePerContract) || 0)
   // parseRows runs during render (it's derived from state, not memoized behind an
   // effect) — this app has NO error boundary anywhere, so an uncaught exception here
@@ -369,6 +375,7 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
         exit_time: row.exit_time,
         session: row.session,
         notes: row.notes,
+        backtested_on: backtestedOn || undefined,
       }
     })
 
@@ -435,9 +442,16 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
                   ? `${done.dupes} row${done.dupes > 1 ? 's' : ''} skipped — already in your backtest log (same date, time, side, prices & qty).`
                   : 'Your backtest log has been updated.'}
               </p>
-              <button onClick={onClose} className="mt-6 px-6 py-2 rounded-lg text-sm font-semibold" style={{ background: '#60a5fa', color: '#000' }}>
-                Done
-              </button>
+              <div className="flex gap-3 mt-6">
+                {onViewImported && (
+                  <button onClick={() => { onViewImported(backtestedOn); onClose() }} className="px-6 py-2 rounded-lg text-sm font-semibold" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+                    View {backtestedOn} session
+                  </button>
+                )}
+                <button onClick={onClose} className="px-6 py-2 rounded-lg text-sm font-semibold" style={{ background: '#60a5fa', color: '#000' }}>
+                  Done
+                </button>
+              </div>
             </div>
           ) : (
             <>
@@ -479,6 +493,8 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
                     </div>
                   </div>
                   <div className="space-y-1">
+                    <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Backtested on (your replay session)</label>
+                    <input type="date" value={backtestedOn} onChange={e => setBacktestedOn(e.target.value)} className="w-44 px-3 py-2 text-sm mb-3 block" style={inputStyle} />
                     <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Commission per contract, round trip ($)</label>
                     <input type="number" step="0.01" min="0" value={feePerContract} onChange={e => setFeePerContract(e.target.value)} className="w-40 px-3 py-2 text-sm" style={inputStyle} />
                     <p className="text-xs" style={{ color: 'var(--text-muted)' }}>

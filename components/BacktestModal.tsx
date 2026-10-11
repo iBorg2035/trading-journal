@@ -35,6 +35,7 @@ function defaultForm(backtest?: BacktestTrade, initialDate?: string, initialSymb
   if (backtest) {
     return {
       date: backtest.date,
+      backtested_on: backtest.backtested_on,
       time: backtest.time ?? '',
       symbol: backtest.symbol,
       asset_type: backtest.asset_type,
@@ -64,6 +65,7 @@ function defaultForm(backtest?: BacktestTrade, initialDate?: string, initialSymb
   const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   return {
     date: initialDate ?? localDate,
+    backtested_on: localDate,
     time: '',
     symbol: initialSymbol ?? 'MNQ',
     asset_type: 'futures',
@@ -234,6 +236,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
     const payload: Record<string, unknown> = {
       user_id: user.id,
       date: form.date,
+      backtested_on: form.backtested_on || undefined, // blank -> DB default (today)
       time: form.time || null,
       symbol: form.symbol.toUpperCase(),
       asset_type: form.asset_type,
@@ -350,12 +353,19 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
             </div>
           )}
 
+          {/* When the backtest was done — separate from the market day being replayed */}
+          <div className="space-y-1">
+            <label style={labelStyle}>Backtested on</label>
+            <input type="date" value={form.backtested_on} onChange={e => set('backtested_on', e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>The day you did this replay session (counts toward your daily goal).</p>
+          </div>
+
           {/* Contract */}
           <div className="space-y-3">
             <p style={labelStyle}>Contract</p>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label style={labelStyle}>Date</label>
+                <label style={labelStyle}>Replayed date (market day)</label>
                 <input type="date" value={form.date} onChange={e => set('date', e.target.value)} className="w-full px-3 py-2 text-sm" style={inputStyle} />
               </div>
               <div className="space-y-1">
