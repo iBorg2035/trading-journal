@@ -242,7 +242,6 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
   const [importing, setImporting] = useState(false)
   const [done, setDone] = useState<{ count: number; dupes: number } | null>(null)
   const [error, setError] = useState('')
-  const [skipDuplicates, setSkipDuplicates] = useState(true)
 
   const pv = parseFloat(pointValue) || 1
   // Round-trip commission per contract (Tradovate via Apex: $1.04). Applied only when
@@ -309,7 +308,9 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
       `${t.date}|${(t.time ?? '').slice(0, 5)}|${symbol.toUpperCase()}|${t.side}|${Number(t.entry_price)}|${Number(t.exit_price)}|${Number(t.exit_qty)}`
     let importRows = parsed.rows
     let dupCount = 0
-    if (skipDuplicates) {
+    // Duplicates are ALWAYS skipped (a database unique index backs this up) —
+    // re-uploading a TradingView export that includes earlier sessions is safe.
+    {
       const sortedDates = parsed.rows.map(r => r.date).sort()
       const existingKeys = new Set<string>()
       const PAGE = 1000
@@ -374,7 +375,20 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
     const insertedIds: string[] = []
     for (let i = 0; i < payloads.length; i += 100) {
       const chunk = payloads.slice(i, i + 100)
-      const { data: ins, error: err } = await supabase.from('backtest_trades').insert(chunk).select('id')
+      let { data: ins, error: err } = await supabase.from('backtest_trades').insert(chunk).select('id')
+      // A duplicate slipped past the pre-check (double-click, a second tab): insert
+      // this chunk row by row and skip whatever the unique index rejects.
+      if (err?.code === '23505') {
+        const ok: { id: string }[] = []
+        err = null
+        for (const row of chunk) {
+          const r = await supabase.from('backtest_trades').insert(row).select('id').single()
+          if (r.error?.code === '23505') { dupCount++; continue }
+          if (r.error) { err = r.error; break }
+          ok.push(r.data)
+        }
+        ins = ok
+      }
       if (err) {
         let rollbackNote = ''
         if (insertedIds.length > 0) {
@@ -560,10 +574,9 @@ export default function BacktestImportModal({ onClose }: { onClose: () => void }
 
         {!done && (
           <div className="flex items-center gap-3 px-6 py-4 shrink-0" style={{ borderTop: '1px solid var(--border)' }}>
-            <label className="flex items-center gap-2 text-xs cursor-pointer select-none mr-auto" style={{ color: 'var(--text-muted)' }}>
-              <input type="checkbox" checked={skipDuplicates} onChange={e => setSkipDuplicates(e.target.checked)} />
-              Skip rows already in my backtest log
-            </label>
+            <p className="text-xs mr-auto" style={{ color: 'var(--text-muted)' }}>
+                Trades already in your backtest log are skipped automatically.
+              </p>
             <button onClick={onClose} className="px-5 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>Cancel</button>
             <button onClick={handleImport} disabled={importing || !parsed || parsed.rows.length === 0}
               className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: '#60a5fa', color: '#000' }}>
