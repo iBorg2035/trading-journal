@@ -427,7 +427,16 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
   let dataRows: string[][] | null = null
   let isNinjaTrader = false
   let formatError: string | null = null
-  if (rawHeaders && rawDataRows) {
+  // A TradingView Strategy Tester / Bar Replay "List of trades" export (Trade number +
+  // Type + Date and time) is backtest data. Refuse it here with a pointer, rather than
+  // a wall of row errors — and so replay trades can never land in a live account.
+  const isTradingViewBacktest = !!rawHeaders && (() => {
+    const h = rawHeaders.map(x => x.toLowerCase().trim())
+    return h.some(x => x === 'trade number' || x === 'trade #') && h.includes('type') && h.some(x => x.startsWith('date and time') || x === 'date/time')
+  })()
+  if (rawHeaders && rawDataRows && isTradingViewBacktest) {
+    formatError = 'This is a TradingView backtest / Bar Replay export ("List of trades"). Live trades only here — import it on the Backtest page (Backtest → Import Backtest).'
+  } else if (rawHeaders && rawDataRows) {
     hMap = normalize(rawHeaders)
     dataRows = rawDataRows
     if (!hMap.has('date') || !hMap.has('symbol')) {
