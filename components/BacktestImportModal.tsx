@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 import { FUTURES_POINT_VALUES } from '@/lib/risk'
 import { parseCSV } from '@/lib/csv'
+import { sessionFor } from '@/lib/sessions'
 
 // Parses TradingView's Strategy Tester "List of trades" export — a fundamentally
 // different shape from the live-trade importer's one-row-per-trade CSV: each trade
@@ -154,7 +155,7 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>, pointVal
 
     // Overnight detection — the same-day validation in BacktestModal would otherwise
     // reject an exit time that's numerically "before" the entry time.
-    const session = exitDT.date !== entryDT.date ? 'overnight' : null
+    const session = sessionFor(entryDT.time) || null
 
     // Adverse/Favorable excursion arrive as DOLLAR amounts already scaled by qty —
     // divide back out to points, then apply directionally to recover a PRICE level

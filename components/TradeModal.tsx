@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import NotesField from '@/components/NotesField'
+import { SESSIONS, sessionFor } from '@/lib/sessions'
 import { EDGES } from '@/lib/edges'
 import { X, Trash2, AlertTriangle, Upload, Image as ImageIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -63,12 +64,6 @@ interface Props {
 }
 
 const ASSET_TYPES: AssetType[] = ['options', 'futures', 'stocks', 'crypto', 'bets']
-const SESSIONS: { value: Session; label: string }[] = [
-  { value: 'pre-market', label: 'Pre-Market' },
-  { value: 'rth', label: 'RTH' },
-  { value: 'after-hours', label: 'After Hours' },
-  { value: 'overnight', label: 'Overnight' },
-]
 const EMOTIONS: { value: Emotion; label: string }[] = [
   { value: 'great', label: '😄' },
   { value: 'good', label: '🙂' },
@@ -139,7 +134,7 @@ function defaultForm(trade?: Trade): TradeFormData {
     mae_price: '',
     mfe_price: '',
     exit_time: '',
-    session: 'rth',
+    session: sessionFor(now.toTimeString().slice(0, 5)),
     setup_tags: '',
     edges: [],
     pretrade: [],
@@ -355,6 +350,8 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   function set(field: keyof TradeFormData, value: string) {
     setForm(f => {
       const next = { ...f, [field]: value }
+      // Entry time decides the session (ET); pick another button to override.
+      if (field === 'time') next.session = sessionFor(value)
       // Auto-fill point value for known futures symbols
       if (field === 'symbol' && next.asset_type === 'futures') {
         const preset = FUTURES_PRESETS[value.toUpperCase()]
@@ -431,8 +428,8 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
     }
     // Same-day exit before entry produces negative durations and a garbled intraday
     // equity sequence; overnight holds are the legitimate exception.
-    if (!positionOpen && form.time && form.exit_time && form.session !== 'overnight' && form.exit_time < form.time) {
-      setError('Exit time is before entry time — select the Overnight session if the trade held past midnight'); return
+    if (!positionOpen && form.time && form.exit_time && form.time < '18:00' && form.exit_time < form.time) {
+      setError('Exit time is before entry time — only an entry from 18:00 ET on (Asia) can run past midnight'); return
     }
     // MAE/MFE are PRICES reached, not points/dollars. A points value typed here (e.g.
     // "20" on a 24,600 entry) computes a five-figure fake excursion that wrecks the
@@ -688,9 +685,9 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
             {/* Session */}
             <div className="space-y-1">
               <label style={labelStyle}>Session</label>
-              <div className="flex gap-1">
-                {SESSIONS.map(({ value, label }) => (
-                  <button key={value} onClick={() => set('session', form.session === value ? '' : value)}
+              <div className="flex flex-wrap gap-1">
+                {SESSIONS.map(({ value, label, hours }) => (
+                  <button key={value} title={`${label} ${hours} ET`} onClick={() => set('session', form.session === value ? '' : value)}
                     className="flex-1 py-1.5 rounded-md text-xs font-semibold transition-colors"
                     style={{ background: form.session === value ? 'var(--green)' : 'var(--bg)', color: form.session === value ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                     {label}

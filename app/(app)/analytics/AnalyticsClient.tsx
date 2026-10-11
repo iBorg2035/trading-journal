@@ -8,6 +8,7 @@ import {
 } from 'recharts'
 import { computeExecutionStats, computeCommissionDrag, tradingDate, type ExecutionTrade } from '@/lib/risk'
 import { computeAdherence, type RuleCheckDay } from '@/lib/adherence'
+import { SESSIONS, sessionLabel } from '@/lib/sessions'
 import RulesAdherence from '@/components/RulesAdherence'
 import PretradeResults from '@/components/PretradeResults'
 import { computePretradeStats } from '@/lib/pretrade'
@@ -191,8 +192,10 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
       map[s].count++
       if (t.net_pnl > 0) map[s].wins++
     }
-    return Object.entries(map).map(([session, d]) => ({
-      session: session === 'rth' ? 'RTH' : session.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+    // Chronological session order (Asia → NY PM), untagged last.
+    const order = (k: string) => { const i = SESSIONS.findIndex(x => x.value === k); return i === -1 ? 99 : i }
+    return Object.entries(map).sort(([a], [b]) => order(a) - order(b)).map(([session, d]) => ({
+      session: sessionLabel(session),
       pnl: parseFloat(d.pnl.toFixed(2)),
       count: d.count,
       winRate: parseFloat(((d.wins / d.count) * 100).toFixed(1)),

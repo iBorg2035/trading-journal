@@ -12,7 +12,7 @@ export type AssetType = 'options' | 'futures' | 'stocks' | 'crypto' | 'bets'
 export type Side = 'long' | 'short'
 export type OptionType = 'call' | 'put' | 'spread'
 export type Emotion = 'great' | 'good' | 'neutral' | 'bad' | 'terrible'
-export type Session = 'pre-market' | 'rth' | 'after-hours' | 'overnight'
+export type Session = 'asia' | 'london' | 'ny_pre' | 'ny_am' | 'ny_lunch' | 'ny_pm'
 
 export interface Trade {
   id: string
