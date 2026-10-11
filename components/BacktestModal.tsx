@@ -271,7 +271,13 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
       ? await supabase.from('backtest_trades').update(payload).eq('id', backtest.id)
       : await supabase.from('backtest_trades').insert(payload)
 
-    if (err) { setError(err.message); setSaving(false); return }
+    if (err) {
+      setError(err.code === '23505'
+        ? 'This backtest is already in your log (same symbol, date, time, side, prices and size).'
+        : err.message)
+      setSaving(false)
+      return
+    }
 
     setSaving(false)
     onSaved?.()
