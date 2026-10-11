@@ -1,0 +1,28 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+// Warns when the daily market-data capture (Supabase function capture-market-data,
+// scheduled weekdays after the close) hasn't succeeded recently. Yahoo only keeps
+// 30 days of 1-minute bars, so a silent failure would permanently lose replay data.
+const STALE_HOURS = 100 // > a weekend (Fri evening run -> Mon evening run is ~72h)
+
+export default async function MarketDataAlert({ supabase }: { supabase: SupabaseClient }) {
+  const { data } = await supabase.from('market_capture_log').select('ran_at, status, detail')
+    .in('status', ['ok', 'partial']).order('ran_at', { ascending: false }).limit(1)
+  const last = data?.[0]
+  const { data: latestFail } = await supabase.from('market_capture_log').select('ran_at, status, detail')
+    .eq('status', 'error').order('ran_at', { ascending: false }).limit(1)
+  const hoursSince = last ? (new Date().getTime() - new Date(last.ran_at).getTime()) / 3600000 : Infinity
+  const failedSince = latestFail?.[0] && (!last || latestFail[0].ran_at > last.ran_at)
+  if (hoursSince < STALE_HOURS && !failedSince) return null
+
+  const when = last ? new Date(last.ran_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'never'
+  return (
+    <div className="shrink-0 px-8 pt-4">
+      <div className="rounded-lg px-4 py-2.5 text-sm" style={{ background: 'rgba(250,204,21,0.10)', border: '1px solid #facc15' }}>
+        Market data capture for Replay hasn&apos;t succeeded since <strong>{when}</strong>
+        {failedSince && latestFail?.[0]?.detail ? <> (last error: {latestFail[0].detail.slice(0, 140)})</> : null}.
+        Yahoo keeps only 30 days of 1-minute bars — fix it before those days are lost.
+      </div>
+    </div>
+  )
+}

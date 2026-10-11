@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import Sidebar from '@/components/Sidebar'
 import RiskAlert from '@/components/RiskAlert'
+import MarketDataAlert from '@/components/MarketDataAlert'
 import { loadRiskInputs } from '@/lib/riskInputs'
 import { accountContext } from '@/lib/accounts'
 
@@ -20,6 +21,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         accounts={accounts.map(a => ({ id: a.id, name: a.name, kind: a.kind, status: a.status }))}
         selection={selection} />
       <main className="flex-1 flex flex-col overflow-hidden">
+        <MarketDataAlert supabase={supabase} />
         <RiskAlert accounts={risk} showNames={accounts.filter(a => a.status === 'active').length > 1} />
         {children}
       </main>
