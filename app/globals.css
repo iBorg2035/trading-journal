@@ -31,3 +31,11 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   filter: invert(0.5);
   cursor: pointer;
 }
+
+/* Chart tooltips (Recharts): the default text is black, unreadable on the dark card
+   background. Force the title and every value row to the theme's light text. */
+.recharts-default-tooltip,
+.recharts-default-tooltip .recharts-tooltip-label,
+.recharts-default-tooltip .recharts-tooltip-item {
+  color: var(--text) !important;
+}
