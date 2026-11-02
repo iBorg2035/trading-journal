@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { serverCurrentTradingDate, shiftDateISO, tradingDate, type RiskTrade } from './risk'
+import { PAYOUT_DEDUCTED, serverCurrentTradingDate, shiftDateISO, tradingDate, type RiskPayout, type RiskTrade } from './risk'
 import type { Account } from './types'
 
 // One account's rules + its current-eval trades, shaped for computeAccountStatus().
@@ -8,6 +8,7 @@ import type { Account } from './types'
 export async function loadRiskInputs(supabase: SupabaseClient, account: Account): Promise<{
   account: Account
   trades: RiskTrade[]
+  payouts: RiskPayout[]
 }> {
   // Open positions (net_pnl NULL) are included, not filtered out — an intraday-mode
   // account (Apex/Topstep) trails UNREALIZED equity peaks/dips too, so a still-open
@@ -34,11 +35,16 @@ export async function loadRiskInputs(supabase: SupabaseClient, account: Account)
   }
   // Descending + limit keeps the NEWEST 5000 rows when the account outgrows the cap
   // (ascending would silently drop today's trades). computeAccountStatus re-sorts.
-  const { data: rawTrades } = await tradesQuery
-    .order('date', { ascending: false })
-    .order('time', { ascending: false, nullsFirst: false })
-    .order('created_at', { ascending: false })
-    .limit(5000)
+  const [{ data: rawTrades }, { data: rawPayouts }] = await Promise.all([
+    tradesQuery
+      .order('date', { ascending: false })
+      .order('time', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false })
+      .limit(5000),
+    supabase.from('payouts').select('requested_on, amount').eq('account_id', account.id)
+      .in('status', [...PAYOUT_DEDUCTED]),
+  ])
+  const payouts = (rawPayouts ?? []).map(p => ({ date: p.requested_on as string, amount: Number(p.amount) }))
 
   // Drop the prior day's non-evening trades that the -1-day query floor let through
   // (only that Sunday-evening slice belongs to the eval; everything else on that
@@ -47,5 +53,5 @@ export async function loadRiskInputs(supabase: SupabaseClient, account: Account)
     ? (rawTrades ?? []).filter(t => tradingDate(t.date, t.time) >= account.eval_start_date!)
     : (rawTrades ?? [])
 
-  return { account, trades }
+  return { account, trades, payouts }
 }

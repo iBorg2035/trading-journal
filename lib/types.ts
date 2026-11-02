@@ -244,6 +244,19 @@ export interface SettingsHistoryRow {
 
 // A trading account (e.g. an Apex performance account or an eval). Carries its own
 // risk rules — the AccountSettings fields — plus identity and lifecycle.
+export type PayoutStatus = 'requested' | 'approved' | 'paid' | 'denied'
+
+export interface Payout {
+  id: string
+  account_id: string
+  requested_on: string
+  amount: number
+  status: PayoutStatus
+  paid_on: string | null
+  notes: string | null
+  created_at: string
+}
+
 export interface Account extends AccountSettings {
   id: string
   name: string

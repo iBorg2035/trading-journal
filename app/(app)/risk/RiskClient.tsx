@@ -4,7 +4,7 @@ import { useMemo, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { Shield, AlertTriangle, TrendingDown, Target, Settings as SettingsIcon, Calculator } from 'lucide-react'
 import { Area, Line, ComposedChart, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
-import { computeAccountStatus, computePositionSize, DAILY_LOSS_WARN_PCT, FUTURES_POINT_VALUES, type RiskTrade } from '@/lib/risk'
+import { computeAccountStatus, computePositionSize, DAILY_LOSS_WARN_PCT, FUTURES_POINT_VALUES, type RiskPayout, type RiskTrade } from '@/lib/risk'
 import type { AccountSettings } from '@/lib/types'
 
 const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`
@@ -18,15 +18,15 @@ function Bar({ pct, color }: { pct: number; color: string }) {
   )
 }
 
-export default function RiskClient({ trades, account, configured }: { trades: RiskTrade[]; account: AccountSettings; configured: boolean }) {
+export default function RiskClient({ trades, payouts = [], account, configured }: { trades: RiskTrade[]; payouts?: RiskPayout[]; account: AccountSettings; configured: boolean }) {
   // Only the daily section depends on "today". Use a client-only flag (hydration-safe,
   // no setState-in-effect) so the local calendar day is the client's, not the server's
   // (UTC). On the server we compute against the epoch — date-independent figures
   // (balance, trailing drawdown) are identical, and today's P&L resolves on the client.
   const mounted = useSyncExternalStore(() => () => {}, () => true, () => false)
   const status = useMemo(
-    () => computeAccountStatus(trades, account, mounted ? new Date() : new Date(0)),
-    [trades, account, mounted],
+    () => computeAccountStatus(trades, account, mounted ? new Date() : new Date(0), payouts),
+    [trades, account, mounted, payouts],
   )
 
   // Position-sizing calculator (the empty state promises one — it lived only inside
@@ -90,7 +90,10 @@ export default function RiskClient({ trades, account, configured }: { trades: Ri
         <div className="rounded-xl p-5" style={cardStyle}>
           <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>Account Balance</p>
           <p className="text-2xl font-semibold">{money(status.balance)}</p>
-          <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Start {money(status.startingBalance)}</p>
+          <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+            Start {money(status.startingBalance)}
+            {status.totalPayouts > 0 && <> · <Link href="/payouts" className="underline">{money(status.totalPayouts)} paid out</Link></>}
+          </p>
         </div>
         <div className="rounded-xl p-5" style={cardStyle}>
           <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>Total P&amp;L</p>
