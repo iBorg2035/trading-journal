@@ -4,7 +4,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { AlertTriangle } from 'lucide-react'
-import { computeAccountStatus, DAILY_LOSS_WARN_PCT, TRAILING_WARN_PCT, type RiskTrade } from '@/lib/risk'
+import { computeAccountStatus, DAILY_LOSS_WARN_PCT, TRAILING_WARN_PCT, type RiskPayout, type RiskTrade } from '@/lib/risk'
 import type { Account } from '@/lib/types'
 
 const money = (n: number) => `$${Math.abs(n).toFixed(2)}`
@@ -12,13 +12,13 @@ const money = (n: number) => `$${Math.abs(n).toFixed(2)}`
 // App-wide banner: warns BEFORE the daily loss limit or trailing floor is hit, and
 // says stop once either is breached — so the warning reaches you on whatever page
 // you're logging trades from, not only on the Risk page.
-export default function RiskAlert({ accounts, showNames }: { accounts: { account: Account; trades: RiskTrade[] }[]; showNames: boolean }) {
+export default function RiskAlert({ accounts, showNames }: { accounts: { account: Account; trades: RiskTrade[]; payouts: RiskPayout[] }[]; showNames: boolean }) {
   const pathname = usePathname()
   // "Today" must be the browser's trading day, not the server's UTC clock — render
   // nothing until mounted (hydration-safe, same pattern as RiskClient).
   const mounted = useSyncExternalStore(() => () => {}, () => true, () => false)
   const statuses = useMemo(
-    () => (mounted ? accounts.map(a => ({ account: a.account, status: computeAccountStatus(a.trades, a.account) })) : []),
+    () => (mounted ? accounts.map(a => ({ account: a.account, status: computeAccountStatus(a.trades, a.account, new Date(), a.payouts) })) : []),
     [accounts, mounted],
   )
   // The Risk page has its own full breakdown.

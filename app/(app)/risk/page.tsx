@@ -21,7 +21,7 @@ export default async function RiskPage() {
         {inputs.length === 0 && (
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No accounts yet — add one in Settings.</p>
         )}
-        {inputs.map(({ account, trades }) => {
+        {inputs.map(({ account, trades, payouts }) => {
           const pnl = trades.reduce((s, t) => s + (t.net_pnl ?? 0), 0)
           const toGo = account.profit_target != null ? account.profit_target - pnl : null
           return (
@@ -39,7 +39,7 @@ export default async function RiskPage() {
                   )}
                 </div>
               ) : null}
-              <RiskClient trades={trades} account={account} configured />
+              <RiskClient trades={trades} payouts={payouts} account={account} configured />
             </section>
           )
         })}

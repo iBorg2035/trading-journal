@@ -27,6 +27,13 @@ export interface RiskTrade {
   mfe_price?: number | null
 }
 
+// Money taken out of the account (a prop-firm payout). Lowers the balance on its
+// day without counting as trading P&L. Denied payouts must be filtered out by the caller.
+export interface RiskPayout { date: string; amount: number }
+
+// Payout statuses that have come off the account balance.
+export const PAYOUT_DEDUCTED = ['requested', 'approved', 'paid'] as const
+
 function chronoKey(t: RiskTrade): string {
   return `${t.date} ${t.time ?? '00:00:00'} ${t.created_at ?? ''}`
 }
@@ -190,8 +197,9 @@ export interface EquityPoint {
 
 export interface AccountStatus {
   startingBalance: number
-  totalPnl: number
-  balance: number
+  totalPnl: number    // trading P&L only — payouts excluded
+  totalPayouts: number
+  balance: number     // start + trading P&L - payouts
 
   // Trailing drawdown
   hasTrailing: boolean
@@ -220,9 +228,19 @@ export function computeAccountStatus(
   trades: RiskTrade[],
   settings: AccountSettings,
   now: Date = new Date(),
+  payouts: RiskPayout[] = [],
 ): AccountStatus {
   const start = settings.starting_balance || 0
-  const sorted = [...trades].sort((a, b) => chronoKey(a).localeCompare(chronoKey(b)))
+  // A payout is a withdrawal at that day's close (17:00 — after the day's trades,
+  // before the evening session that already belongs to the next trading day). It
+  // lowers equity but is not P&L: the high-water mark never ratchets on it, and the
+  // daily loss limit ignores it.
+  type Step = { kind: 'trade'; t: RiskTrade; key: string } | { kind: 'payout'; p: RiskPayout; key: string }
+  const sorted: Step[] = [
+    ...trades.map(t => ({ kind: 'trade' as const, t, key: chronoKey(t) })),
+    ...payouts.map(p => ({ kind: 'payout' as const, p, key: `${p.date} 17:00:00` })),
+  ].sort((a, b) => a.key.localeCompare(b.key))
+  let paidOut = 0
 
   const trailing = settings.trailing_drawdown && settings.trailing_drawdown > 0 ? settings.trailing_drawdown : null
   const eodMode = settings.trailing_mode === 'eod'
@@ -244,7 +262,16 @@ export function computeAccountStatus(
   let pendingDayClose: number | null = null // this trading day's running equity, not yet folded into hwm (eod only)
   let lastTradingDay: string | null = null
   const equityCurve: EquityPoint[] = []
-  for (const t of sorted) {
+  for (const step of sorted) {
+    if (step.kind === 'payout') {
+      equity -= step.p.amount
+      paidOut += step.p.amount
+      if (eodMode && pendingDayClose !== null && lastTradingDay === step.p.date) pendingDayClose = equity
+      const last = equityCurve[equityCurve.length - 1]
+      if (last) equityCurve.push({ date: step.p.date, equity: round2(equity), floor: last.floor })
+      continue
+    }
+    const t = step.t
     const td = tradingDate(t.date, t.time)
     if (eodMode && lastTradingDay !== null && td !== lastTradingDay && pendingDayClose !== null) {
       hwm = Math.max(hwm, pendingDayClose)
@@ -298,7 +325,7 @@ export function computeAccountStatus(
     hwm = Math.max(hwm, pendingDayClose)
   }
 
-  const totalPnl = equity - start
+  const totalPnl = equity - start + paidOut
   const balance = equity
 
   // Trailing floor at the present moment.
@@ -331,6 +358,7 @@ export function computeAccountStatus(
   return {
     startingBalance: start,
     totalPnl: round2(totalPnl),
+    totalPayouts: round2(paidOut),
     balance: round2(balance),
 
     hasTrailing: trailing !== null,
