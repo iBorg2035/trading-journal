@@ -6,7 +6,7 @@ import { SESSIONS, sessionFor } from '@/lib/sessions'
 import { X, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { FUTURES_POINT_VALUES } from '@/lib/risk'
-import type { AssetType, OptionType, Side, Session, BacktestFormData, BacktestTrade } from '@/lib/types'
+import type { AssetType, OptionType, Side, BacktestFormData, BacktestTrade } from '@/lib/types'
 
 interface Props {
   onClose: () => void

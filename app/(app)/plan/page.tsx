@@ -4,6 +4,7 @@ import { shiftDateISO, serverCurrentTradingDate } from '@/lib/risk'
 import { accountContext } from '@/lib/accounts'
 import { FREQUENT_WINDOW_DAYS } from '@/lib/limits'
 import PlanClient from './PlanClient'
+import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function PlanPage() {
   const supabase = await createClient()
@@ -22,7 +23,9 @@ export default async function PlanPage() {
     supabase.from('pretrade_checks').select('*').eq('user_id', uid).order('sort_order'),
     supabase.from('rules').select('*').eq('user_id', uid).order('sort_order'),
     supabase.from('settings_history').select('*').eq('user_id', uid).in('account_id', shownIds).order('changed_at', { ascending: false }).limit(200),
-    supabase.from('trades').select('date, time, created_at, net_pnl, account_id').eq('user_id', uid).in('account_id', shownIds).gte('date', since).not('net_pnl', 'is', null).limit(5000),
+    // Paged (PostgREST caps each request at 1,000 rows); 'id' is the unique tiebreaker.
+    fetchAll((from, to) => supabase.from('trades').select('date, time, created_at, net_pnl, account_id').eq('user_id', uid).in('account_id', shownIds).gte('date', since).not('net_pnl', 'is', null)
+      .order('date', { ascending: false }).order('id').range(from, to), 5000),
   ])
 
   return (

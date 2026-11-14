@@ -252,6 +252,9 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
     const entryPrice = num(get(row, 'entry_price'))
     const exitPrice = num(get(row, 'exit_price'))
     if (entryPrice == null) { errors.push(`Row ${lineNum}: missing/invalid entry price`); continue }
+    // DB check constraint entry_price > 0 — catch it per row here, otherwise one bad
+    // row fails its whole 100-row insert chunk with a raw constraint error.
+    if (entryPrice <= 0) { errors.push(`Row ${lineNum}: entry price must be greater than 0`); continue }
     if (exitPrice == null) { errors.push(`Row ${lineNum}: missing/invalid exit price`); continue }
 
     let assetType = get(row, 'asset_type').toLowerCase()
@@ -523,6 +526,8 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
           .match(accountId ? { account_id: accountId } : {})
           .gte('date', sortedDates[0])
           .lte('date', sortedDates[sortedDates.length - 1])
+          // Stable total order — without it pages can overlap or skip rows.
+          .order('id')
           .range(offset, offset + PAGE - 1)
         if (exErr) { setError(`Could not check for duplicates: ${exErr.message}`); setImporting(false); return }
         const rows = existing ?? []

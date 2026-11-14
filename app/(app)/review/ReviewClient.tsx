@@ -419,8 +419,9 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
                           )}
                         </div>
                         <div className="flex items-center gap-3 text-xs" style={{ color: 'var(--text-muted)' }}>
-                          {j.mood && <span>Mood: {j.mood}/5</span>}
-                          {j.sleep_hrs && <span>Sleep: {j.sleep_hrs}h</span>}
+                          {/* != null, not &&: a logged 0h of sleep rendered a bare "0". */}
+                          {j.mood != null && <span>Mood: {j.mood}/5</span>}
+                          {j.sleep_hrs != null && <span>Sleep: {j.sleep_hrs}h</span>}
                         </div>
                       </div>
                       {j.market_conditions && (

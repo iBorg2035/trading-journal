@@ -233,8 +233,9 @@ export function computeAccountStatus(
   const start = settings.starting_balance || 0
   // A payout is a withdrawal at that day's close (17:00 — after the day's trades,
   // before the evening session that already belongs to the next trading day). It
-  // lowers equity but is not P&L: the high-water mark never ratchets on it, and the
-  // daily loss limit ignores it.
+  // lowers equity but is not P&L: it neither raises nor erases the high-water mark
+  // (in EOD mode the day's close folded into the HWM is the close AS TRADED, i.e.
+  // before the payout), and the daily loss limit ignores it.
   type Step = { kind: 'trade'; t: RiskTrade; key: string } | { kind: 'payout'; p: RiskPayout; key: string }
   const sorted: Step[] = [
     ...trades.map(t => ({ kind: 'trade' as const, t, key: chronoKey(t) })),
@@ -266,7 +267,9 @@ export function computeAccountStatus(
     if (step.kind === 'payout') {
       equity -= step.p.amount
       paidOut += step.p.amount
-      if (eodMode && pendingDayClose !== null && lastTradingDay === step.p.date) pendingDayClose = equity
+      // Deliberately leaves pendingDayClose alone: lowering it to the post-payout
+      // equity would stop that day's trading gains from ever ratcheting the HWM,
+      // understating the floor (a bigger cushion than the firm actually allows).
       const last = equityCurve[equityCurve.length - 1]
       if (last) equityCurve.push({ date: step.p.date, equity: round2(equity), floor: last.floor })
       continue

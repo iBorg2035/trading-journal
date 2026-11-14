@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { accountContext, accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import ReplayClient, { type ReplayTrade } from './ReplayClient'
+import { fetchAll } from '@/lib/supabase/fetchAll'
 
 // Every trading day that has 1-minute data (dates only). Supabase returns at most
 // 1,000 rows per request, so page through — a single request silently stopped at
@@ -28,10 +29,12 @@ export default async function ReplayPage({ searchParams }: { searchParams: Promi
   const { selection } = await accountContext(supabase, user!.id)
 
   const [{ data: live }, { data: tests }, days] = await Promise.all([
-    supabase.from('trades').select(FIELDS).eq('user_id', user!.id).match(accountMatch(selection))
-      .not('net_pnl', 'is', null).order('date', { ascending: false }).limit(5000),
-    supabase.from('backtest_trades').select(FIELDS).eq('user_id', user!.id).is('deleted_at', null)
-      .order('date', { ascending: false }).limit(5000),
+    // Paged via fetchAll — a bare .limit(5000) stops at PostgREST's 1,000-row cap.
+    // 'id' is the unique tiebreaker paging needs.
+    fetchAll((from, to) => supabase.from('trades').select(FIELDS).eq('user_id', user!.id).match(accountMatch(selection))
+      .not('net_pnl', 'is', null).order('date', { ascending: false }).order('id').range(from, to), 5000),
+    fetchAll((from, to) => supabase.from('backtest_trades').select(FIELDS).eq('user_id', user!.id).is('deleted_at', null)
+      .order('date', { ascending: false }).order('id').range(from, to), 5000),
     loadAvailableDays(supabase),
   ])
 

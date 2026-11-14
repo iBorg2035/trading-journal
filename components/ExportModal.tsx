@@ -23,11 +23,15 @@ function toCSV(rows: Record<string, unknown>[]): string {
     lines.push(headers.map(h => {
       const v = row[h]
       if (v == null) return ''
-      let s = String(v)
+      // jsonb columns (pretrade = array of objects, edges = string array) would
+      // String() to "[object Object]" — serialise them as JSON instead.
+      let s = typeof v === 'object' ? JSON.stringify(v) : String(v)
       // Formula-injection guard: trade notes are free text a user later opens
       // straight in Excel/Sheets — a note starting with =/+/-/@ would otherwise
-      // execute as a formula. Prefix with a literal quote to force text.
-      if (/^[=+\-@]/.test(s)) s = `'${s}`
+      // execute as a formula. Prefix with a literal quote to force text. Strings
+      // only: a negative number (-152.5 on every loss) must stay a number, or
+      // spreadsheet sums and our own importer break on '-152.5.
+      if (typeof v === 'string' && /^[=+\-@]/.test(s)) s = `'${s}`
       return s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r') ? `"${s.replace(/"/g, '""')}"` : s
     }).join(','))
   }
@@ -154,6 +158,7 @@ export default function ExportModal({ onClose, initialIncludeTrades = true, init
           .order('date', { ascending: true })
           .order('time', { ascending: true, nullsFirst: true })
           .order('created_at', { ascending: true })
+          .order('id') // unique tiebreaker: ties on the sort key can't repeat/drop across pages
           .range(from, to)
       )
       if (err) { setError(err); setExporting(false); return }
@@ -170,6 +175,7 @@ export default function ExportModal({ onClose, initialIncludeTrades = true, init
           .gte('date', range.from)
           .lte('date', range.to)
           .order('date', { ascending: true })
+          .order('id') // unique tiebreaker: ties on the sort key can't repeat/drop across pages
           .range(from, to)
       )
       if (err) { setError(err); setExporting(false); return }
@@ -191,6 +197,7 @@ export default function ExportModal({ onClose, initialIncludeTrades = true, init
           .order('date', { ascending: true })
           .order('time', { ascending: true, nullsFirst: true })
           .order('created_at', { ascending: true })
+          .order('id') // unique tiebreaker: ties on the sort key can't repeat/drop across pages
           .range(from, to)
       )
       if (err) { setError(err); setExporting(false); return }
