@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { accountContext, accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import PortfolioClient from './PortfolioClient'
+import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function PortfolioPage() {
   const supabase = await createClient()
@@ -12,12 +13,15 @@ export default async function PortfolioPage() {
   // on top of per-symbol history. Full row (not a narrow column list) so an open
   // position can be edited/closed straight from here via the same TradeModal used
   // elsewhere, and so exposure can be computed from point_value.
-  const { data: trades } = await supabase
+  // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare
+  // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
+  const { data: trades } = await fetchAll((from, to) => supabase
     .from('trades')
     .select('*')
     .eq('user_id', user!.id).match(accountMatch(selection))
     .order('date', { ascending: false })
-    .limit(5000)
+    .order('id')
+    .range(from, to), 5000)
 
   return (
     <>

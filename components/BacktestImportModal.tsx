@@ -142,6 +142,12 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>, pointVal
       errors.push(`Trade ${tn}: missing/invalid price — skipped`)
       continue
     }
+    // Same rule as the manual BacktestModal form; a non-positive entry would also
+    // skew the MAE/MFE price reconstruction below.
+    if (entryPrice <= 0) {
+      errors.push(`Trade ${tn}: entry price must be greater than 0 — skipped`)
+      continue
+    }
 
     const entryQty = num(get(entryRec.row, 'qty')) ?? 1
     const exitQty = num(get(exitRec.row, 'qty')) ?? entryQty
@@ -331,6 +337,8 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
           .is('deleted_at', null) // a trade you just deleted shouldn't block re-importing it
           .gte('date', sortedDates[0])
           .lte('date', sortedDates[sortedDates.length - 1])
+          // Stable total order — without it pages can overlap or skip rows.
+          .order('id')
           .range(offset, offset + PAGE - 1)
         if (exErr) { setError(`Could not check for duplicates: ${exErr.message}`); setImporting(false); return }
         const rows = existing ?? []

@@ -2,38 +2,18 @@
 
 import Link from 'next/link'
 import { tradingDate } from '@/lib/risk'
-import { useState, useMemo } from 'react'
+import { PERIODS, filterByPeriod, type Period } from '@/lib/periods'
+import { useState, useMemo, useRef, useEffect } from 'react'
 import { Share2, Plus, PlayCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { isOpenTrade, type Trade, type AssetType, type Side } from '@/lib/types'
 import TradeModal from '@/components/TradeModal'
 
-const PERIODS = ['Today', 'Week', 'Month', 'YTD'] as const
-
-// Local-date string — toISOString() is UTC and rolls to tomorrow in the evening (ET),
-// which would hide trades just logged for the current session.
-function localISO(d: Date) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-function filterByPeriod(trades: Trade[], period: typeof PERIODS[number]): Trade[] {
-  const now = new Date()
-  const today = localISO(now)
-  if (period === 'Today') return trades.filter(t => t.date === today)
-  if (period === 'Week') {
-    const start = new Date(now); start.setDate(now.getDate() - now.getDay())
-    return trades.filter(t => t.date >= localISO(start))
-  }
-  if (period === 'Month') return trades.filter(t => t.date.startsWith(today.slice(0, 7)))
-  if (period === 'YTD') return trades.filter(t => t.date.startsWith(today.slice(0, 4)))
-  return trades
-}
-
 export default function TradesClient({ trades, initialFrom = '', initialTo = '', accountNames }: { trades: Trade[], initialFrom?: string, initialTo?: string, accountNames?: Record<string, string> }) {
   const router = useRouter()
   const [showModal, setShowModal] = useState(false)
   const [editTrade, setEditTrade] = useState<Trade | null>(null)
-  const [period, setPeriod] = useState<typeof PERIODS[number] | null>(null)
+  const [period, setPeriod] = useState<Period | null>(null)
   const [symbol, setSymbol] = useState('')
   const [assetType, setAssetType] = useState<AssetType | 'All'>('All')
   const [side, setSide] = useState<Side | 'All'>('All')
@@ -42,6 +22,8 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
 
   const filtered = useMemo(() => {
     let t = [...trades]
+    // Period buttons bucket by TRADING day (lib/periods, same as Dashboard/Analytics);
+    // the From/To inputs below stay on the raw calendar date.
     if (period) t = filterByPeriod(t, period)
     if (symbol.trim()) t = t.filter(x => x.symbol.toLowerCase().includes(symbol.toLowerCase()))
     if (assetType !== 'All') t = t.filter(x => x.asset_type === assetType)
@@ -66,6 +48,33 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
     return n >= 0 ? `+$${abs}` : `-$${abs}`
   }
 
+  // Share = copy a plain-text summary of exactly what's on screen (the filtered view)
+  // to the clipboard. Nothing leaves the browser; no account names.
+  const [shareState, setShareState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const shareTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (shareTimer.current) clearTimeout(shareTimer.current) }, [])
+
+  async function shareSummary() {
+    const range = [
+      period ? (period === 'Today' || period === 'YTD' ? period : `This ${period.toLowerCase()}`) : '',
+      fromDate || toDate ? `${fromDate || '…'} – ${toDate || '…'}` : '',
+    ].filter(Boolean).join(', ') || 'All time'
+    const extra = [symbol.trim(), assetType !== 'All' ? assetType : '', side !== 'All' ? side : ''].filter(Boolean).join(', ')
+    const text = [
+      `Trades — ${range}${extra ? ` (${extra})` : ''}`,
+      `Trades: ${closed.length} closed${openCount > 0 ? `, ${openCount} open` : ''}`,
+      `Net P&L: ${fmt(netPnl)}`,
+      `Gross P&L: ${fmt(grossPnl)}`,
+      `Fees: -$${fees.toFixed(2)}`,
+      `Win rate: ${winRate}% (${wins}/${closed.length})`,
+    ].join('\n')
+    let ok = true
+    try { await navigator.clipboard.writeText(text) } catch { ok = false }
+    setShareState(ok ? 'copied' : 'failed')
+    if (shareTimer.current) clearTimeout(shareTimer.current)
+    shareTimer.current = setTimeout(() => setShareState('idle'), 2000)
+  }
+
   const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
   const selectStyle = { ...inputStyle, appearance: 'none' as const }
 
@@ -75,8 +84,9 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-semibold">Trade Log</h2>
         <div className="flex items-center gap-2">
-          <button className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
-            <Share2 size={14} /> Share
+          <button onClick={shareSummary} disabled={filtered.length === 0} title="Copy a summary of this view"
+            className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm disabled:opacity-50" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: shareState === 'failed' ? 'var(--red)' : 'var(--text-muted)' }}>
+            <Share2 size={14} /> {shareState === 'copied' ? 'Copied' : shareState === 'failed' ? "Couldn't copy" : 'Share'}
           </button>
           <button onClick={() => setShowModal(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold" style={{ background: 'var(--green)', color: '#000' }}>
             <Plus size={14} /> Add Trade

@@ -8,6 +8,7 @@ import {
 } from 'recharts'
 import { computeExecutionStats, computeCommissionDrag, tradingDate, type ExecutionTrade } from '@/lib/risk'
 import { computeAdherence, type RuleCheckDay } from '@/lib/adherence'
+import { PERIODS, filterByPeriod, type Period } from '@/lib/periods'
 import { SESSIONS, sessionLabel } from '@/lib/sessions'
 import RulesAdherence from '@/components/RulesAdherence'
 import PretradeResults from '@/components/PretradeResults'
@@ -40,30 +41,6 @@ interface AnalyticsTrade {
 
 const COLORS = ['#4ade80', '#f87171', '#facc15', '#60a5fa', '#c084fc', '#f97316', '#14b8a6', '#e879f9']
 
-const PERIODS = ['Today', 'Week', 'Month', 'YTD'] as const
-type Period = typeof PERIODS[number]
-
-// Local-date string — toISOString() is UTC and rolls to tomorrow in the evening (ET),
-// which would drop today's trades from the "Today" filter.
-function localISO(d: Date) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-// Same period semantics as the Trades page: Week starts Sunday, Month/YTD are
-// calendar-based on the local date.
-function filterByPeriod<T extends { date: string }>(trades: T[], period: Period): T[] {
-  const now = new Date()
-  const today = localISO(now)
-  if (period === 'Today') return trades.filter(t => t.date === today)
-  if (period === 'Week') {
-    const start = new Date(now); start.setDate(now.getDate() - now.getDay())
-    return trades.filter(t => t.date >= localISO(start))
-  }
-  if (period === 'Month') return trades.filter(t => t.date.startsWith(today.slice(0, 7)))
-  if (period === 'YTD') return trades.filter(t => t.date.startsWith(today.slice(0, 4)))
-  return trades
-}
-
 export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDays = [] }: { trades: AnalyticsTrade[]; rules?: { id: string; name: string }[]; ruleDays?: RuleCheckDay[] }) {
   const [period, setPeriod] = useState<Period | null>(null)
   const [fromDate, setFromDate] = useState('')
@@ -73,6 +50,8 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
   // name `trades` so the whole page (and each memo's deps) picks it up unchanged.
   const trades = useMemo(() => {
     let t = allTrades
+    // Period buttons bucket by TRADING day (lib/periods, same as Dashboard/Trades);
+    // the From/To inputs stay on the raw calendar date.
     if (period) t = filterByPeriod(t, period)
     if (fromDate) t = t.filter(x => x.date >= fromDate)
     if (toDate) t = t.filter(x => x.date <= toDate)

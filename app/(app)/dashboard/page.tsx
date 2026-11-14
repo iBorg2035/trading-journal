@@ -2,13 +2,16 @@ import { createClient } from '@/lib/supabase/server'
 import { accountContext, accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import DashboardClient from './DashboardClient'
+import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function DashboardPage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   const { selection } = await accountContext(supabase, user!.id)
 
-  const { data: trades } = await supabase
+  // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare
+  // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
+  const { data: trades } = await fetchAll((from, to) => supabase
     .from('trades')
     .select('date, time, symbol, asset_type, side, net_pnl, gross_pnl, fees, id, entry_price, stop_loss, exit_qty, point_value, created_at')
     .eq('user_id', user!.id).match(accountMatch(selection))
@@ -16,7 +19,8 @@ export default async function DashboardPage() {
     .order('date', { ascending: false })
     .order('time', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false })
-    .limit(5000)
+    .order('id')
+    .range(from, to), 5000)
 
   return (
     <>

@@ -7,7 +7,7 @@ import { EDGES } from '@/lib/edges'
 import { X, Trash2, AlertTriangle, Upload, Image as ImageIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { computePositionSize, localISO, FUTURES_POINT_VALUES, tradingDate, currentTradingDate } from '@/lib/risk'
-import { isOpenTrade, type AssetType, type OptionType, type Side, type Emotion, type Session, type TradeFormData, type Trade, type Account, type JournalScreenshot } from '@/lib/types'
+import { isOpenTrade, type AssetType, type OptionType, type Side, type Emotion, type TradeFormData, type Trade, type Account, type JournalScreenshot } from '@/lib/types'
 
 const MAX_SHOT_BYTES = 10 * 1024 * 1024 // mirror of the storage bucket limit
 

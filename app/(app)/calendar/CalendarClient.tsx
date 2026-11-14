@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 
@@ -11,6 +11,13 @@ interface DayTrade { date: string; net_pnl: number; gross_pnl: number; fees: num
 // grid and mis-highlighting "today". Trades are stored with their local date.
 function localISO(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// Index of the Sunday that starts `iso`'s week, in whole days since the epoch —
+// UTC arithmetic, so the browser's timezone can't shift it.
+function weekIndex(iso: string) {
+  const d = new Date(`${iso}T00:00:00Z`)
+  return Math.round(d.getTime() / 86400000) - d.getUTCDay()
 }
 
 function fmt(n: number) {
@@ -138,9 +145,17 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick }: {
   )
 }
 
-export default function CalendarClient({ trades }: { trades: DayTrade[] }) {
-  const today = new Date()
-  const todayStr = localISO(today)
+export default function CalendarClient({ trades, today: initialToday }: { trades: DayTrade[]; today: string }) {
+  // "Today" comes from the server in America/New_York, not `new Date()` here: this
+  // component is server-rendered in UTC, so from ~8pm ET the SSR HTML highlighted
+  // tomorrow, and React doesn't patch mismatched style attributes on hydration.
+  // The prop is only the INITIAL value (so hydration matches); the effect below
+  // keeps it current if the tab stays open past midnight ET.
+  const [todayStr, setTodayStr] = useState(initialToday)
+  const todayRef = useRef(initialToday)
+  // Built at local NOON so neither the UTC server nor any browser timezone can
+  // shift it to an adjacent calendar day; localISO() round-trips it exactly.
+  const today = new Date(`${todayStr}T12:00:00`)
   const [year, setYear] = useState(today.getFullYear())
   const [month, setMonth] = useState(today.getMonth())
   const [view, setView] = useState<'year' | 'month' | 'week'>('month')
@@ -186,6 +201,28 @@ export default function CalendarClient({ trades }: { trades: DayTrade[] }) {
 
   // Week view state
   const [weekOffset, setWeekOffset] = useState(0)
+
+  // Roll "today" over at midnight ET: poll once a minute and re-check when the tab
+  // becomes visible again (timers are throttled in background tabs). No check on
+  // mount — the server prop is fresh then. Only the highlight and the Today target
+  // move: the week view is anchored on today + weekOffset, so the offset is
+  // compensated when today crosses into a new week, keeping the viewed week put.
+  useEffect(() => {
+    const etDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' })
+    function check() {
+      const next = etDate.format(new Date())
+      const prev = todayRef.current
+      if (next === prev) return
+      todayRef.current = next
+      setTodayStr(next)
+      const weeks = (weekIndex(next) - weekIndex(prev)) / 7
+      if (weeks !== 0) setWeekOffset(w => w - weeks)
+    }
+    const id = setInterval(check, 60_000)
+    const onVisible = () => { if (document.visibilityState === 'visible') check() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVisible) }
+  }, [])
 
   function getWeekStart() {
     const d = new Date(today)

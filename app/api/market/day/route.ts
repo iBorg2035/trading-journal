@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { shiftDateISO } from '@/lib/risk'
 
 // One trading day of 1-minute bars (+ the previous trading day, for prior-day levels
 // and context). Signed-in users only — market_days RLS also enforces that; the data
@@ -21,9 +22,15 @@ export async function GET(request: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   if (!cur) return NextResponse.json({ error: `no ${symbol} data for ${day}` }, { status: 404 })
 
-  // Past days never change once captured; let the browser keep them for a day.
+  // Only days well in the past are settled: the capture job re-fetches the last 5
+  // calendar days each run (replacing a partial day with a fuller copy), and a
+  // recent day's `prev` can be filled in later too. Cache settled days for a day,
+  // recent ones only briefly. "Today" in ET (server runs in UTC); string compare on
+  // ISO dates, UTC-safe arithmetic via shiftDateISO.
+  const todayET = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date())
+  const settled = day < shiftDateISO(todayET, -7)
   return NextResponse.json(
     { day, symbol, source: cur.source, bars: cur.bars, prevDay: prev?.trading_day ?? null, prev: prev?.bars ?? [] },
-    { headers: { 'Cache-Control': 'private, max-age=86400' } },
+    { headers: { 'Cache-Control': settled ? 'private, max-age=86400' : 'private, max-age=300' } },
   )
 }

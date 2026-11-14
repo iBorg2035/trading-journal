@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import Header from '@/components/Header'
 import BacktestClient from './BacktestClient'
+import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function BacktestPage() {
   const supabase = await createClient()
@@ -20,7 +21,9 @@ export default async function BacktestPage() {
   await supabase.from('backtest_trades').delete().eq('user_id', user!.id).not('deleted_at', 'is', null).lt('deleted_at', oneHourAgo)
 
   // Entirely separate table from `trades` — never touches the live prop-eval data.
-  const { data: backtests, error: backtestsErr } = await supabase
+  // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare
+  // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
+  const { data: backtests, error: backtestsErr } = await fetchAll((from, to) => supabase
     .from('backtest_trades')
     .select('*')
     .eq('user_id', user!.id)
@@ -28,7 +31,8 @@ export default async function BacktestPage() {
     .order('date', { ascending: false })
     .order('time', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false })
-    .limit(5000)
+    .order('id')
+    .range(from, to), 5000)
 
   const { data: recentlyDeleted, error: recentErr } = await supabase
     .from('backtest_trades')

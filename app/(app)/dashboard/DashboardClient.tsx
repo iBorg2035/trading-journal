@@ -5,7 +5,7 @@ import { BarChart2 } from 'lucide-react'
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import TradeModal from '@/components/TradeModal'
 import { useRouter } from 'next/navigation'
-import { tradingDate, currentTradingDate, localISO } from '@/lib/risk'
+import { PERIODS, filterByPeriod, type Period } from '@/lib/periods'
 
 interface DashboardTrade {
   id: string
@@ -22,27 +22,6 @@ interface DashboardTrade {
   exit_qty: number
   point_value: number
   created_at: string
-}
-
-const PERIODS = ['Today', 'Week', 'Month', 'YTD'] as const
-type Period = typeof PERIODS[number]
-
-// Bucket by TRADING day, not calendar day — a Sunday-evening Globex session (stored
-// under Sunday's calendar date) belongs to Monday's trading day, and would otherwise
-// vanish from "Today" the moment the clock ticks past midnight into Monday. Safe to
-// use browser-local Date methods here: this runs client-side, so the local clock IS
-// the trader's own (unlike a server component, which runs in UTC).
-function filterByPeriod<T extends { date: string; time: string | null }>(trades: T[], period: Period): T[] {
-  const now = new Date()
-  const today = currentTradingDate(now)
-  if (period === 'Today') return trades.filter(t => tradingDate(t.date, t.time) === today)
-  if (period === 'Week') {
-    const start = new Date(now); start.setDate(now.getDate() - now.getDay())
-    return trades.filter(t => tradingDate(t.date, t.time) >= localISO(start))
-  }
-  if (period === 'Month') return trades.filter(t => tradingDate(t.date, t.time).startsWith(today.slice(0, 7)))
-  if (period === 'YTD') return trades.filter(t => tradingDate(t.date, t.time).startsWith(today.slice(0, 4)))
-  return trades
 }
 
 function StatCard({ label, value, sub, color }: { label: string; value: string; sub?: string; color?: string }) {

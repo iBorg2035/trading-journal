@@ -193,10 +193,13 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
   }, [])
 
   async function deleteScreenshot(screenshot: JournalScreenshot) {
-    const { error: storageErr } = await supabase.storage.from('journal-screenshots').remove([screenshot.storage_path])
-    if (storageErr) { setUploadError('Could not delete screenshot'); return }
+    // DB row first (same order as TradeModal.deleteShot): if the DB delete fails the
+    // file survives and the thumbnail keeps working. Storage first + a failed DB
+    // delete would leave a row pointing at a dead path — permanently broken.
     const { error: dbErr } = await supabase.from('journal_screenshots').delete().eq('id', screenshot.id)
     if (dbErr) { setUploadError('Could not delete screenshot'); return }
+    const { error: storageErr } = await supabase.storage.from('journal-screenshots').remove([screenshot.storage_path])
+    if (storageErr) { setUploadError('Screenshot removed, but the file may still be using storage space') }
     setLocalScreenshots(prev => prev.filter(s => s.id !== screenshot.id))
   }
 
