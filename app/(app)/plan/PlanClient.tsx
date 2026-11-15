@@ -64,7 +64,7 @@ function ItemList({ table, userId, initial, placeholder, empty }: {
           <div key={item.id} className="flex items-center gap-3 group rounded-lg px-3 py-2" style={{ background: 'var(--bg)' }}>
             <Check size={13} style={{ color: 'var(--green)' }} className="shrink-0" />
             <span className="text-sm flex-1">{item.name}</span>
-            <button onClick={() => remove(item.id)} title="Delete"
+            <button onClick={() => remove(item.id)} title="Delete" aria-label={`Delete ${item.name}`}
               className="opacity-0 group-hover:opacity-100 transition-opacity p-1" style={{ color: 'var(--text-muted)' }}>
               <Trash2 size={13} />
             </button>
@@ -74,7 +74,7 @@ function ItemList({ table, userId, initial, placeholder, empty }: {
       <div className="flex gap-2">
         <input value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => e.key === 'Enter' && add()}
           placeholder={placeholder} className="flex-1 px-3 py-2 text-sm" style={inputStyle} />
-        <button onClick={add} className="px-3 py-2 rounded-lg" style={{ background: 'var(--green)', color: '#000' }}><Plus size={16} /></button>
+        <button onClick={add} aria-label="Add" className="px-3 py-2 rounded-lg" style={{ background: 'var(--green)', color: '#000' }}><Plus size={16} /></button>
       </div>
       {error && <p className="text-xs mt-2" style={{ color: 'var(--red)' }}>{error}</p>}
     </div>

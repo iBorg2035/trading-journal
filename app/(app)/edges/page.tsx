@@ -1,14 +1,14 @@
-import { createClient } from '@/lib/supabase/server'
-import { accountContext, accountMatch } from '@/lib/accounts'
+import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import EdgesClient from './EdgesClient'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function EdgesPage() {
-  const supabase = await createClient()
+  const supabase = await getServerSupabase()
 
-  const { data: { user } } = await supabase.auth.getUser()
-  const { selection } = await accountContext(supabase, user!.id)
+  const user = await getUser()
+  const { selection } = await getAccountContext(user!.id)
   const [{ data: signals }, { data: trades }] = await Promise.all([
     supabase
       .from('edge_signals')

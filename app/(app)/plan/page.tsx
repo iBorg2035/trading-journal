@@ -1,16 +1,15 @@
-import { createClient } from '@/lib/supabase/server'
+import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
 import Header from '@/components/Header'
 import { shiftDateISO, serverCurrentTradingDate } from '@/lib/risk'
-import { accountContext } from '@/lib/accounts'
 import { FREQUENT_WINDOW_DAYS } from '@/lib/limits'
 import PlanClient from './PlanClient'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function PlanPage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const supabase = await getServerSupabase()
+  const user = await getUser()
   const uid = user!.id
-  const { accounts, selection } = await accountContext(supabase, uid)
+  const { accounts, selection } = await getAccountContext(uid)
   // 'All accounts' shows every active account; otherwise just the selected one.
   const shown = selection === 'all' ? accounts.filter(a => a.status === 'active') : accounts.filter(a => a.id === selection)
   const shownIds = shown.map(a => a.id)

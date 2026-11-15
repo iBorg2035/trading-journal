@@ -1,5 +1,5 @@
-import { createClient } from '@/lib/supabase/server'
-import { accountContext, accountMatch } from '@/lib/accounts'
+import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import ReplayClient, { type ReplayTrade } from './ReplayClient'
 import { fetchAll } from '@/lib/supabase/fetchAll'
@@ -7,7 +7,7 @@ import { fetchAll } from '@/lib/supabase/fetchAll'
 // Every trading day that has 1-minute data (dates only). Supabase returns at most
 // 1,000 rows per request, so page through — a single request silently stopped at
 // 2025-03-20 and greyed out every later day.
-async function loadAvailableDays(supabase: Awaited<ReturnType<typeof createClient>>): Promise<string[]> {
+async function loadAvailableDays(supabase: Awaited<ReturnType<typeof getServerSupabase>>): Promise<string[]> {
   const out: string[] = []
   const PAGE = 1000
   for (let from = 0; ; from += PAGE) {
@@ -24,9 +24,9 @@ const FIELDS = 'id, date, time, exit_time, symbol, side, entry_price, exit_price
 
 export default async function ReplayPage({ searchParams }: { searchParams: Promise<{ day?: string; trade?: string; kind?: string; start?: string }> }) {
   const params = await searchParams
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const { selection } = await accountContext(supabase, user!.id)
+  const supabase = await getServerSupabase()
+  const user = await getUser()
+  const { selection } = await getAccountContext(user!.id)
 
   const [{ data: live }, { data: tests }, days] = await Promise.all([
     // Paged via fetchAll — a bare .limit(5000) stops at PostgREST's 1,000-row cap.

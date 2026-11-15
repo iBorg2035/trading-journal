@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useId } from 'react'
 import { X, Download } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 
@@ -241,12 +241,13 @@ export default function ExportModal({ onClose, initialIncludeTrades = true, init
   const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
   const labelStyle = { color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }
 
+  const titleId = useId()
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }} onClick={onClose}>
-      <div className="relative w-full max-w-md rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }} onClick={e => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative w-full max-w-md rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }} onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-6 py-4" style={{ borderBottom: '1px solid var(--border)' }}>
-          <h2 className="font-semibold text-lg flex items-center gap-2"><Download size={18} /> Export Data</h2>
-          <button onClick={onClose} className="p-1 rounded hover:opacity-70"><X size={18} /></button>
+          <h2 id={titleId} className="font-semibold text-lg flex items-center gap-2"><Download size={18} /> Export Data</h2>
+          <button onClick={onClose} aria-label="Close" className="p-1 rounded hover:opacity-70"><X size={18} /></button>
         </div>
 
         <div className="px-6 py-5 space-y-5">

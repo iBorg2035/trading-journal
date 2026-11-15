@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import NotesField from '@/components/NotesField'
 import { SESSIONS, sessionFor } from '@/lib/sessions'
 import { X, Trash2 } from 'lucide-react'
@@ -305,22 +305,31 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
   const labelStyle = { color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }
   const sectionStyle = { borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 4 }
 
+  const titleId = useId()
+
   function safeClose() {
     if (!saving && !deleting) onClose()
   }
 
+  // Escape closes from anywhere while open (it used to need focus inside the overlay),
+  // still through the same in-flight guard as safeClose().
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !saving && !deleting) onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [saving, deleting, onClose])
+
   function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key === 'Escape') { safeClose() }
-    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving && !deleting) { handleSave() }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving && !deleting) { handleSave() }
   }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }} onClick={safeClose} onKeyDown={handleKeyDown}>
-      <div className="relative flex flex-col w-full max-w-lg max-h-[90vh] rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }} onClick={e => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative flex flex-col w-full max-w-lg max-h-[90vh] rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }} onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
-          <h2 className="font-semibold text-lg">{isEditing ? 'Edit Backtest Trade' : 'New Backtest Trade'}</h2>
-          <button onClick={safeClose} className="p-1 rounded hover:opacity-70"><X size={18} /></button>
+          <h2 id={titleId} className="font-semibold text-lg">{isEditing ? 'Edit Backtest Trade' : 'New Backtest Trade'}</h2>
+          <button onClick={safeClose} aria-label="Close" className="p-1 rounded hover:opacity-70"><X size={18} /></button>
         </div>
 
         {/* Body */}

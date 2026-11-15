@@ -1,13 +1,13 @@
-import { createClient } from '@/lib/supabase/server'
-import { accountContext, accountMatch } from '@/lib/accounts'
+import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import DashboardClient from './DashboardClient'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function DashboardPage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const { selection } = await accountContext(supabase, user!.id)
+  const supabase = await getServerSupabase()
+  const user = await getUser()
+  const { selection } = await getAccountContext(user!.id)
 
   // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare
   // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.

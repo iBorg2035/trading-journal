@@ -1,13 +1,13 @@
-import { createClient } from '@/lib/supabase/server'
-import { accountContext, accountMatch } from '@/lib/accounts'
+import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import ReviewClient from './ReviewClient'
 
 export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const params = await searchParams
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const { selection } = await accountContext(supabase, user!.id)
+  const supabase = await getServerSupabase()
+  const user = await getUser()
+  const { selection } = await getAccountContext(user!.id)
 
   // Default to the current month in US-Eastern (trading) time — the server clock is
   // UTC, which is already "next month" on month-end evenings ET and would open the

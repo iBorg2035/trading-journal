@@ -279,11 +279,11 @@ export default function CalendarClient({ trades, today: initialToday }: { trades
           ))}
         </div>
         <div className="flex items-center gap-3">
-          <button onClick={prevPeriod} className="p-2 rounded-lg" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <button onClick={prevPeriod} aria-label="Previous period" className="p-2 rounded-lg" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
             <ChevronLeft size={16} />
           </button>
           <span className="font-semibold text-lg min-w-56 text-center">{periodLabel}</span>
-          <button onClick={nextPeriod} className="p-2 rounded-lg" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <button onClick={nextPeriod} aria-label="Next period" className="p-2 rounded-lg" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
             <ChevronRight size={16} />
           </button>
           <button onClick={() => { setYear(today.getFullYear()); setMonth(today.getMonth()); setWeekOffset(0) }}

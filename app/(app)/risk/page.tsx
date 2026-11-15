@@ -1,15 +1,15 @@
-import { createClient } from '@/lib/supabase/server'
+import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
 import Header from '@/components/Header'
 import { loadRiskInputs } from '@/lib/riskInputs'
-import { accountContext, selectedAccounts } from '@/lib/accounts'
+import { selectedAccounts } from '@/lib/accounts'
 import RiskClient from './RiskClient'
 
 const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 export default async function RiskPage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const { accounts, selection } = await accountContext(supabase, user!.id)
+  const supabase = await getServerSupabase()
+  const user = await getUser()
+  const { accounts, selection } = await getAccountContext(user!.id)
   // "All accounts" shows every active account; a single selection shows just that one.
   const shown = selection === 'all' ? accounts.filter(a => a.status === 'active') : selectedAccounts(accounts, selection)
   const inputs = await Promise.all(shown.map(a => loadRiskInputs(supabase, a)))

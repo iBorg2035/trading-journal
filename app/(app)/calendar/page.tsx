@@ -1,13 +1,13 @@
-import { createClient } from '@/lib/supabase/server'
-import { accountContext, accountMatch } from '@/lib/accounts'
+import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import CalendarClient from './CalendarClient'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function CalendarPage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const { selection } = await accountContext(supabase, user!.id)
+  const supabase = await getServerSupabase()
+  const user = await getUser()
+  const { selection } = await getAccountContext(user!.id)
 
   // Ordered newest-first: an UNORDERED limit lets Postgres return an arbitrary 5000
   // rows once the account outgrows the cap — random days would show wrong totals
