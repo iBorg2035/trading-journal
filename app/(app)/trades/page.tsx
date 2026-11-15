@@ -1,13 +1,13 @@
-import { createClient } from '@/lib/supabase/server'
-import { accountContext, accountMatch } from '@/lib/accounts'
+import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import TradesClient from './TradesClient'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function TradesPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const { accounts, selection } = await accountContext(supabase, user!.id)
+  const supabase = await getServerSupabase()
+  const user = await getUser()
+  const { accounts, selection } = await getAccountContext(user!.id)
   const params = await searchParams
 
   // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare

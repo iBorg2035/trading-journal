@@ -104,7 +104,7 @@ export default function Sidebar({ email, accounts, selection }: { email: string;
           <div className="flex-1 min-w-0">
             <div className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>{email}</div>
           </div>
-          <button onClick={signOut} className="p-1.5 rounded-lg transition-colors hover:opacity-70" style={{ color: 'var(--text-muted)' }}>
+          <button onClick={signOut} aria-label="Sign out" className="p-1.5 rounded-lg transition-colors hover:opacity-70" style={{ color: 'var(--text-muted)' }}>
             <LogOut size={14} />
           </button>
         </div>

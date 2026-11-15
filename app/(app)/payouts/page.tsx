@@ -1,14 +1,14 @@
-import { createClient } from '@/lib/supabase/server'
+import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
 import Header from '@/components/Header'
 import { loadRiskInputs } from '@/lib/riskInputs'
-import { accountContext, selectedAccounts } from '@/lib/accounts'
+import { selectedAccounts } from '@/lib/accounts'
 import type { Payout } from '@/lib/types'
 import PayoutsClient from './PayoutsClient'
 
 export default async function PayoutsPage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const { accounts, selection } = await accountContext(supabase, user!.id)
+  const supabase = await getServerSupabase()
+  const user = await getUser()
+  const { accounts, selection } = await getAccountContext(user!.id)
   // Payouts come from funded accounts. "All accounts" shows every performance
   // account; selecting one shows it (an eval shows a pointer to its PA instead).
   const shown = (selection === 'all' ? accounts : selectedAccounts(accounts, selection)).filter(a => a.kind === 'performance')

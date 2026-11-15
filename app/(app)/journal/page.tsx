@@ -1,5 +1,5 @@
-import { createClient } from '@/lib/supabase/server'
-import { accountContext, accountMatch } from '@/lib/accounts'
+import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import JournalClient from './JournalClient'
 import { loadRuleChecks } from '@/lib/ruleChecks'
@@ -7,9 +7,9 @@ import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function JournalPage({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
   const params = await searchParams
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const { selection } = await accountContext(supabase, user!.id)
+  const supabase = await getServerSupabase()
+  const user = await getUser()
+  const { selection } = await getAccountContext(user!.id)
 
   // "Today" in US-Eastern trading time, not server UTC — toISOString() rolls to
   // tomorrow from 8pm ET onward, which would open the journal on the wrong day and

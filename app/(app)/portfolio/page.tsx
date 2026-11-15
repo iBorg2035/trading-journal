@@ -1,13 +1,13 @@
-import { createClient } from '@/lib/supabase/server'
-import { accountContext, accountMatch } from '@/lib/accounts'
+import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import PortfolioClient from './PortfolioClient'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function PortfolioPage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const { selection } = await accountContext(supabase, user!.id)
+  const supabase = await getServerSupabase()
+  const user = await getUser()
+  const { selection } = await getAccountContext(user!.id)
 
   // Both open (net_pnl NULL) and closed trades — the page shows current positions
   // on top of per-symbol history. Full row (not a narrow column list) so an open

@@ -1,12 +1,10 @@
 import Header from '@/components/Header'
-import { createClient } from '@/lib/supabase/server'
-import { accountContext } from '@/lib/accounts'
+import { getUser, getAccountContext } from '@/lib/session'
 import AccountsSettings from './AccountsSettings'
 
 export default async function SettingsPage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const { accounts, selection } = await accountContext(supabase, user!.id)
+  const user = await getUser()
+  const { accounts, selection } = await getAccountContext(user!.id)
 
   return (
     <>

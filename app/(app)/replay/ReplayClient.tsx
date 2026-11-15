@@ -133,6 +133,16 @@ export default function ReplayClient({ trades, availableDays, initialDay, initia
 
   const lastBar = data?.bars[data.bars.length - 1]?.[0] ?? 0
   const firstBar = data?.bars[0]?.[0] ?? 0
+  // "Next trade" lands 15 min BEFORE the fill (spoiler-free lead-in). The next trade
+  // is the first one whose jump target is still ahead of the cursor — otherwise a
+  // second click inside that lead-in would pick the same trade and go nowhere.
+  const nextTradeAt = (() => {
+    for (const p of placed) {
+      const at = Math.max(firstBar, p.fill - 15 * 60)
+      if (p.fill > cursor && at > cursor) return at
+    }
+    return null
+  })()
 
   // Playback: one minute per tick.
   useEffect(() => {
@@ -283,12 +293,12 @@ export default function ReplayClient({ trades, availableDays, initialDay, initia
           {day && (
             <>
               <div className="rounded-xl p-3 flex flex-wrap items-center gap-2" style={cardStyle}>
-                <button onClick={() => step(-1)} className={btn} style={{ background: 'var(--bg)', border: '1px solid var(--border)' }} title="Back one candle (←)"><ChevronLeft size={14} /></button>
+                <button onClick={() => step(-1)} aria-label="Back one candle" className={btn} style={{ background: 'var(--bg)', border: '1px solid var(--border)' }} title="Back one candle (←)"><ChevronLeft size={14} /></button>
                 <button onClick={() => setPlaying(p => !p)} disabled={!data} className={`${btn} font-semibold flex items-center gap-1`}
                   style={{ background: 'var(--green)', color: '#000' }} title="Play / pause (space)">
                   {playing ? <><Pause size={13} /> Pause</> : <><Play size={13} /> Play</>}
                 </button>
-                <button onClick={() => step(1)} className={btn} style={{ background: 'var(--bg)', border: '1px solid var(--border)' }} title="Forward one candle (→)"><ChevronRight size={14} /></button>
+                <button onClick={() => step(1)} aria-label="Forward one candle" className={btn} style={{ background: 'var(--bg)', border: '1px solid var(--border)' }} title="Forward one candle (→)"><ChevronRight size={14} /></button>
                 <div className="flex gap-1">
                   {SPEEDS.map((s, i) => (
                     <button key={s.label} onClick={() => setSpeedIdx(i)} className={btn}
@@ -315,8 +325,8 @@ export default function ReplayClient({ trades, availableDays, initialDay, initia
                   <button key={s.key} onClick={() => { setPlaying(false); setCursor(Math.max(firstBar, s.at(data.day))) }} className={btn}
                     style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>{s.label}</button>
                 ))}
-                {placed.some(p => p.fill > cursor) && (
-                  <button onClick={() => { const n = placed.find(p => p.fill > cursor); if (n) { setPlaying(false); setCursor(n.fill - 15 * 60) } }}
+                {nextTradeAt !== null && (
+                  <button onClick={() => { setPlaying(false); setCursor(nextTradeAt) }}
                     className={`${btn} flex items-center gap-1`} style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
                     <SkipForward size={12} /> Next trade
                   </button>

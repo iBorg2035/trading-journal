@@ -167,7 +167,7 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
           (January from December was 11 clicks, each a server round-trip), and a
           shortcut back to the current month. */}
       <div className="flex items-center justify-between">
-        <button onClick={() => navigate(-1)} className="p-2 rounded-lg transition-opacity hover:opacity-70" style={cardStyle}>
+        <button onClick={() => navigate(-1)} aria-label="Previous month" className="p-2 rounded-lg transition-opacity hover:opacity-70" style={cardStyle}>
           <ChevronLeft size={18} />
         </button>
         <div className="flex items-center gap-3">
@@ -184,7 +184,7 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
             </button>
           ) : null}
         </div>
-        <button onClick={() => navigate(1)} className="p-2 rounded-lg transition-opacity hover:opacity-70" style={cardStyle}>
+        <button onClick={() => navigate(1)} aria-label="Next month" className="p-2 rounded-lg transition-opacity hover:opacity-70" style={cardStyle}>
           <ChevronRight size={18} />
         </button>
       </div>

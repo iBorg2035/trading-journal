@@ -295,7 +295,11 @@ export default function DashboardClient({ trades: allTrades }: { trades: Dashboa
               const win = pnl > 0
               const be = pnl === 0
               return (
-                <tr key={t.id} style={{ borderBottom: '1px solid var(--border)' }} className="hover:opacity-80 transition-opacity">
+                // Opens the Trades log for this trade's day — same link the Calendar uses.
+                <tr key={t.id} style={{ borderBottom: '1px solid var(--border)', cursor: 'pointer' }} className="hover:opacity-80 transition-opacity"
+                  title={`View trades on ${t.date}`} role="link" tabIndex={0}
+                  onClick={() => router.push(`/trades?from=${t.date}&to=${t.date}`)}
+                  onKeyDown={e => { if (e.key === 'Enter') router.push(`/trades?from=${t.date}&to=${t.date}`) }}>
                   <td className="px-6 py-3">{t.date}</td>
                   <td className="px-6 py-3 font-semibold">{t.symbol}</td>
                   <td className="px-6 py-3 capitalize" style={{ color: 'var(--text-muted)' }}>{t.asset_type}</td>

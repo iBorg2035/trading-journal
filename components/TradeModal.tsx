@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import NotesField from '@/components/NotesField'
 import { SESSIONS, sessionFor } from '@/lib/sessions'
 import { EDGES } from '@/lib/edges'
@@ -30,7 +30,7 @@ function TradeShotThumb({ shot, onDelete }: { shot: JournalScreenshot; onDelete:
       ) : (
         <div className="w-full h-full flex items-center justify-center"><ImageIcon size={14} style={{ color: 'var(--text-muted)' }} /></div>
       )}
-      <button onClick={e => { e.stopPropagation(); onDelete() }}
+      <button onClick={e => { e.stopPropagation(); onDelete() }} aria-label="Delete screenshot"
         className="absolute top-0.5 right-0.5 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity"
         style={{ background: 'rgba(0,0,0,0.7)' }}>
         <Trash2 size={11} style={{ color: 'var(--red)' }} />
@@ -47,7 +47,7 @@ function PendingShotThumb({ file, onRemove }: { file: File; onRemove: () => void
     <div className="relative group h-16 w-24 rounded overflow-hidden shrink-0" style={{ background: 'var(--bg)', border: '1px dashed var(--border)' }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={url} alt={file.name} className="w-full h-full object-cover" />
-      <button onClick={onRemove}
+      <button onClick={onRemove} aria-label="Remove screenshot"
         className="absolute top-0.5 right-0.5 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity"
         style={{ background: 'rgba(0,0,0,0.7)' }}>
         <Trash2 size={11} style={{ color: 'var(--red)' }} />
@@ -561,23 +561,32 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
   // While a save/delete is in flight, dismissing the modal would unmount it before the
   // result lands — a failed insert would then be reported to nobody and the trade
   // silently lost. Block dismissal until the operation resolves.
+  const titleId = useId()
+
   function safeClose() {
     if (!saving && !deleting) onClose()
   }
 
+  // Escape closes from anywhere while open (it used to need focus inside the overlay),
+  // still through the same in-flight guard as safeClose().
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !saving && !deleting) onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [saving, deleting, onClose])
+
   function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key === 'Escape') { safeClose() }
     // Cmd/Ctrl+Enter saves (plain Enter is unsafe amid number inputs)
-    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving && !deleting) { handleSave() }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving && !deleting) { handleSave() }
   }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }} onClick={safeClose} onKeyDown={handleKeyDown}>
-      <div className="relative flex flex-col w-full max-w-lg max-h-[90vh] rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }} onClick={e => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative flex flex-col w-full max-w-lg max-h-[90vh] rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }} onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
-          <h2 className="font-semibold text-lg">{isEditing ? 'Edit Trade' : 'New Trade'}</h2>
-          <button onClick={safeClose} className="p-1 rounded hover:opacity-70"><X size={18} /></button>
+          <h2 id={titleId} className="font-semibold text-lg">{isEditing ? 'Edit Trade' : 'New Trade'}</h2>
+          <button onClick={safeClose} aria-label="Close" className="p-1 rounded hover:opacity-70"><X size={18} /></button>
         </div>
 
         {/* Body */}

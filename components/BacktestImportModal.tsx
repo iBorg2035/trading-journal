@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { useState, useRef, useId } from 'react'
 import { X, Upload, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
@@ -262,8 +262,8 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
   })
   const fpc = Math.max(0, parseFloat(feePerContract) || 0)
   // parseRows runs during render (it's derived from state, not memoized behind an
-  // effect) — this app has NO error boundary anywhere, so an uncaught exception here
-  // would silently blank the whole page instead of showing a message. Contain it.
+  // effect) — an uncaught exception here would hit the route error boundary and
+  // replace the whole page (losing the upload) instead of showing a message. Contain it.
   let parsed: ParseResult | null = null
   if (csvRows && headerMap) {
     try {
@@ -433,12 +433,13 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
   const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
   const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
 
+  const titleId = useId()
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }} onClick={onClose}>
-      <div className="relative flex flex-col w-full max-w-2xl max-h-[85vh] rounded-xl overflow-hidden" style={cardStyle} onClick={e => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative flex flex-col w-full max-w-2xl max-h-[85vh] rounded-xl overflow-hidden" style={cardStyle} onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-6 py-4 shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
-          <h2 className="font-semibold text-lg flex items-center gap-2"><Upload size={18} /> Import Backtest Trades</h2>
-          <button onClick={onClose} className="p-1 rounded hover:opacity-70"><X size={18} /></button>
+          <h2 id={titleId} className="font-semibold text-lg flex items-center gap-2"><Upload size={18} /> Import Backtest Trades</h2>
+          <button onClick={onClose} aria-label="Close" className="p-1 rounded hover:opacity-70"><X size={18} /></button>
         </div>
 
         <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4">

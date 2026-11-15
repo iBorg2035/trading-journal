@@ -1,11 +1,11 @@
-import { createClient } from '@/lib/supabase/server'
+import { getServerSupabase, getUser } from '@/lib/session'
 import Header from '@/components/Header'
 import BacktestClient from './BacktestClient'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function BacktestPage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const supabase = await getServerSupabase()
+  const user = await getUser()
 
   // Soft-deleted within the last hour — recoverable via the Recently Deleted panel.
   // `new Date()` bare is fine (a server component runs once per request, not on a

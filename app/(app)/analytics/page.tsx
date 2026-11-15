@@ -1,14 +1,14 @@
-import { createClient } from '@/lib/supabase/server'
-import { accountContext, accountMatch } from '@/lib/accounts'
+import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import AnalyticsClient from './AnalyticsClient'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { loadRuleChecks } from '@/lib/ruleChecks'
 
 export default async function AnalyticsPage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const { selection } = await accountContext(supabase, user!.id)
+  const supabase = await getServerSupabase()
+  const user = await getUser()
+  const { selection } = await getAccountContext(user!.id)
 
   // Fetch newest-first so the 5000-row cap trims OLD history, not this week's trades
   // (ascending + limit would freeze analytics in the past for high-volume accounts),

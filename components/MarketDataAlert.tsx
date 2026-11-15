@@ -5,12 +5,21 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 // 30 days of 1-minute bars, so a silent failure would permanently lose replay data.
 const STALE_HOURS = 100 // > a weekend (Fri evening run -> Mon evening run is ~72h)
 
-export default async function MarketDataAlert({ supabase }: { supabase: SupabaseClient }) {
-  const { data } = await supabase.from('market_capture_log').select('ran_at, status, detail')
-    .in('status', ['ok', 'partial']).order('ran_at', { ascending: false }).limit(1)
+// Exported so the layout can START this lookup alongside its account/risk loads and
+// hand the promise in, instead of it only beginning once the layout has rendered.
+// The two queries are independent, so they run in parallel too.
+export function loadMarketCapture(supabase: SupabaseClient) {
+  return Promise.all([
+    supabase.from('market_capture_log').select('ran_at, status, detail')
+      .in('status', ['ok', 'partial']).order('ran_at', { ascending: false }).limit(1),
+    supabase.from('market_capture_log').select('ran_at, status, detail')
+      .eq('status', 'error').order('ran_at', { ascending: false }).limit(1),
+  ])
+}
+
+export default async function MarketDataAlert({ status }: { status: ReturnType<typeof loadMarketCapture> }) {
+  const [{ data }, { data: latestFail }] = await status
   const last = data?.[0]
-  const { data: latestFail } = await supabase.from('market_capture_log').select('ran_at, status, detail')
-    .eq('status', 'error').order('ran_at', { ascending: false }).limit(1)
   const hoursSince = last ? (new Date().getTime() - new Date(last.ran_at).getTime()) / 3600000 : Infinity
   const failedSince = latestFail?.[0] && (!last || latestFail[0].ran_at > last.ran_at)
   if (hoursSince < STALE_HOURS && !failedSince) return null

@@ -45,6 +45,9 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
     return m
   })
   const dayChecks = ruleChecks[selectedDate]
+  // Last SAVED check-offs per day (same shape as ruleChecks) — the baseline the
+  // unsaved-changes guard compares against, and what a discarded day reverts to.
+  const [savedChecks, setSavedChecks] = useState<Record<string, Record<string, boolean>>>(() => ({ ...ruleChecks }))
 
   function toggleRule(ruleId: string) {
     setRuleChecks(prev => {
@@ -104,7 +107,42 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
     setNotes(e?.notes ?? '')
   }, [localEntries])
 
+  // Unsaved-changes guard: the form differs from what's saved for this day. Values
+  // are normalized the way saveEntry() writes them, so a saved form reads as clean
+  // (e.g. "7.50" typed vs 7.5 stored). Rule ticks compare per rule with a missing
+  // tick = false, so a never-touched day is never dirty.
+  const savedEntry = localEntries.find(e => e.date === selectedDate)
+  const savedDayChecks = savedChecks[selectedDate] ?? {}
+  const curDayChecks = dayChecks ?? {}
+  const isDirty =
+    mood !== (savedEntry?.mood ?? null) ||
+    (sleep ? parseFloat(sleep) : null) !== (savedEntry?.sleep_hrs != null ? Number(savedEntry.sleep_hrs) : null) ||
+    (market || null) !== (savedEntry?.market_conditions || null) ||
+    (notes || null) !== (savedEntry?.notes || null) ||
+    localRules.some(r => !!curDayChecks[r.id] !== !!savedDayChecks[r.id])
+
+  // Tab close / reload while dirty gets the browser's native "leave site?" prompt.
+  useEffect(() => {
+    if (!isDirty) return
+    const onBeforeUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [isDirty])
+
   function selectDate(date: string) {
+    if (date === selectedDate) return
+    if (isDirty) {
+      if (!window.confirm('You have unsaved changes for this day. Discard them?')) return
+      // Revert this day's ticks to the saved state — otherwise the unsaved ticks would
+      // linger in ruleChecks and reappear (and get saved) when coming back to the day.
+      const prevDate = selectedDate
+      setRuleChecks(prev => {
+        const next = { ...prev }
+        if (savedChecks[prevDate]) next[prevDate] = savedChecks[prevDate]
+        else delete next[prevDate]
+        return next
+      })
+    }
     setSelectedDate(date)
     loadEntry(date)
   }
@@ -237,6 +275,8 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
           { onConflict: 'journal_entry_id,rule_id' },
         )
       rulesError = !!rErr
+      // Saved ticks become the new baseline, so the form reads clean after saving.
+      if (!rErr) { const saved = dayChecks; setSavedChecks(prev => ({ ...prev, [selectedDate]: saved })) }
     }
     if (!error && data && rulesError) {
       setLocalEntries(prev => prev.some(e => e.date === selectedDate) ? prev : [...prev, data])
@@ -273,11 +313,11 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
         {/* Mini calendar */}
         <div className="rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid var(--border)' }}>
-            <button onClick={() => { if (calMonth === 0) { setCalYear(y => y - 1); setCalMonth(11) } else setCalMonth(m => m - 1) }}>
+            <button aria-label="Previous month" onClick={() => { if (calMonth === 0) { setCalYear(y => y - 1); setCalMonth(11) } else setCalMonth(m => m - 1) }}>
               <ChevronLeft size={14} style={{ color: 'var(--text-muted)' }} />
             </button>
             <span className="text-sm font-semibold">{monthName} {calYear}</span>
-            <button onClick={() => { if (calMonth === 11) { setCalYear(y => y + 1); setCalMonth(0) } else setCalMonth(m => m + 1) }}>
+            <button aria-label="Next month" onClick={() => { if (calMonth === 11) { setCalYear(y => y + 1); setCalMonth(0) } else setCalMonth(m => m + 1) }}>
               <ChevronRight size={14} style={{ color: 'var(--text-muted)' }} />
             </button>
           </div>
@@ -564,8 +604,8 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
 
       {/* Lightbox */}
       {viewImage && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-8" style={{ background: 'rgba(0,0,0,0.85)' }} onClick={() => setViewImage(null)}>
-          <button className="absolute top-6 right-6 p-2 rounded-lg" style={{ background: 'var(--bg-card)' }} onClick={() => setViewImage(null)}>
+        <div role="dialog" aria-modal="true" aria-label="Screenshot" className="fixed inset-0 z-50 flex items-center justify-center p-8" style={{ background: 'rgba(0,0,0,0.85)' }} onClick={() => setViewImage(null)}>
+          <button aria-label="Close screenshot" className="absolute top-6 right-6 p-2 rounded-lg" style={{ background: 'var(--bg-card)' }} onClick={() => setViewImage(null)}>
             <X size={20} />
           </button>
           <img src={viewImage} alt="Screenshot" className="max-w-full max-h-full rounded-lg object-contain" onClick={e => e.stopPropagation()} />
@@ -608,7 +648,7 @@ function ScreenshotThumb({ screenshot, onView, onDelete }: { screenshot: Journal
           <ImageIcon size={20} style={{ color: 'var(--text-muted)' }} />
         </div>
       )}
-      <button onClick={e => { e.stopPropagation(); onDelete() }}
+      <button onClick={e => { e.stopPropagation(); onDelete() }} aria-label="Delete screenshot"
         className="absolute top-1 right-1 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity"
         style={{ background: 'rgba(0,0,0,0.7)' }}>
         <Trash2 size={12} style={{ color: 'var(--red)' }} />
