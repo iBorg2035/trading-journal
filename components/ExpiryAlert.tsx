@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { etCalendarDate } from '@/lib/risk'
 import { AlertTriangle } from 'lucide-react'
 import { expiryWarnings, expiryText } from '@/lib/expiry'
 import type { Account } from '@/lib/types'
@@ -8,7 +9,7 @@ import type { Account } from '@/lib/types'
 // not the trading day, which rolls at 18:00 ET and would call an account "expired"
 // on the evening of its expiry date.
 export default function ExpiryAlert({ accounts }: { accounts: Account[] }) {
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date())
+  const today = etCalendarDate()
   const warnings = expiryWarnings(accounts, today)
   if (warnings.length === 0) return null
   return (

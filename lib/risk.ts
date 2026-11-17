@@ -96,6 +96,13 @@ export function shiftDateISO(date: string, days: number): string {
 // Server-safe equivalent of currentTradingDate() — explicitly resolves "now" in
 // America/New_York regardless of the server process's own timezone (Vercel functions
 // run in UTC), so the 6pm trading-day rollover lands on the correct ET day.
+// Today's ET CALENDAR date (YYYY-MM-DD), from any clock — no 18:00 rollover. For
+// filters on the raw `date` column (exports) and calendar deadlines (expiry), where
+// the trading day would jump to tomorrow every evening. ('en-CA' = YYYY-MM-DD.)
+export function etCalendarDate(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(now)
+}
+
 export function serverCurrentTradingDate(): string {
   const fmt = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York',
