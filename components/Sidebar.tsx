@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   Menu, X, LayoutDashboard, Calendar, BarChart2, TrendingUp, PieChart,
-  Play, ClipboardCheck, BookOpen, Settings, LogOut, Shield, FlaskConical, Activity, ListChecks, Banknote,
+  Play, ClipboardCheck, BookOpen, Settings, LogOut, Shield, FlaskConical, Activity, ListChecks, Banknote, NotebookPen,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 
@@ -23,6 +23,7 @@ const nav = [
   { href: '/edges', label: 'Edges', icon: Activity },
   { href: '/review', label: 'Review', icon: ClipboardCheck },
   { href: '/journal', label: 'Journal', icon: BookOpen },
+  { href: '/notebook', label: 'Notebook', icon: NotebookPen },
   { href: '/settings', label: 'Settings', icon: Settings },
 ]
 
