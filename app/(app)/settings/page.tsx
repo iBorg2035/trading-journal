@@ -9,7 +9,7 @@ export default async function SettingsPage() {
   return (
     <>
       <Header title="Settings" />
-      <div className="flex-1 overflow-y-auto p-8 max-w-2xl">
+      <div className="flex-1 overflow-y-auto p-4 lg:p-8 max-w-2xl">
         <AccountsSettings
           email={user?.email ?? ''}
           userId={user!.id}

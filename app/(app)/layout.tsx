@@ -1,32 +1,72 @@
+import { Suspense } from 'react'
 import { redirect } from 'next/navigation'
 import Sidebar from '@/components/Sidebar'
 import RiskAlert from '@/components/RiskAlert'
+import ExpiryAlert from '@/components/ExpiryAlert'
 import MarketDataAlert, { loadMarketCapture } from '@/components/MarketDataAlert'
-import { loadRiskInputs } from '@/lib/riskInputs'
-import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getRiskInputs } from '@/lib/session'
 
+// Only the auth check is awaited here, so the redirect stays a real HTTP redirect and
+// the shell (sidebar frame + loading.tsx placeholder) is sent right after it. The
+// sidebar's accounts and the alert banners stream in through their own <Suspense>
+// boundaries instead of holding up every page behind the RPC/accounts/risk loads.
+// (Per the Next docs, a layout that awaits runtime data blocks navigation and keeps
+// loading.tsx from showing.) All helpers are per-request cached (lib/session), so the
+// page below reuses the same user, account context and risk inputs.
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  // Cached per request (lib/session) — the page below reuses the same user, client
-  // and account context instead of re-running the auth call, RPC and accounts query.
-  const [supabase, user] = await Promise.all([getServerSupabase(), getUser()])
+  const user = await getUser()
   if (!user) redirect('/login')
-  // Doesn't depend on accounts — start it now so it overlaps the account/risk loads.
-  const marketCapture = loadMarketCapture(supabase)
-  const { accounts, selection } = await getAccountContext(user.id)
-  // Risk warnings cover EVERY active account, whichever one is selected — a limit
-  // about to break on the eval matters even while you're looking at the PA.
-  const risk = await Promise.all(accounts.filter(a => a.status === 'active').map(a => loadRiskInputs(supabase, a)))
 
   return (
-    <div className="flex h-full">
-      <Sidebar email={user.email ?? ''}
-        accounts={accounts.map(a => ({ id: a.id, name: a.name, kind: a.kind, status: a.status }))}
-        selection={selection} />
+    <div className="flex flex-col lg:flex-row h-full">
+      <Suspense fallback={<SidebarPlaceholder />}>
+        <AppSidebar userId={user.id} email={user.email ?? ''} />
+      </Suspense>
       <main className="flex-1 flex flex-col overflow-hidden">
-        <MarketDataAlert status={marketCapture} />
-        <RiskAlert accounts={risk} showNames={accounts.filter(a => a.status === 'active').length > 1} />
+        {/* fallback null: a banner appearing is the only shift, same as before. */}
+        <Suspense fallback={null}>
+          <AppAlerts userId={user.id} />
+        </Suspense>
         {children}
       </main>
     </div>
+  )
+}
+
+async function AppSidebar({ userId, email }: { userId: string; email: string }) {
+  const { accounts, selection } = await getAccountContext(userId)
+  return (
+    <Sidebar email={email}
+      accounts={accounts.map(a => ({ id: a.id, name: a.name, kind: a.kind, status: a.status }))}
+      selection={selection} />
+  )
+}
+
+async function AppAlerts({ userId }: { userId: string }) {
+  const supabase = await getServerSupabase()
+  // Doesn't depend on accounts — start it now so it overlaps the account/risk loads.
+  const marketCapture = loadMarketCapture(supabase)
+  const { accounts } = await getAccountContext(userId)
+  // Risk warnings cover EVERY active account, whichever one is selected — a limit
+  // about to break on the eval matters even while you're looking at the PA.
+  const active = accounts.filter(a => a.status === 'active')
+  const risk = await Promise.all(active.map(a => getRiskInputs(a.id)))
+  return (
+    <>
+      <MarketDataAlert status={marketCapture} />
+      <ExpiryAlert accounts={accounts} />
+      <RiskAlert accounts={risk} showNames={active.length > 1} />
+    </>
+  )
+}
+
+// Same footprint as the real sidebar (260px column on desktop, top bar below lg), so
+// nothing jumps when it streams in.
+function SidebarPlaceholder() {
+  return (
+    <>
+      <div className="lg:hidden shrink-0 h-14" style={{ background: 'var(--bg-card)', borderBottom: '1px solid var(--border)' }} />
+      <div className="hidden lg:block h-full shrink-0" style={{ width: 260, background: 'var(--bg-card)', borderRight: '1px solid var(--border)' }} />
+    </>
   )
 }

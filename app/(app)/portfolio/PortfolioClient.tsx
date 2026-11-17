@@ -93,6 +93,8 @@ export default function PortfolioClient({ trades }: { trades: Trade[] }) {
             Flat — no open positions. Tick &quot;Position still open&quot; in the trade modal to journal a position at entry.
           </p>
         ) : (
+          <div className="overflow-x-auto">
+          {/* Scrolls sideways inside the card on narrow screens, never the page. */}
           <table className="w-full text-sm">
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
@@ -128,6 +130,7 @@ export default function PortfolioClient({ trades }: { trades: Trade[] }) {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 

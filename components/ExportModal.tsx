@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useId } from 'react'
+import { useState, useId, useEffect } from 'react'
 import { X, Download } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { serverCurrentTradingDate } from '@/lib/risk'
 
 type ExportFormat = 'csv' | 'json'
 
@@ -110,24 +111,19 @@ export default function ExportModal({ onClose, initialIncludeTrades = true, init
     setQuickRange(null)
   }
 
-  function localToday() {
-    const d = new Date()
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-  }
-
   function quickRangeDates(q: 'all' | 'ytd' | '3m'): { from: string; to: string; label: string } {
-    const today = localToday()
+    // ET trading day, not the browser's local date — the app's dates are ET, and after
+    // the 18:00 ET rollover tonight's session already belongs to tomorrow.
+    const today = serverCurrentTradingDate()
     if (q === 'all') return { from: '1970-01-01', to: today, label: 'all-time' }
     if (q === 'ytd') return { from: `${today.slice(0, 4)}-01-01`, to: today, label: `ytd-${today.slice(0, 4)}` }
-    // setMonth() on e.g. May 31 overflows "Feb 31" into Mar 3 — clamp to the target
-    // month's last day instead of silently rolling into a later month.
-    const d = new Date()
-    const day = d.getDate()
-    d.setDate(1)
-    d.setMonth(d.getMonth() - 3)
-    const lastDayOfTargetMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
-    d.setDate(Math.min(day, lastDayOfTargetMonth))
-    const from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    // Three months back from `today`'s components (UTC math, no local-clock reads).
+    // Clamp to the target month's last day: May 31 -> Feb 28, not an overflow into March.
+    const [y, m, day] = today.split('-').map(Number)
+    const target = new Date(Date.UTC(y, m - 1 - 3, 1))
+    const lastDayOfTargetMonth = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate()
+    target.setUTCDate(Math.min(day, lastDayOfTargetMonth))
+    const from = target.toISOString().slice(0, 10)
     return { from, to: today, label: 'last-3-months' }
   }
 
@@ -242,15 +238,23 @@ export default function ExportModal({ onClose, initialIncludeTrades = true, init
   const labelStyle = { color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }
 
   const titleId = useId()
+  // Escape closes from anywhere, like the X.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }} onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative w-full max-w-md rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }} onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-6 py-4" style={{ borderBottom: '1px solid var(--border)' }}>
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative flex flex-col w-full max-w-md max-h-[90vh] rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }} onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 py-4 shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
           <h2 id={titleId} className="font-semibold text-lg flex items-center gap-2"><Download size={18} /> Export Data</h2>
           <button onClick={onClose} aria-label="Close" className="p-1 rounded hover:opacity-70"><X size={18} /></button>
         </div>
 
-        <div className="px-6 py-5 space-y-5">
+        {/* Body scrolls (header/footer stay put) when the modal is taller than the
+            viewport, e.g. on a phone — otherwise Export/Cancel end up off-screen. */}
+        <div className="overflow-y-auto flex-1 px-6 py-5 space-y-5">
           {/* Year + month picker */}
           {/* Quick ranges */}
           <div className="space-y-1.5">
@@ -348,7 +352,7 @@ export default function ExportModal({ onClose, initialIncludeTrades = true, init
           {error && <p className="text-sm" style={{ color: 'var(--red)' }}>{error}</p>}
         </div>
 
-        <div className="flex justify-end gap-3 px-6 py-4" style={{ borderTop: '1px solid var(--border)' }}>
+        <div className="flex justify-end gap-3 px-6 py-4 shrink-0" style={{ borderTop: '1px solid var(--border)' }}>
           <button onClick={onClose} className="px-5 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>Cancel</button>
           <button onClick={handleExport} disabled={exporting} className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
             {exporting ? 'Exporting...' : 'Export'}

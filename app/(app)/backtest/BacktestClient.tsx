@@ -192,7 +192,7 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
   return (
     <div className="space-y-4">
       {/* Title row */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap gap-3 items-center justify-between">
         <div>
           <h2 className="text-xl font-semibold flex items-center gap-2">
             <FlaskConical size={20} style={{ color: '#60a5fa' }} />
@@ -202,7 +202,7 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
             Hypothetical trades against historical data — kept fully separate from your live prop-eval journal.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {localRecentlyDeleted.length > 0 && (
             <button onClick={() => setShowTrash(v => !v)}
               className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm"

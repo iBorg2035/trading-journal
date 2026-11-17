@@ -25,7 +25,7 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <Header title="Trades" />
-      <div className="flex-1 overflow-y-auto p-8">
+      <div className="flex-1 overflow-y-auto p-4 lg:p-8">
         {/* Key on the filter params: they seed useState once, so navigating between two
             /trades URLs (calendar day-link → sidebar "Trades") must remount the client
             or the stale date filter sticks while the URL says otherwise. */}

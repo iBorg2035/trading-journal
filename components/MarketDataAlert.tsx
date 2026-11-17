@@ -26,7 +26,7 @@ export default async function MarketDataAlert({ status }: { status: ReturnType<t
 
   const when = last ? new Date(last.ran_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'never'
   return (
-    <div className="shrink-0 px-8 pt-4">
+    <div className="shrink-0 px-4 lg:px-8 pt-4">
       <div className="rounded-lg px-4 py-2.5 text-sm" style={{ background: 'rgba(250,204,21,0.10)', border: '1px solid #facc15' }}>
         Market data capture for Replay hasn&apos;t succeeded since <strong>{when}</strong>
         {failedSince && latestFail?.[0]?.detail ? <> (last error: {latestFail[0].detail.slice(0, 140)})</> : null}.

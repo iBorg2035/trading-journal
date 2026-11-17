@@ -1,23 +1,22 @@
-import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { getUser, getAccountContext, getRiskInputs } from '@/lib/session'
 import Header from '@/components/Header'
-import { loadRiskInputs } from '@/lib/riskInputs'
 import { selectedAccounts } from '@/lib/accounts'
 import RiskClient from './RiskClient'
 
 const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 export default async function RiskPage() {
-  const supabase = await getServerSupabase()
   const user = await getUser()
   const { accounts, selection } = await getAccountContext(user!.id)
   // "All accounts" shows every active account; a single selection shows just that one.
   const shown = selection === 'all' ? accounts.filter(a => a.status === 'active') : selectedAccounts(accounts, selection)
-  const inputs = await Promise.all(shown.map(a => loadRiskInputs(supabase, a)))
+  // Cached per account id (lib/session) — the layout's risk banner already loaded these.
+  const inputs = await Promise.all(shown.map(a => getRiskInputs(a.id)))
 
   return (
     <>
       <Header title="Risk" />
-      <div className="flex-1 overflow-y-auto p-8 space-y-10">
+      <div className="flex-1 overflow-y-auto p-4 lg:p-8 space-y-10">
         {inputs.length === 0 && (
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No accounts yet — add one in Settings.</p>
         )}

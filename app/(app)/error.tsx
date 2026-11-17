@@ -12,7 +12,7 @@ export default function AppError({ error, unstable_retry }: {
   useEffect(() => { console.error(error) }, [error])
 
   return (
-    <div className="flex-1 overflow-y-auto p-8">
+    <div className="flex-1 overflow-y-auto p-4 lg:p-8">
       <div role="alert" className="max-w-lg rounded-xl p-6 space-y-3" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
         <h2 className="text-lg font-semibold">Something went wrong</h2>
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>

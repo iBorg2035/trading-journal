@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { filterByPeriod } from '@/lib/periods'
+import { filterByPeriod, filterByDateRange } from '@/lib/periods'
 
 // Runs with TZ=America/New_York (vitest.config.ts): filterByPeriod reads the local
 // clock on purpose, as it does in the trader's browser.
@@ -37,5 +37,17 @@ describe('filterByPeriod (trading-day semantics)', () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-02T10:00:00'))
     expect(ids(filterByPeriod(rows, 'Month'))).toEqual(['sun-eve', 'sun-am', 'mon', 'sat-eve', 'journal'])
     expect(ids(filterByPeriod(rows, 'YTD'))).toEqual(['sun-eve', 'sun-am', 'mon', 'sat-eve', 'oct', 'nye', 'journal'])
+  })
+})
+
+describe('filterByDateRange (trading-day basis)', () => {
+  it('a one-day range matches that trading day, including the prior evening session', () => {
+    expect(ids(filterByDateRange(rows, '2026-11-02', '2026-11-02'))).toEqual(['sun-eve', 'mon', 'journal'])
+    expect(ids(filterByDateRange(rows, '2026-11-01', '2026-11-01'))).toEqual(['sun-am', 'sat-eve'])
+  })
+  it('open-ended bounds', () => {
+    expect(ids(filterByDateRange(rows, '', ''))).toEqual(ids(rows))
+    expect(ids(filterByDateRange(rows, '', '2025-12-31'))).toEqual(['old'])
+    expect(ids(filterByDateRange(rows, '2026-01-01', ''))).toEqual(['sun-eve', 'sun-am', 'mon', 'sat-eve', 'oct', 'nye', 'journal'])
   })
 })

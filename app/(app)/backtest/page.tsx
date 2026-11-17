@@ -52,7 +52,7 @@ export default async function BacktestPage() {
   return (
     <>
       <Header title="Backtest" />
-      <div className="flex-1 overflow-y-auto p-8">
+      <div className="flex-1 overflow-y-auto p-4 lg:p-8">
         {loadError && (
           <div className="mb-4 px-4 py-3 rounded-lg text-sm" style={{ background: 'rgba(248,113,113,0.1)', border: '1px solid var(--red)', color: 'var(--red)' }}>
             Could not load your backtest trades: {loadError}. Your data is very likely still there — this usually means a database migration hasn&apos;t been run yet. Check the Supabase SQL Editor for <code>supabase/migrations/20260712010000_backtest_soft_delete.sql</code>.

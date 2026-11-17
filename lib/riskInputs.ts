@@ -47,8 +47,10 @@ export async function loadRiskInputs(supabase: SupabaseClient, account: Account)
         .order('id')
         .range(from, to)
     }, 5000),
-    supabase.from('payouts').select('requested_on, amount').eq('account_id', account.id)
-      .in('status', [...PAYOUT_DEDUCTED]),
+    // Paged too (PostgREST's 1,000-row cap), with 'id' as the unique tiebreaker. The
+    // cap is generous — there's no realistic payout count anywhere near it.
+    fetchAll((from, to) => supabase.from('payouts').select('requested_on, amount').eq('account_id', account.id)
+      .in('status', [...PAYOUT_DEDUCTED]).order('requested_on').order('id').range(from, to), 50000),
   ])
   const payouts = (rawPayouts ?? []).map(p => ({ date: p.requested_on as string, amount: Number(p.amount) }))
 

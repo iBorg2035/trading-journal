@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useId } from 'react'
+import { useState, useRef, useId, useEffect } from 'react'
 import { X, Upload, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
@@ -434,12 +434,20 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
   const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
 
   const titleId = useId()
+  // Escape closes from anywhere, like the X — but never mid-import: unmounting would
+  // drop the in-flight insert's result (success count or error) on the floor.
+  const safeClose = () => { if (!importing) onClose() }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !importing) onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [importing, onClose])
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }} onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)' }} onClick={safeClose}>
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative flex flex-col w-full max-w-2xl max-h-[85vh] rounded-xl overflow-hidden" style={cardStyle} onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-6 py-4 shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
           <h2 id={titleId} className="font-semibold text-lg flex items-center gap-2"><Upload size={18} /> Import Backtest Trades</h2>
-          <button onClick={onClose} aria-label="Close" className="p-1 rounded hover:opacity-70"><X size={18} /></button>
+          <button onClick={safeClose} aria-label="Close" className="p-1 rounded hover:opacity-70"><X size={18} /></button>
         </div>
 
         <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4">
@@ -603,7 +611,7 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
             <p className="text-xs mr-auto" style={{ color: 'var(--text-muted)' }}>
                 Trades already in your backtest log are skipped automatically.
               </p>
-            <button onClick={onClose} className="px-5 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>Cancel</button>
+            <button onClick={safeClose} className="px-5 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>Cancel</button>
             <button onClick={handleImport} disabled={importing || !parsed || parsed.rows.length === 0}
               className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: '#60a5fa', color: '#000' }}>
               {importing ? 'Importing...' : `Import ${parsed?.rows.length ?? 0} Trades`}
