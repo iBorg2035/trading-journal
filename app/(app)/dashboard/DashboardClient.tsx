@@ -5,7 +5,8 @@ import { BarChart2 } from 'lucide-react'
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import TradeModal from '@/components/TradeModal'
 import { useRouter } from 'next/navigation'
-import { PERIODS, filterByPeriod, type Period } from '@/lib/periods'
+import { PERIODS, filterByPeriod, filterByDateRange, type Period } from '@/lib/periods'
+import { tradingDate } from '@/lib/risk'
 
 interface DashboardTrade {
   id: string
@@ -47,8 +48,7 @@ export default function DashboardClient({ trades: allTrades }: { trades: Dashboa
   const trades = useMemo(() => {
     let t = allTrades
     if (period) t = filterByPeriod(t, period)
-    if (fromDate) t = t.filter(x => x.date >= fromDate)
-    if (toDate) t = t.filter(x => x.date <= toDate)
+    t = filterByDateRange(t, fromDate, toDate)
     return t
   }, [allTrades, period, fromDate, toDate])
   const filtersActive = period !== null || fromDate !== '' || toDate !== ''
@@ -200,7 +200,7 @@ export default function DashboardClient({ trades: allTrades }: { trades: Dashboa
       {filterBar}
 
       {/* Stats row */}
-      <div className="grid grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <StatCard label="Trades" value={String(trades.length)} color="var(--text)" />
         <StatCard label="Net P&L" value={fmt(netPnl)} />
         <StatCard label="Gross P&L" value={fmt(grossPnl)} />
@@ -209,7 +209,7 @@ export default function DashboardClient({ trades: allTrades }: { trades: Dashboa
       </div>
 
       {/* Extended stats */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           label="Current Streak"
           value={currentStreak > 0 ? `${currentStreak}W` : currentStreak < 0 ? `${Math.abs(currentStreak)}L` : '0'}
@@ -235,7 +235,7 @@ export default function DashboardClient({ trades: allTrades }: { trades: Dashboa
       </div>
 
       {/* Expectancy row — the numbers a prop-eval trader actually manages to */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           label="Profit Factor"
           value={Number.isNaN(profitFactor) ? 'N/A' : isFinite(profitFactor) ? profitFactor.toFixed(2) : '∞'}
@@ -281,6 +281,8 @@ export default function DashboardClient({ trades: allTrades }: { trades: Dashboa
         <div className="px-6 py-4" style={{ borderBottom: '1px solid var(--border)' }}>
           <h3 className="text-sm font-semibold">Recent Trades</h3>
         </div>
+        {/* Scrolls sideways inside the card on narrow screens, never the page. */}
+        <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr style={{ borderBottom: '1px solid var(--border)' }}>
@@ -294,12 +296,14 @@ export default function DashboardClient({ trades: allTrades }: { trades: Dashboa
               const pnl = t.net_pnl ?? 0
               const win = pnl > 0
               const be = pnl === 0
+              // Trading day (Trades' From/To filter is trading-day based too).
+              const td = tradingDate(t.date, t.time)
               return (
                 // Opens the Trades log for this trade's day — same link the Calendar uses.
                 <tr key={t.id} style={{ borderBottom: '1px solid var(--border)', cursor: 'pointer' }} className="hover:opacity-80 transition-opacity"
-                  title={`View trades on ${t.date}`} role="link" tabIndex={0}
-                  onClick={() => router.push(`/trades?from=${t.date}&to=${t.date}`)}
-                  onKeyDown={e => { if (e.key === 'Enter') router.push(`/trades?from=${t.date}&to=${t.date}`) }}>
+                  title={`View trades on ${td}`} role="link" tabIndex={0}
+                  onClick={() => router.push(`/trades?from=${td}&to=${td}`)}
+                  onKeyDown={e => { if (e.key === 'Enter') router.push(`/trades?from=${td}&to=${td}`) }}>
                   <td className="px-6 py-3">{t.date}</td>
                   <td className="px-6 py-3 font-semibold">{t.symbol}</td>
                   <td className="px-6 py-3 capitalize" style={{ color: 'var(--text-muted)' }}>{t.asset_type}</td>
@@ -315,6 +319,7 @@ export default function DashboardClient({ trades: allTrades }: { trades: Dashboa
             })}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   )

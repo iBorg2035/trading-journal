@@ -26,7 +26,7 @@ export default async function PortfolioPage() {
   return (
     <>
       <Header title="Portfolio" />
-      <div className="flex-1 overflow-y-auto p-8">
+      <div className="flex-1 overflow-y-auto p-4 lg:p-8">
         <PortfolioClient trades={trades ?? []} />
       </div>
     </>

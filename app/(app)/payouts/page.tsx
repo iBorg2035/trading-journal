@@ -23,7 +23,7 @@ export default async function PayoutsPage() {
   return (
     <>
       <Header title="Payouts" />
-      <div className="flex-1 overflow-y-auto p-8 space-y-10">
+      <div className="flex-1 overflow-y-auto p-4 lg:p-8 space-y-10">
         {shown.length === 0 && (
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
             Payouts are tracked on performance (funded) accounts. Pick one in the account switcher, or All accounts.

@@ -41,7 +41,7 @@ export default function RiskAlert({ accounts, showNames }: { accounts: { account
   if (alerts.length === 0) return null
 
   return (
-    <div className="shrink-0 px-8 pt-4 space-y-2">
+    <div className="shrink-0 px-4 lg:px-8 pt-4 space-y-2">
       {alerts.map(a => {
         const color = a.level === 'stop' ? 'var(--red)' : '#facc15'
         return (

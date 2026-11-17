@@ -170,7 +170,7 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
         <button onClick={() => navigate(-1)} aria-label="Previous month" className="p-2 rounded-lg transition-opacity hover:opacity-70" style={cardStyle}>
           <ChevronLeft size={18} />
         </button>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap justify-center items-center gap-3">
           <h2 className="text-xl font-semibold">{MONTH_NAMES[mon]} {year}</h2>
           <input
             type="month" value={month}
@@ -290,6 +290,8 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
               <div className="px-6 py-4" style={{ borderBottom: '1px solid var(--border)' }}>
                 <h3 className="font-semibold text-sm">P&L by Symbol</h3>
               </div>
+              {/* Scrolls sideways inside the card on narrow screens, never the page. */}
+              <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border)' }}>
@@ -309,6 +311,7 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
@@ -318,6 +321,8 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
               <div className="px-6 py-4" style={{ borderBottom: '1px solid var(--border)' }}>
                 <h3 className="font-semibold text-sm">P&L by Setup Tag</h3>
               </div>
+              {/* Scrolls sideways inside the card on narrow screens, never the page. */}
+              <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border)' }}>
@@ -337,6 +342,7 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
@@ -346,6 +352,8 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
               <div className="px-6 py-4" style={{ borderBottom: '1px solid var(--border)' }}>
                 <h3 className="font-semibold text-sm">P&L by Emotion</h3>
               </div>
+              {/* Scrolls sideways inside the card on narrow screens, never the page. */}
+              <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border)' }}>
@@ -365,6 +373,7 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
@@ -374,6 +383,8 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
               <div className="px-6 py-4" style={{ borderBottom: '1px solid var(--border)' }}>
                 <h3 className="font-semibold text-sm">P&L by Strategy</h3>
               </div>
+              {/* Scrolls sideways inside the card on narrow screens, never the page. */}
+              <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border)' }}>
@@ -393,6 +404,7 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 

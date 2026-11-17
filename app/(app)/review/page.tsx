@@ -1,6 +1,7 @@
 import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
+import { tradingDate, shiftDateISO } from '@/lib/risk'
 import ReviewClient from './ReviewClient'
 
 export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
@@ -24,13 +25,18 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const lastDay = new Date(year, mon + 1, 0).getDate()
   const to = `${yearStr}-${monStr}-${String(lastDay).padStart(2, '0')}`
 
-  const [{ data: trades }, { data: journal }] = await Promise.all([
+  // Grouped by TRADING day (18:00 ET rollover), like Dashboard/Trades/Analytics/
+  // Calendar: fetch from the day before the month so the evening session that opens
+  // day 1 is included, then re-date each trade to its trading day and keep the month.
+  // (A trade on the month's last evening belongs to next month's first day.) Safe to
+  // re-date here: the Review page only reads trades, it never edits them.
+  const [{ data: rawTrades }, { data: journal }] = await Promise.all([
     supabase
       .from('trades')
       .select('*')
       .eq('user_id', user!.id).match(accountMatch(selection))
       .not('net_pnl', 'is', null)
-      .gte('date', from)
+      .gte('date', shiftDateISO(from, -1))
       .lte('date', to)
       .order('date', { ascending: true })
       .order('time', { ascending: true, nullsFirst: true })
@@ -44,11 +50,15 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       .order('date', { ascending: true }),
   ])
 
+  const trades = (rawTrades ?? [])
+    .map(t => ({ ...t, date: tradingDate(t.date, t.time) }))
+    .filter(t => t.date >= from && t.date <= to)
+
   return (
     <>
       <Header title="Monthly Review" />
-      <div className="flex-1 overflow-y-auto p-8">
-        <ReviewClient trades={trades ?? []} journal={journal ?? []} month={monthParam} />
+      <div className="flex-1 overflow-y-auto p-4 lg:p-8">
+        <ReviewClient trades={trades} journal={journal ?? []} month={monthParam} />
       </div>
     </>
   )

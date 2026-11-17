@@ -305,7 +305,7 @@ export default function SettingsClient({ initial }: { initial: Account }) {
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1">
             <label style={labelStyle}>Firm / Account Name</label>
             <input type="text" value={form.prop_firm} onChange={e => set('prop_firm', e.target.value)} placeholder="e.g. Apex 50K, Personal" className="w-full px-3 py-2 text-sm" style={inputStyle} />

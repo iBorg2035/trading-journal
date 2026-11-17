@@ -8,7 +8,7 @@ import {
 } from 'recharts'
 import { computeExecutionStats, computeCommissionDrag, tradingDate, type ExecutionTrade } from '@/lib/risk'
 import { computeAdherence, type RuleCheckDay } from '@/lib/adherence'
-import { PERIODS, filterByPeriod, type Period } from '@/lib/periods'
+import { PERIODS, filterByPeriod, filterByDateRange, type Period } from '@/lib/periods'
 import { SESSIONS, sessionLabel } from '@/lib/sessions'
 import RulesAdherence from '@/components/RulesAdherence'
 import PretradeResults from '@/components/PretradeResults'
@@ -51,10 +51,9 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
   const trades = useMemo(() => {
     let t = allTrades
     // Period buttons bucket by TRADING day (lib/periods, same as Dashboard/Trades);
-    // the From/To inputs stay on the raw calendar date.
+    // the From/To inputs use the same trading-day basis.
     if (period) t = filterByPeriod(t, period)
-    if (fromDate) t = t.filter(x => x.date >= fromDate)
-    if (toDate) t = t.filter(x => x.date <= toDate)
+    t = filterByDateRange(t, fromDate, toDate)
     return t
   }, [allTrades, period, fromDate, toDate])
 
@@ -64,8 +63,7 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
   const adherence = useMemo(() => {
     let d = ruleDays
     if (period) d = filterByPeriod(d, period)
-    if (fromDate) d = d.filter(x => x.date >= fromDate)
-    if (toDate) d = d.filter(x => x.date <= toDate)
+    d = filterByDateRange(d, fromDate, toDate)
     return computeAdherence(d, rules, trades)
   }, [ruleDays, rules, trades, period, fromDate, toDate])
   const pretradeStats = useMemo(() => computePretradeStats(trades.map(t => ({ pretrade: t.pretrade ?? null, net_pnl: t.net_pnl }))), [trades])
@@ -526,7 +524,7 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
         </ResponsiveContainer>
       </div>
 
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* P&L by day of week */}
         <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <h3 className="text-sm font-semibold mb-4">P&L by Day of Week</h3>
@@ -562,7 +560,7 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
       {bySession.length > 0 && bySession.some(s => s.session !== 'Untagged') && (
         <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <h3 className="text-sm font-semibold mb-4">P&L by Session</h3>
-          <div className="grid grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={bySession}>
                 <XAxis dataKey="session" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />

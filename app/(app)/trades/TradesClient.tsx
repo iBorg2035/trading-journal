@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { tradingDate } from '@/lib/risk'
-import { PERIODS, filterByPeriod, type Period } from '@/lib/periods'
+import { PERIODS, filterByPeriod, filterByDateRange, type Period } from '@/lib/periods'
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { Share2, Plus, PlayCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
@@ -23,13 +23,12 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
   const filtered = useMemo(() => {
     let t = [...trades]
     // Period buttons bucket by TRADING day (lib/periods, same as Dashboard/Analytics);
-    // the From/To inputs below stay on the raw calendar date.
+    // the From/To inputs use the same trading-day basis (so Calendar/Review day links match).
     if (period) t = filterByPeriod(t, period)
     if (symbol.trim()) t = t.filter(x => x.symbol.toLowerCase().includes(symbol.toLowerCase()))
     if (assetType !== 'All') t = t.filter(x => x.asset_type === assetType)
     if (side !== 'All') t = t.filter(x => x.side === side)
-    if (fromDate) t = t.filter(x => x.date >= fromDate)
-    if (toDate) t = t.filter(x => x.date <= toDate)
+    t = filterByDateRange(t, fromDate, toDate)
     return t
   }, [trades, period, symbol, assetType, side, fromDate, toDate])
 
@@ -81,9 +80,9 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
   return (
     <div className="space-y-4">
       {/* Title row */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap gap-3 items-center justify-between">
         <h2 className="text-xl font-semibold">Trade Log</h2>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button onClick={shareSummary} disabled={filtered.length === 0} title="Copy a summary of this view"
             className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm disabled:opacity-50" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: shareState === 'failed' ? 'var(--red)' : 'var(--text-muted)' }}>
             <Share2 size={14} /> {shareState === 'copied' ? 'Copied' : shareState === 'failed' ? "Couldn't copy" : 'Share'}

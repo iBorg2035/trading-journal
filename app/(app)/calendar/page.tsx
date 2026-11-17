@@ -16,7 +16,7 @@ export default async function CalendarPage() {
   // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
   const { data: trades } = await fetchAll((from, to) => supabase
     .from('trades')
-    .select('date, net_pnl, gross_pnl, fees')
+    .select('date, time, net_pnl, gross_pnl, fees')
     .eq('user_id', user!.id).match(accountMatch(selection))
     .not('net_pnl', 'is', null)
     .order('date', { ascending: false })
@@ -30,7 +30,7 @@ export default async function CalendarPage() {
   return (
     <>
       <Header title="Calendar" />
-      <div className="flex-1 overflow-y-auto p-8">
+      <div className="flex-1 overflow-y-auto p-4 lg:p-8">
         <CalendarClient trades={trades ?? []} today={today} />
       </div>
     </>

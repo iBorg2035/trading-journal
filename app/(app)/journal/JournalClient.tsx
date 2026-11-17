@@ -121,6 +121,14 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
     (notes || null) !== (savedEntry?.notes || null) ||
     localRules.some(r => !!curDayChecks[r.id] !== !!savedDayChecks[r.id])
 
+  // Escape closes the screenshot lightbox from anywhere while it's open.
+  useEffect(() => {
+    if (!viewImage) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setViewImage(null) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [viewImage])
+
   // Tab close / reload while dirty gets the browser's native "leave site?" prompt.
   useEffect(() => {
     if (!isDirty) return
@@ -307,9 +315,10 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
   const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 8 }
 
   return (
-    <div className="flex h-full">
+    // Below lg the two columns stack and the whole view scrolls; lg+ is unchanged.
+    <div className="flex flex-col lg:flex-row h-full overflow-y-auto lg:overflow-visible">
       {/* Left: calendar + trades */}
-      <div className="w-80 flex flex-col shrink-0 overflow-y-auto p-6 space-y-4" style={{ borderRight: '1px solid var(--border)' }}>
+      <div className="w-full lg:w-80 flex flex-col shrink-0 lg:overflow-y-auto p-4 lg:p-6 space-y-4" style={{ borderRight: '1px solid var(--border)' }}>
         {/* Mini calendar */}
         <div className="rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid var(--border)' }}>
@@ -414,11 +423,11 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
       </div>
 
       {/* Right: journal form */}
-      <div className="flex-1 overflow-y-auto p-8 space-y-6">
+      <div className="lg:flex-1 lg:overflow-y-auto p-4 lg:p-8 space-y-6">
         <h2 className="text-xl font-semibold">{fmtDate(selectedDate)}</h2>
 
         {/* Mood, Sleep, Market */}
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
             <p className="text-xs uppercase tracking-wider mb-3" style={{ color: 'var(--text-muted)' }}>Mood</p>
             <div className="flex gap-2">
@@ -484,7 +493,7 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
                   </span>
                 )}
               </button>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {shots.map(ss => (
                   <ScreenshotThumb key={ss.id} screenshot={ss} onView={async () => {
                     const url = await getSignedUrl(ss.storage_path)
@@ -515,7 +524,7 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Day-level charts &amp; notes — attach trade-specific ones from the trade itself</p>
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {dayLevelShots.map(ss => (
                 <ScreenshotThumb key={ss.id} screenshot={ss} onView={async () => {
                   const url = await getSignedUrl(ss.storage_path)

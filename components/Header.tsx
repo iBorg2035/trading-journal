@@ -41,9 +41,9 @@ export default function Header({ title }: Props) {
 
   return (
     <>
-      <header className="flex items-center justify-between px-8 py-4 shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
+      <header className="flex flex-wrap items-center justify-between gap-3 px-4 lg:px-8 py-4 shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
         <h1 className="text-xl font-semibold">{title}</h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button onClick={() => setShowImport(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm transition-opacity hover:opacity-80" style={btnStyle}>
             <Upload size={14} />
             {onBacktestPage ? 'Import Backtest' : 'Import'}

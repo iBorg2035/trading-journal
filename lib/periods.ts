@@ -26,3 +26,14 @@ export function filterByPeriod<T extends { date: string; time?: string | null }>
   if (period === 'YTD') return rows.filter(r => td(r).startsWith(today.slice(0, 4)))
   return rows
 }
+
+// Manual From/To date range, on the same TRADING-day basis as the period buttons, so a
+// Calendar/Review day link (/trades?from=D&to=D) shows exactly the trades that day's
+// cell counted — including the prior evening's session. Empty bound = open-ended.
+export function filterByDateRange<T extends { date: string; time?: string | null }>(rows: T[], from: string, to: string): T[] {
+  if (!from && !to) return rows
+  return rows.filter(r => {
+    const d = tradingDate(r.date, r.time ?? null)
+    return (!from || d >= from) && (!to || d <= to)
+  })
+}

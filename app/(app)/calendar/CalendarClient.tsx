@@ -3,8 +3,9 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useRouter } from 'next/navigation'
+import { tradingDate } from '@/lib/risk'
 
-interface DayTrade { date: string; net_pnl: number; gross_pnl: number; fees: number }
+interface DayTrade { date: string; time: string | null; net_pnl: number; gross_pnl: number; fees: number }
 
 // Format a Date using LOCAL components. toISOString() returns UTC, which shifts the
 // calendar day +1 for US traders after ~8pm ET — making real trades vanish from the
@@ -84,9 +85,11 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick }: {
 
   // Full month view: tinted day cells (win/loss visible at a glance, not just small
   // text) plus a weekly-total column on the right.
-  const gridCols = { display: 'grid', gridTemplateColumns: 'repeat(7, 1fr) 92px' } as const
+  // minWidth: on a phone the grid scrolls sideways inside its card instead of
+  // squashing P&L text; at lg+ the content area is always wider, so no change there.
+  const gridCols = { display: 'grid', gridTemplateColumns: 'repeat(7, 1fr) 92px', minWidth: 640 } as const
   return (
-    <div className="rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+    <div className="rounded-xl overflow-x-auto" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
       <div style={{ ...gridCols, borderBottom: '1px solid var(--border)' }}>
         {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
           <div key={d} className="py-3 text-center text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{d}</div>
@@ -145,7 +148,11 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick }: {
   )
 }
 
-export default function CalendarClient({ trades, today: initialToday }: { trades: DayTrade[]; today: string }) {
+export default function CalendarClient({ trades: rawTrades, today: initialToday }: { trades: DayTrade[]; today: string }) {
+  // Bucket by TRADING day (18:00 ET rollover), like Dashboard/Trades/Analytics: a
+  // Sunday-evening trade belongs to Monday. Re-dated once here so every view, total
+  // and click-through below reads the trading day. (Read-only page — nothing is saved.)
+  const trades = useMemo(() => rawTrades.map(t => ({ ...t, date: tradingDate(t.date, t.time) })), [rawTrades])
   // "Today" comes from the server in America/New_York, not `new Date()` here: this
   // component is server-rendered in UTC, so from ~8pm ET the SSR HTML highlighted
   // tomorrow, and React doesn't patch mismatched style attributes on hydration.
@@ -268,7 +275,7 @@ export default function CalendarClient({ trades, today: initialToday }: { trades
   return (
     <div className="space-y-4">
       {/* Controls */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap gap-3 items-center justify-between">
         <div className="flex gap-1 p-1 rounded-lg" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           {(['year', 'month', 'week'] as const).map(v => (
             <button key={v} onClick={() => { setView(v); setWeekOffset(0) }}
@@ -282,7 +289,7 @@ export default function CalendarClient({ trades, today: initialToday }: { trades
           <button onClick={prevPeriod} aria-label="Previous period" className="p-2 rounded-lg" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
             <ChevronLeft size={16} />
           </button>
-          <span className="font-semibold text-lg min-w-56 text-center">{periodLabel}</span>
+          <span className="font-semibold text-lg sm:min-w-56 text-center">{periodLabel}</span>
           <button onClick={nextPeriod} aria-label="Next period" className="p-2 rounded-lg" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
             <ChevronRight size={16} />
           </button>
@@ -294,7 +301,7 @@ export default function CalendarClient({ trades, today: initialToday }: { trades
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-5 gap-px rounded-xl overflow-hidden" style={{ border: '1px solid var(--border)' }}>
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-px rounded-xl overflow-hidden" style={{ border: '1px solid var(--border)' }}>
         {[
           { label: 'Net P&L', value: fmt(periodNet), color: periodNet >= 0 ? 'var(--green)' : 'var(--red)' },
           { label: 'Gross P&L', value: fmt(periodGross), color: periodGross >= 0 ? 'var(--green)' : 'var(--red)' },
@@ -313,7 +320,7 @@ export default function CalendarClient({ trades, today: initialToday }: { trades
       {view === 'month' && <MonthGrid y={year} m={month} byDate={byDate} todayStr={todayStr} onDayClick={goToDay} />}
 
       {view === 'year' && (
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {Array.from({ length: 12 }, (_, m) => {
             const mTrades = trades.filter(t => t.date.startsWith(`${year}-${String(m + 1).padStart(2, '0')}`))
             const mNet = mTrades.reduce((s, t) => s + t.net_pnl, 0)
@@ -333,8 +340,8 @@ export default function CalendarClient({ trades, today: initialToday }: { trades
       )}
 
       {view === 'week' && (
-        <div className="rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
-          <div className="grid grid-cols-7" style={{ borderBottom: '1px solid var(--border)' }}>
+        <div className="rounded-xl overflow-x-auto" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <div className="grid grid-cols-7 min-w-[560px]" style={{ borderBottom: '1px solid var(--border)' }}>
             {weekDays.map((d, i) => {
               const dateStr = localISO(d)
               const isToday = dateStr === todayStr
@@ -351,7 +358,7 @@ export default function CalendarClient({ trades, today: initialToday }: { trades
               )
             })}
           </div>
-          <div className="grid grid-cols-7" style={{ minHeight: 200 }}>
+          <div className="grid grid-cols-7 min-w-[560px]" style={{ minHeight: 200 }}>
             {weekDays.map((d, i) => {
               const dateStr = localISO(d)
               const dayData = byDate[dateStr]

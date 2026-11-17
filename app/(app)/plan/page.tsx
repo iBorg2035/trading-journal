@@ -30,7 +30,7 @@ export default async function PlanPage() {
   return (
     <>
       <Header title="Trading Plan" />
-      <div className="flex-1 overflow-y-auto p-8">
+      <div className="flex-1 overflow-y-auto p-4 lg:p-8">
         <PlanClient
           userId={uid}
           accounts={shown}

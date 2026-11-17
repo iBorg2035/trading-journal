@@ -1,9 +1,10 @@
 'use client'
 
 import Link from 'next/link'
+import { useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import {
-  LayoutDashboard, Calendar, BarChart2, TrendingUp, PieChart,
+  Menu, X, LayoutDashboard, Calendar, BarChart2, TrendingUp, PieChart,
   Play, ClipboardCheck, BookOpen, Settings, LogOut, Shield, FlaskConical, Activity, ListChecks, Banknote,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -33,6 +34,15 @@ export default function Sidebar({ email, accounts, selection }: { email: string;
   const pathname = usePathname()
   const router = useRouter()
   const supabase = createClient()
+  // Below lg the sidebar is a drawer behind a top-bar menu button. Close it on
+  // navigation (adjust-state-during-render, same pattern as Header) so tapping a nav
+  // link lands on the page, not the still-open drawer.
+  const [open, setOpen] = useState(false)
+  const [lastPath, setLastPath] = useState(pathname)
+  if (pathname !== lastPath) {
+    setLastPath(pathname)
+    setOpen(false)
+  }
 
   // Scope every page to one account (or all). Stored in a cookie the server reads.
   function selectAccount(id: string) {
@@ -46,7 +56,27 @@ export default function Sidebar({ email, accounts, selection }: { email: string;
   }
 
   return (
-    <aside className="flex flex-col h-full" style={{ width: 260, background: 'var(--bg-card)', borderRight: '1px solid var(--border)' }}>
+    <>
+    {/* Phone/tablet top bar (hidden at lg+, where the sidebar is always visible). */}
+    <div className="lg:hidden shrink-0 h-14 flex items-center justify-between px-4" style={{ background: 'var(--bg-card)', borderBottom: '1px solid var(--border)' }}>
+      <div className="flex items-center gap-3">
+        <div className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold shrink-0" style={{ background: 'var(--green)', color: '#000' }}>
+          TJ
+        </div>
+        <div className="text-xs font-semibold tracking-widest uppercase" style={{ color: 'var(--text-muted)' }}>Trading Journal</div>
+      </div>
+      <button onClick={() => setOpen(true)} aria-label="Open menu" aria-expanded={open} className="p-2 rounded-lg" style={{ color: 'var(--text)' }}>
+        <Menu size={20} />
+      </button>
+    </div>
+    {open && <div className="lg:hidden fixed inset-0 z-40" style={{ background: 'rgba(0,0,0,0.6)' }} onClick={() => setOpen(false)} aria-hidden="true" />}
+    {/* lg+: unchanged static column. Below lg: hidden until opened, then a fixed drawer. */}
+    <aside className={`${open ? 'fixed inset-y-0 left-0 z-50 flex' : 'hidden'} lg:static lg:z-auto lg:flex flex-col h-full max-w-[85vw]`} style={{ width: 260, background: 'var(--bg-card)', borderRight: '1px solid var(--border)' }}>
+      {open && (
+        <button onClick={() => setOpen(false)} aria-label="Close menu" className="lg:hidden absolute top-4 right-3 p-2 rounded-lg" style={{ color: 'var(--text-muted)' }}>
+          <X size={18} />
+        </button>
+      )}
       {/* Logo */}
       <div className="px-5 py-5 flex items-center gap-3" style={{ borderBottom: '1px solid var(--border)' }}>
         <div className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold shrink-0" style={{ background: 'var(--green)', color: '#000' }}>
@@ -82,6 +112,7 @@ export default function Sidebar({ email, accounts, selection }: { email: string;
             <Link
               key={href}
               href={href}
+              onClick={() => setOpen(false)}
               className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors"
               style={{
                 background: active ? 'rgba(74,222,128,0.1)' : 'transparent',
@@ -110,5 +141,6 @@ export default function Sidebar({ email, accounts, selection }: { email: string;
         </div>
       </div>
     </aside>
+    </>
   )
 }
