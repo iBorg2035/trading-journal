@@ -275,3 +275,13 @@ describe('computeExecutionStats / computeCommissionDrag', () => {
     expect(d.feesPerContract).toBe(2.33)
   })
 })
+
+describe('etCalendarDate', () => {
+  it('uses the ET calendar date with no 18:00 rollover', async () => {
+    const { etCalendarDate } = await import('../risk')
+    // 2026-12-31 19:30 ET (EST, UTC-5) = 2027-01-01 00:30 UTC
+    expect(etCalendarDate(new Date('2027-01-01T00:30:00Z'))).toBe('2026-12-31')
+    // 2026-07-04 23:59 ET (EDT, UTC-4) = 2026-07-05 03:59 UTC
+    expect(etCalendarDate(new Date('2026-07-05T03:59:00Z'))).toBe('2026-07-04')
+  })
+})

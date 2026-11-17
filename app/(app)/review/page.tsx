@@ -3,6 +3,7 @@ import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import { tradingDate, shiftDateISO } from '@/lib/risk'
 import ReviewClient from './ReviewClient'
+import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const params = await searchParams
@@ -31,7 +32,9 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   // (A trade on the month's last evening belongs to next month's first day.) Safe to
   // re-date here: the Review page only reads trades, it never edits them.
   const [{ data: rawTrades }, { data: journal }] = await Promise.all([
-    supabase
+    // Paged (fetchAll): PostgREST caps each request at 1,000 rows; 'id' is the
+    // unique tiebreaker paging needs.
+    fetchAll((rFrom, rTo) => supabase
       .from('trades')
       .select('*')
       .eq('user_id', user!.id).match(accountMatch(selection))
@@ -40,7 +43,9 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       .lte('date', to)
       .order('date', { ascending: true })
       .order('time', { ascending: true, nullsFirst: true })
-      .order('created_at', { ascending: true }),
+      .order('created_at', { ascending: true })
+      .order('id')
+      .range(rFrom, rTo), 20000),
     supabase
       .from('journal_entries')
       .select('*')

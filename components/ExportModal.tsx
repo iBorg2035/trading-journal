@@ -3,7 +3,7 @@
 import { useState, useId, useEffect } from 'react'
 import { X, Download } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { serverCurrentTradingDate } from '@/lib/risk'
+import { etCalendarDate } from '@/lib/risk'
 
 type ExportFormat = 'csv' | 'json'
 
@@ -112,9 +112,10 @@ export default function ExportModal({ onClose, initialIncludeTrades = true, init
   }
 
   function quickRangeDates(q: 'all' | 'ytd' | '3m'): { from: string; to: string; label: string } {
-    // ET trading day, not the browser's local date — the app's dates are ET, and after
-    // the 18:00 ET rollover tonight's session already belongs to tomorrow.
-    const today = serverCurrentTradingDate()
+    // ET calendar date, not the browser's local date (the app's dates are ET) and not
+    // the trading day: the export matches the raw `date` column, and the 18:00 rollover
+    // would turn New Year's Eve evening into Jan 1 — an empty "YTD".
+    const today = etCalendarDate()
     if (q === 'all') return { from: '1970-01-01', to: today, label: 'all-time' }
     if (q === 'ytd') return { from: `${today.slice(0, 4)}-01-01`, to: today, label: `ytd-${today.slice(0, 4)}` }
     // Three months back from `today`'s components (UTC math, no local-clock reads).

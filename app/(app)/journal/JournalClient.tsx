@@ -9,6 +9,7 @@ import TradeModal from '@/components/TradeModal'
 import NotesField from '@/components/NotesField'
 import { isOpenTrade, type JournalEntry, type JournalScreenshot, type Rule, type Trade } from '@/lib/types'
 import type { RuleCheckDay } from '@/lib/adherence'
+import { tradingDate } from '@/lib/risk'
 
 interface Props {
   userId: string
@@ -83,16 +84,21 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
     () => localScreenshots.filter(s => s.date === selectedDate),
     [localScreenshots, selectedDate]
   )
+  // The day's trades by TRADING day (18:00 ET rollover), like Calendar/Review/Trades:
+  // a Sunday-evening trade belongs to Monday. Only the grouping changes — the trade
+  // rows keep their real date, since the trade modal edits them from here.
+  const dayTrades = useMemo(() => trades.filter(t => tradingDate(t.date, t.time) === selectedDate), [trades, selectedDate])
   // Trade-tied screenshots render grouped under their trade; the rest are day-level.
+  // Matched by trade id, not date: a trade's shots carry the trade's calendar date,
+  // which differs from the trading day for evening trades.
   const tradeShotGroups = useMemo(() => {
     const groups: { trade: Trade; shots: JournalScreenshot[] }[] = []
-    for (const t of trades) {
-      if (t.date !== selectedDate) continue
-      const shots = dayScreenshots.filter(s => s.trade_id === t.id)
+    for (const t of dayTrades) {
+      const shots = localScreenshots.filter(s => s.trade_id === t.id)
       if (shots.length > 0) groups.push({ trade: t, shots })
     }
     return groups
-  }, [trades, dayScreenshots, selectedDate])
+  }, [dayTrades, localScreenshots])
   const dayLevelShots = useMemo(
     () => dayScreenshots.filter(s => s.trade_id == null),
     [dayScreenshots]
@@ -128,6 +134,28 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [viewImage])
+
+  // Leaving through an in-app link (sidebar, header, any <Link>) while dirty asks
+  // first — beforeunload never fires for client-side navigation. Capture phase on
+  // window runs before Next's Link handler; cancelling stops both the handler and
+  // the browser's own navigation. New-tab/modified clicks and external links pass.
+  useEffect(() => {
+    if (!isDirty) return
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+      if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return
+      const url = new URL(a.href, window.location.href)
+      if (url.origin !== window.location.origin) return
+      if (url.pathname === window.location.pathname && url.search === window.location.search) return
+      if (!window.confirm('You have unsaved changes for this day. Leave without saving?')) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    }
+    window.addEventListener('click', onClick, true)
+    return () => window.removeEventListener('click', onClick, true)
+  }, [isDirty])
 
   // Tab close / reload while dirty gets the browser's native "leave site?" prompt.
   useEffect(() => {
@@ -306,7 +334,6 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
 
 
 
-  const dayTrades = trades.filter(t => t.date === selectedDate)
   const monthName = new Date(calYear, calMonth).toLocaleString('default', { month: 'long' })
   const firstDay = new Date(calYear, calMonth, 1).getDay()
   const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate()
