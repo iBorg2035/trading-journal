@@ -229,6 +229,14 @@ export interface PretradeItem {
   created_at: string
 }
 
+export interface NotebookEntry {
+  id: string
+  user_id: string
+  note: string
+  created_at: string
+  updated_at: string
+}
+
 export interface SettingsHistoryRow {
   id: number
   account_id: string | null
