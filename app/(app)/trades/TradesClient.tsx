@@ -8,6 +8,8 @@ import { Share2, Plus, PlayCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { isOpenTrade, type Trade, type AssetType, type Side } from '@/lib/types'
 import TradeModal from '@/components/TradeModal'
+import { SESSIONS, sessionLabel } from '@/lib/sessions'
+import { distinctValues, splitTags, matchesExtraFilters, sortRows, type SortDir, type SortValue } from '@/lib/tradeFilters'
 
 export default function TradesClient({ trades, initialFrom = '', initialTo = '', accountNames }: { trades: Trade[], initialFrom?: string, initialTo?: string, accountNames?: Record<string, string> }) {
   const router = useRouter()
@@ -19,6 +21,24 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
   const [side, setSide] = useState<Side | 'All'>('All')
   const [fromDate, setFromDate] = useState(initialFrom)
   const [toDate, setToDate] = useState(initialTo)
+  // Extra filters (added after the original controls; AND-ed with them).
+  const [strategy, setStrategy] = useState('')
+  const [tag, setTag] = useState('')
+  const [session, setSession] = useState('')
+  const [search, setSearch] = useState('')
+  // Column sort; null = the server's default order (newest first), unchanged.
+  const [sort, setSort] = useState<{ key: string; dir: SortDir } | null>(null)
+
+  // Dropdown options come from the loaded trades (case-insensitive de-dupe).
+  const strategyOptions = useMemo(() => distinctValues(trades.map(t => t.strategy)), [trades])
+  const tagOptions = useMemo(() => distinctValues(trades.flatMap(t => splitTags(t.setup_tags))), [trades])
+
+  function clearFilters() {
+    setPeriod(null); setSymbol(''); setAssetType('All'); setSide('All'); setFromDate(''); setToDate('')
+    setStrategy(''); setTag(''); setSession(''); setSearch('')
+  }
+  const anyFilter = period !== null || symbol !== '' || assetType !== 'All' || side !== 'All' || fromDate !== '' || toDate !== ''
+    || strategy !== '' || tag !== '' || session !== '' || search !== ''
 
   const filtered = useMemo(() => {
     let t = [...trades]
@@ -29,8 +49,35 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
     if (assetType !== 'All') t = t.filter(x => x.asset_type === assetType)
     if (side !== 'All') t = t.filter(x => x.side === side)
     t = filterByDateRange(t, fromDate, toDate)
+    if (strategy || tag || session || search.trim()) {
+      const f = { strategy, tag, session, search }
+      t = t.filter(x => matchesExtraFilters(x, f))
+    }
     return t
-  }, [trades, period, symbol, assetType, side, fromDate, toDate])
+  }, [trades, period, symbol, assetType, side, fromDate, toDate, strategy, tag, session, search])
+
+  // Sortable columns: header label -> value to sort by. Nulls always sort last
+  // (lib/tradeFilters.sortRows). The replay column ('') isn't sortable.
+  const sortGetters: Record<string, (t: Trade) => SortValue> = {
+    Date: t => `${t.date} ${t.time ?? ''} ${t.created_at ?? ''}`,
+    Account: t => (t.account_id ? accountNames?.[t.account_id] : null),
+    Time: t => t.time,
+    Symbol: t => t.symbol,
+    Type: t => t.asset_type,
+    Side: t => t.side,
+    Entry: t => t.entry_price,
+    Exit: t => t.exit_price,
+    Qty: t => t.entry_qty,
+    Fees: t => t.fees,
+    'Gross P&L': t => t.gross_pnl,
+    'Net P&L': t => t.net_pnl,
+    // LOSS < BE < WIN; open trades have no result yet, so they go last.
+    Result: t => (isOpenTrade(t) ? null : Math.sign(t.net_pnl ?? 0)),
+  }
+  const rows = sort && sortGetters[sort.key] ? sortRows(filtered, sortGetters[sort.key], sort.dir) : filtered
+  function toggleSort(key: string) {
+    setSort(s => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }))
+  }
 
   // Stats count CLOSED trades only — an open position has no realized P&L and would
   // dilute the win rate as a phantom breakeven.
@@ -58,7 +105,11 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
       period ? (period === 'Today' || period === 'YTD' ? period : `This ${period.toLowerCase()}`) : '',
       fromDate || toDate ? `${fromDate || '…'} – ${toDate || '…'}` : '',
     ].filter(Boolean).join(', ') || 'All time'
-    const extra = [symbol.trim(), assetType !== 'All' ? assetType : '', side !== 'All' ? side : ''].filter(Boolean).join(', ')
+    const extra = [
+      symbol.trim(), assetType !== 'All' ? assetType : '', side !== 'All' ? side : '',
+      strategy ? `strategy ${strategy}` : '', tag ? `tag ${tag}` : '', session ? sessionLabel(session) : '',
+      search.trim() ? `"${search.trim()}"` : '',
+    ].filter(Boolean).join(', ')
     const text = [
       `Trades — ${range}${extra ? ` (${extra})` : ''}`,
       `Trades: ${closed.length} closed${openCount > 0 ? `, ${openCount} open` : ''}`,
@@ -135,6 +186,39 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
             <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>To</label>
             <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="px-3 py-1.5 text-sm" style={inputStyle} />
           </div>
+          {/* Added filters — after the original controls, which keep their order. */}
+          <div className="space-y-1.5">
+            <label htmlFor="trades-filter-strategy" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Strategy</label>
+            <select id="trades-filter-strategy" value={strategy} onChange={e => setStrategy(e.target.value)} className="px-3 py-1.5 text-sm pr-8 max-w-48" style={selectStyle}>
+              <option value="">All</option>
+              {strategyOptions.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="trades-filter-tag" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Setup Tag</label>
+            <select id="trades-filter-tag" value={tag} onChange={e => setTag(e.target.value)} className="px-3 py-1.5 text-sm pr-8 max-w-48" style={selectStyle}>
+              <option value="">All</option>
+              {tagOptions.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="trades-filter-session" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Session</label>
+            <select id="trades-filter-session" value={session} onChange={e => setSession(e.target.value)} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
+              <option value="">All</option>
+              {SESSIONS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="trades-filter-search" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Search</label>
+            <input id="trades-filter-search" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Notes, symbol, strategy, tags" className="px-3 py-1.5 text-sm w-56 max-w-full" style={inputStyle} />
+          </div>
+          {/* "Clear all filters", not "Clear filters": that exact text already belongs to
+              the empty-state button, and automation that clicks by text must not see two. */}
+          {anyFilter && (
+            <button onClick={clearFilters} className="px-3 py-1.5 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+              Clear all filters
+            </button>
+          )}
         </div>
       </div>
 
@@ -163,7 +247,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
               <>
                 <p className="font-semibold mb-1">No trades match these filters</p>
                 <button
-                  onClick={() => { setPeriod(null); setSymbol(''); setAssetType('All'); setSide('All'); setFromDate(''); setToDate('') }}
+                  onClick={clearFilters}
                   className="text-sm underline" style={{ color: 'var(--text-muted)' }}>
                   Clear filters
                 </button>
@@ -179,13 +263,27 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
           <table className="w-full text-sm min-w-[720px]">
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                {['Date', ...(accountNames ? ['Account'] : []), 'Time', 'Symbol', 'Type', 'Side', 'Entry', 'Exit', 'Qty', 'Fees', 'Gross P&L', 'Net P&L', 'Result', ''].map(h => (
-                  <th key={h} className="px-4 py-3 text-left text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
-                ))}
+                {['Date', ...(accountNames ? ['Account'] : []), 'Time', 'Symbol', 'Type', 'Side', 'Entry', 'Exit', 'Qty', 'Fees', 'Gross P&L', 'Net P&L', 'Result', ''].map(h => {
+                  const active = sort?.key === h
+                  return (
+                    <th key={h} className="px-4 py-3 text-left text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}
+                      aria-sort={sortGetters[h] ? (active ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : 'none') : undefined}>
+                      {sortGetters[h] ? (
+                        // Same header text; a button so it's keyboard-reachable. Click
+                        // sorts ascending, click again reverses.
+                        <button type="button" onClick={() => toggleSort(h)} title={`Sort by ${h}`}
+                          className="inline-flex items-center gap-1 uppercase tracking-wider hover:opacity-80" style={{ color: active ? 'var(--text)' : 'inherit' }}>
+                          {h}
+                          {active && <span aria-hidden="true">{sort!.dir === 'asc' ? '▲' : '▼'}</span>}
+                        </button>
+                      ) : h}
+                    </th>
+                  )
+                })}
               </tr>
             </thead>
             <tbody>
-              {filtered.map(t => {
+              {rows.map(t => {
                 const isOpen = isOpenTrade(t)
                 const pnl = t.net_pnl ?? 0
                 const win = pnl > 0
