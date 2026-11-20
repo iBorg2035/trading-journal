@@ -8,6 +8,7 @@ import {
   Play, ClipboardCheck, BookOpen, Settings, LogOut, Shield, FlaskConical, Activity, ListChecks, Banknote, NotebookPen,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { confirmLeaveIfDirty } from '@/lib/useLeaveGuard'
 
 const nav = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -52,6 +53,8 @@ export default function Sidebar({ email, accounts, selection }: { email: string;
   }
 
   async function signOut() {
+    // Unsaved Journal/Notebook work would be lost — ask first, like a link click.
+    if (!confirmLeaveIfDirty()) return
     await supabase.auth.signOut()
     router.push('/login')
   }

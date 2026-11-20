@@ -1,9 +1,6 @@
-import { tradingDate } from './risk'
-
 // Notebook date/time helpers. Always US-Eastern, never the device or server zone:
 // the page is server-rendered in UTC and hydrated in the browser, so any
-// zone-less formatting renders different text on each side (hydration mismatch),
-// and the rest of the app keys days on ET anyway.
+// zone-less formatting renders different text on each side (hydration mismatch).
 
 const ET = 'America/New_York'
 
@@ -19,12 +16,10 @@ export function etParts(iso: string): { date: string; time: string } {
   return { date: `${p.year}-${p.month}-${p.day}`, time: `${hour}:${p.minute}` }
 }
 
-// The trading day a note belongs to — 18:00 ET rollover, same as trades: a Sunday
-// 19:00 ET note sits with Monday's session.
-export function noteTradingDay(iso: string): string {
-  const { date, time } = etParts(iso)
-  return tradingDate(date, time)
-}
+// The day a note is filed under: its ET CALENDAR date, like Journal entries — not
+// the trades' 18:00 trading-day rollover, which would file a Friday-evening recap
+// under Saturday and label every evening "Today — <tomorrow>".
+export const noteDay = (iso: string) => etParts(iso).date
 
 const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: ET, hour: 'numeric', minute: '2-digit' })
 export const fmtNoteTime = (iso: string) => timeFmt.format(new Date(iso))
