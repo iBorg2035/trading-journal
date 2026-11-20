@@ -1,6 +1,8 @@
 import { getServerSupabase, getUser } from '@/lib/session'
 import Header from '@/components/Header'
 import NotebookClient from './NotebookClient'
+import { fetchAll } from '@/lib/supabase/fetchAll'
+import { serverCurrentTradingDate } from '@/lib/risk'
 
 export default async function NotebookPage() {
   const supabase = await getServerSupabase()
@@ -9,12 +11,15 @@ export default async function NotebookPage() {
 
   // Not account-scoped — same as journal_entries/trading_plan. A quick scratch
   // note isn't tied to one prop account.
-  const { data: entries, error } = await supabase
+  // Paged (fetchAll): PostgREST caps each request at 1,000 rows, so a single
+  // .limit(1000) silently dropped everything older. 'id' is the unique tiebreaker.
+  const { data: entries, error } = await fetchAll((from, to) => supabase
     .from('notebook_entries')
     .select('*')
     .eq('user_id', uid)
     .order('created_at', { ascending: false })
-    .limit(1000)
+    .order('id')
+    .range(from, to), 20000)
 
   return (
     <>
@@ -25,7 +30,9 @@ export default async function NotebookPage() {
             Could not load your notes: {error.message}. This usually means a database migration hasn&apos;t been run yet — check the Supabase SQL Editor for <code>supabase/migrations/20261117000000_notebook.sql</code>.
           </div>
         )}
-        <NotebookClient userId={uid} initialEntries={entries ?? []} />
+        {/* "Today" is the ET trading day, computed here so server and browser render
+            the same heading. */}
+        <NotebookClient userId={uid} initialEntries={entries} today={serverCurrentTradingDate()} loadError={!!error} />
       </div>
     </>
   )
