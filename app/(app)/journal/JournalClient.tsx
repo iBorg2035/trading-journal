@@ -10,6 +10,7 @@ import NotesField from '@/components/NotesField'
 import { isOpenTrade, type JournalEntry, type JournalScreenshot, type Rule, type Trade } from '@/lib/types'
 import type { RuleCheckDay } from '@/lib/adherence'
 import { tradingDate } from '@/lib/risk'
+import { useLeaveGuard } from '@/lib/useLeaveGuard'
 
 interface Props {
   userId: string
@@ -135,35 +136,8 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
     return () => window.removeEventListener('keydown', onKey)
   }, [viewImage])
 
-  // Leaving through an in-app link (sidebar, header, any <Link>) while dirty asks
-  // first — beforeunload never fires for client-side navigation. Capture phase on
-  // window runs before Next's Link handler; cancelling stops both the handler and
-  // the browser's own navigation. New-tab/modified clicks and external links pass.
-  useEffect(() => {
-    if (!isDirty) return
-    const onClick = (e: MouseEvent) => {
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
-      if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return
-      const url = new URL(a.href, window.location.href)
-      if (url.origin !== window.location.origin) return
-      if (url.pathname === window.location.pathname && url.search === window.location.search) return
-      if (!window.confirm('You have unsaved changes for this day. Leave without saving?')) {
-        e.preventDefault()
-        e.stopPropagation()
-      }
-    }
-    window.addEventListener('click', onClick, true)
-    return () => window.removeEventListener('click', onClick, true)
-  }, [isDirty])
-
-  // Tab close / reload while dirty gets the browser's native "leave site?" prompt.
-  useEffect(() => {
-    if (!isDirty) return
-    const onBeforeUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
-    window.addEventListener('beforeunload', onBeforeUnload)
-    return () => window.removeEventListener('beforeunload', onBeforeUnload)
-  }, [isDirty])
+  // Sidebar/header links and tab close/reload ask first while there are unsaved changes.
+  useLeaveGuard(isDirty, 'You have unsaved changes for this day. Leave without saving?')
 
   function selectDate(date: string) {
     if (date === selectedDate) return
