@@ -2,7 +2,7 @@ import { getServerSupabase, getUser } from '@/lib/session'
 import Header from '@/components/Header'
 import NotebookClient from './NotebookClient'
 import { fetchAll } from '@/lib/supabase/fetchAll'
-import { serverCurrentTradingDate } from '@/lib/risk'
+import { etCalendarDate } from '@/lib/risk'
 
 export default async function NotebookPage() {
   const supabase = await getServerSupabase()
@@ -30,9 +30,9 @@ export default async function NotebookPage() {
             Could not load your notes: {error.message}. This usually means a database migration hasn&apos;t been run yet — check the Supabase SQL Editor for <code>supabase/migrations/20261117000000_notebook.sql</code>.
           </div>
         )}
-        {/* "Today" is the ET trading day, computed here so server and browser render
-            the same heading. */}
-        <NotebookClient userId={uid} initialEntries={entries} today={serverCurrentTradingDate()} loadError={!!error} />
+        {/* "Today" (ET calendar date) is computed here so server and browser render the
+            same heading; the client keeps it current afterwards. */}
+        <NotebookClient userId={uid} initialEntries={entries} today={etCalendarDate()} loadError={!!error} />
       </div>
     </>
   )
