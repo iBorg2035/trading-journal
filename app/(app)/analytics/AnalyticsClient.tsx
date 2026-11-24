@@ -9,6 +9,12 @@ import {
 import { computeExecutionStats, computeCommissionDrag, tradingDate, type ExecutionTrade } from '@/lib/risk'
 import { computeAdherence, type RuleCheckDay } from '@/lib/adherence'
 import { breakdownBy, type BreakdownRow } from '@/lib/breakdown'
+import { newsDayBreakdown, EVENTS_FROM, EVENTS_TO } from '@/lib/marketCalendar'
+import { computeBehavior } from '@/lib/behavior'
+import { computeMistakeStats } from '@/lib/mistakes'
+import BreakdownTable from '@/components/BreakdownTable'
+import BehaviorPatterns from '@/components/BehaviorPatterns'
+import MistakeCosts from '@/components/MistakeCosts'
 import { PERIODS, filterByPeriod, filterByDateRange, type Period } from '@/lib/periods'
 import { SESSIONS, sessionLabel } from '@/lib/sessions'
 import RulesAdherence from '@/components/RulesAdherence'
@@ -41,45 +47,13 @@ interface AnalyticsTrade {
   exit_reason?: string | null
   playbook?: string | null
   emotion?: string | null
+  account_id?: string | null
+  mistakes?: string[] | null
+  followed_plan?: boolean | null
+  reviewed?: boolean | null
 }
 
 const EMOTION_LABELS: Record<string, string> = { great: '😄 Great', good: '🙂 Good', neutral: '😐 Neutral', bad: '😔 Bad', terrible: '😣 Terrible' }
-
-// Module scope (not inside AnalyticsClient) so React doesn't remount it every render.
-// Count / win rate / net / average per value, one row each, best net P&L first.
-function BreakdownTable({ title, rows, labelFor }: { title: string; rows: BreakdownRow[]; labelFor?: (r: BreakdownRow) => string }) {
-  const money = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
-  const th = 'px-4 py-2 text-xs uppercase tracking-wider font-normal'
-  return (
-    <div className="rounded-xl overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
-      <h3 className="text-sm font-semibold px-6 pt-5 pb-3">{title}</h3>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-muted)' }}>
-              <th className={`${th} text-left pl-6`}>Value</th>
-              <th className={`${th} text-right`}>Trades</th>
-              <th className={`${th} text-right`}>Win rate</th>
-              <th className={`${th} text-right`}>Net P&L</th>
-              <th className={`${th} text-right pr-6`}>Avg P&L</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(r => (
-              <tr key={r.key} style={{ borderBottom: '1px solid var(--border)' }}>
-                <td className="px-4 py-2 pl-6" style={{ color: r.key ? 'var(--text)' : 'var(--text-muted)' }}>{labelFor ? labelFor(r) : r.label}</td>
-                <td className="px-4 py-2 text-right">{r.count}</td>
-                <td className="px-4 py-2 text-right">{r.winRate}%</td>
-                <td className="px-4 py-2 text-right font-semibold" style={{ color: r.netPnl >= 0 ? 'var(--green)' : 'var(--red)' }}>{money(r.netPnl)}</td>
-                <td className="px-4 py-2 text-right pr-6" style={{ color: r.avgPnl >= 0 ? 'var(--green)' : 'var(--red)' }}>{money(r.avgPnl)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  )
-}
 
 const COLORS = ['#4ade80', '#f87171', '#facc15', '#60a5fa', '#c084fc', '#f97316', '#14b8a6', '#e879f9']
 
@@ -251,6 +225,16 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
   const byPlaybook = useMemo(() => breakdownBy(trades, t => t.playbook), [trades])
   const byEmotion = useMemo(() => breakdownBy(trades, t => t.emotion), [trades])
   const hasValues = (rows: BreakdownRow[]) => rows.some(r => r.key !== '')
+  // News days (FOMC / CPI / NFP, by trading day) vs normal days — lib/marketCalendar.
+  const byNewsDay = useMemo(() => newsDayBreakdown(trades), [trades])
+  const newsDayAvg = useMemo(() => {
+    const n = byNewsDay.reduce((s, r) => s + r.count, 0)
+    return n ? byNewsDay.reduce((s, r) => s + r.netPnl, 0) / n : 0
+  }, [byNewsDay])
+
+  // Behavior patterns (trade order) and mistake costs (Review fields) — same filters.
+  const behavior = useMemo(() => computeBehavior(trades), [trades])
+  const mistakeStats = useMemo(() => computeMistakeStats(trades), [trades])
 
   // R-Multiple distribution (histogram)
   const rDistribution = useMemo(() => {
@@ -449,6 +433,10 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
           ))}
         </div>
       )}
+
+      <BehaviorPatterns stats={behavior} />
+
+      <MistakeCosts stats={mistakeStats} />
 
       {/* Commission / slippage drag — always available (uses fees) */}
       <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
@@ -715,6 +703,10 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
       {hasValues(byExitReason) && <BreakdownTable title="P&L by Exit Reason" rows={byExitReason} />}
       {hasValues(byPlaybook) && <BreakdownTable title="P&L by Playbook" rows={byPlaybook} />}
       {hasValues(byEmotion) && <BreakdownTable title="P&L by Emotion" rows={byEmotion} labelFor={r => EMOTION_LABELS[r.key] ?? r.label} />}
+      {byNewsDay.some(r => r.key !== 'normal') && (
+        <BreakdownTable title="P&L on News Days" rows={byNewsDay} valueHeader="Day" compareTo={newsDayAvg}
+          note={`High-impact US releases by trading day. Covers ${EVENTS_FROM} to ${EVENTS_TO}; trades outside that window aren't counted here.`} />
+      )}
 
       <PretradeResults stats={pretradeStats} />
 

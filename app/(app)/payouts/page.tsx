@@ -1,7 +1,7 @@
 import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
 import Header from '@/components/Header'
 import { loadRiskInputs } from '@/lib/riskInputs'
-import { selectedAccounts } from '@/lib/accounts'
+import { selectedAccounts, isCombined } from '@/lib/accounts'
 import type { Payout } from '@/lib/types'
 import PayoutsClient from './PayoutsClient'
 
@@ -11,7 +11,7 @@ export default async function PayoutsPage() {
   const { accounts, selection } = await getAccountContext(user!.id)
   // Payouts come from funded accounts. "All accounts" shows every performance
   // account; selecting one shows it (an eval shows a pointer to its PA instead).
-  const shown = (selection === 'all' ? accounts : selectedAccounts(accounts, selection)).filter(a => a.kind === 'performance')
+  const shown = (isCombined(selection) ? accounts : selectedAccounts(accounts, selection)).filter(a => a.kind === 'performance')
 
   const [inputs, { data: payouts }] = await Promise.all([
     Promise.all(shown.map(a => loadRiskInputs(supabase, a))),

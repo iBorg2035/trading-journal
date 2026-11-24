@@ -1,7 +1,19 @@
-import { getUser, getAccountContext, getRiskInputs } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getRiskInputs } from '@/lib/session'
 import Header from '@/components/Header'
-import { selectedAccounts } from '@/lib/accounts'
+import { selectedAccounts, isCombined } from '@/lib/accounts'
+import { collapseCopies } from '@/lib/copies'
+import { fetchAll } from '@/lib/supabase/fetchAll'
+import { dailyPnls, weekdaysBetween } from '@/lib/passOdds'
+import { serverCurrentTradingDate, shiftDateISO, tradingDate } from '@/lib/risk'
+import type { OddsSample } from '@/components/PassOdds'
+import type { Account } from '@/lib/types'
 import RiskClient from './RiskClient'
+
+// Pass/bust odds sample: the account's own daily results, or — when it has fewer than
+// this many — the trader's recent days across every account, copies counted once.
+const OWN_DAYS_NEEDED = 10
+const POOL_LOOKBACK_DAYS = 180
+const DEFAULT_HORIZON = 60
 
 const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
@@ -9,9 +21,40 @@ export default async function RiskPage() {
   const user = await getUser()
   const { accounts, selection } = await getAccountContext(user!.id)
   // "All accounts" shows every active account; a single selection shows just that one.
-  const shown = selection === 'all' ? accounts.filter(a => a.status === 'active') : selectedAccounts(accounts, selection)
+  const shown = isCombined(selection) ? accounts.filter(a => a.status === 'active') : selectedAccounts(accounts, selection)
   // Cached per account id (lib/session) — the layout's risk banner already loaded these.
   const inputs = await Promise.all(shown.map(a => getRiskInputs(a.id)))
+
+  // Completed trading days only — today's partial day would skew the sample.
+  const today = serverCurrentTradingDate()
+  const completed = <T extends { date: string; time: string | null }>(ts: T[]) => ts.filter(t => tradingDate(t.date, t.time) < today)
+  const own = new Map(inputs.map(({ account, trades }) => [account.id, dailyPnls(completed(trades))]))
+  let pooled: number[] | null = null
+  if ([...own.values()].some(d => d.length < OWN_DAYS_NEEDED)) {
+    const supabase = await getServerSupabase()
+    const { data } = await fetchAll((from, to) => supabase
+      .from('trades')
+      .select('id, date, time, net_pnl, symbol, side, entry_price, account_id')
+      .eq('user_id', user!.id)
+      .not('net_pnl', 'is', null)
+      .gte('date', shiftDateISO(today, -POOL_LOOKBACK_DAYS))
+      .order('date', { ascending: false })
+      .order('id')
+      .range(from, to), 5000)
+    pooled = dailyPnls(completed(collapseCopies(data ?? [])))
+  }
+  const oddsFor = (account: Account): OddsSample => {
+    const mine = own.get(account.id) ?? []
+    const usePool = mine.length < OWN_DAYS_NEEDED && pooled != null && pooled.length > mine.length
+    const left = account.expires_on ? weekdaysBetween(today, account.expires_on) : 0
+    return {
+      days: usePool ? pooled! : mine,
+      pooled: usePool,
+      horizon: left > 0 ? Math.min(left, 120) : DEFAULT_HORIZON,
+      untilExpiry: left > 0,
+      profitTarget: account.profit_target,
+    }
+  }
 
   return (
     <>
@@ -38,7 +81,7 @@ export default async function RiskPage() {
                   )}
                 </div>
               ) : null}
-              <RiskClient trades={trades} payouts={payouts} account={account} configured />
+              <RiskClient trades={trades} payouts={payouts} account={account} configured odds={oddsFor(account)} />
             </section>
           )
         })}

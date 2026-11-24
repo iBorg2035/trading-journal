@@ -1,4 +1,5 @@
 import { normaliseKey } from './breakdown'
+import { hasMistakes, isReviewed, type ReviewFields } from './mistakes'
 
 // Pure helpers for the Trades page's extra filters and column sorting.
 
@@ -22,9 +23,14 @@ export interface ExtraFilters {
   tag: string       // '' = any; trade must carry this setup tag
   session: string   // '' = any; exact session value
   search: string    // '' = any; case-insensitive substring of notes/symbol/strategy/tags
+  mistake?: string  // '' = any; ANY_MISTAKE / NO_MISTAKE, or one mistake key
+  review?: '' | 'reviewed' | 'unreviewed'
 }
 
-type FilterableTrade = { strategy: string | null; setup_tags: string | null; session: string | null; notes: string | null; symbol: string }
+export const ANY_MISTAKE = '__any'
+export const NO_MISTAKE = '__none'
+
+type FilterableTrade = { strategy: string | null; setup_tags: string | null; session: string | null; notes: string | null; symbol: string } & ReviewFields
 
 export function matchesExtraFilters(t: FilterableTrade, f: ExtraFilters): boolean {
   if (f.strategy && normaliseKey(t.strategy) !== normaliseKey(f.strategy)) return false
@@ -33,6 +39,11 @@ export function matchesExtraFilters(t: FilterableTrade, f: ExtraFilters): boolea
     if (!splitTags(t.setup_tags).some(x => normaliseKey(x) === want)) return false
   }
   if (f.session && t.session !== f.session) return false
+  if (f.mistake === ANY_MISTAKE) { if (!hasMistakes(t)) return false }
+  else if (f.mistake === NO_MISTAKE) { if (hasMistakes(t)) return false }
+  else if (f.mistake && !(t.mistakes ?? []).includes(f.mistake)) return false
+  if (f.review === 'reviewed' && !isReviewed(t)) return false
+  if (f.review === 'unreviewed' && isReviewed(t)) return false
   const q = f.search.trim().toLowerCase()
   if (q) {
     const hay = [t.notes, t.symbol, t.strategy, t.setup_tags].map(s => (s ?? '').toLowerCase())

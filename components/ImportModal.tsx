@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 import { FUTURES_POINT_VALUES } from '@/lib/risk'
 import { parseCSV } from '@/lib/csv'
+import { zonedToET, futuresRoot, isSyncFuturesExport } from '@/lib/importFormat'
 
 interface ParsedRow {
   line: number // original CSV line number, for actionable error messages
@@ -28,6 +29,7 @@ interface ParsedRow {
   strategy: string | null
   emotion: string | null
   exit_reason: string | null
+  playbook: string | null
   notes: string | null
   mae_price: number | null
   mfe_price: number | null
@@ -46,10 +48,10 @@ const VALID_SIDES = ['long', 'short']
 const VALID_SESSIONS = ['asia', 'london', 'ny_pre', 'ny_am', 'ny_lunch', 'ny_pm']
 const VALID_EMOTIONS = ['great', 'good', 'neutral', 'bad', 'terrible']
 
-function normalize(headers: string[]): Map<string, number> {
+export function normalize(headers: string[]): Map<string, number> {
   const map = new Map<string, number>()
   const aliases: Record<string, string[]> = {
-    date: ['date', 'trade_date', 'tradedate'],
+    date: ['date', 'trade_date', 'tradedate', 'trading_date'],
     time: ['time', 'entry_time', 'entrytime'],
     symbol: ['symbol', 'ticker', 'instrument'],
     // NOTE: no bare 'type' alias — broker exports commonly use "Type" for Buy/Sell,
@@ -60,7 +62,10 @@ function normalize(headers: string[]): Map<string, number> {
     exit_price: ['exit_price', 'exitprice', 'exit', 'close_price', 'closeprice'],
     entry_qty: ['entry_qty', 'entryqty', 'qty', 'quantity', 'contracts', 'size'],
     exit_qty: ['exit_qty', 'exitqty'],
-    fees: ['fees', 'commission', 'commissions', 'fee'],
+    // Fees and commission are separate columns in some exports (SyncFutures: an
+    // empty "Fees" next to a filled "Commission") — both are read and added up.
+    fees: ['fees', 'fee'],
+    commission: ['commission', 'commissions'],
     point_value: ['point_value', 'pointvalue', 'multiplier'],
     stop_loss: ['stop_loss', 'stoploss', 'stop', 'sl'],
     take_profit: ['take_profit', 'takeprofit', 'target', 'tp'],
@@ -70,6 +75,7 @@ function normalize(headers: string[]): Map<string, number> {
     strategy: ['strategy'],
     emotion: ['emotion', 'mood'],
     exit_reason: ['exit_reason', 'exitreason', 'reason'],
+    playbook: ['playbook'],
     notes: ['notes', 'note', 'comment', 'comments'],
     net_pnl: ['net_pnl', 'netpnl', 'pnl', 'net_p&l', 'net p&l', 'profit', 'net'],
     gross_pnl: ['gross_pnl', 'grosspnl', 'gross_p&l', 'gross p&l', 'gross'],
@@ -160,7 +166,7 @@ function transformNinjaTraderRows(csvRows: string[][], headerMap: Map<string, nu
   })
 }
 
-function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseResult {
+export function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseResult {
   const rows: ParsedRow[] = []
   const warnings: string[] = []
   const errors: string[] = []
@@ -266,11 +272,15 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
 
     // Fees before side inference — inference needs them to reconstruct gross P&L.
     // Several platforms export commissions as negatives; costs are positive here.
-    let fees = num(get(row, 'fees')) ?? 0
-    if (fees < 0) {
-      fees = Math.abs(fees)
-      warnings.push(`Row ${lineNum}: negative fees interpreted as a cost of $${fees.toFixed(2)}`)
+    const cost = (field: 'fees' | 'commission') => {
+      let v = num(get(row, field)) ?? 0
+      if (v < 0) {
+        v = Math.abs(v)
+        warnings.push(`Row ${lineNum}: negative ${field} interpreted as a cost of $${v.toFixed(2)}`)
+      }
+      return v
     }
+    const fees = Math.round((cost('fees') + cost('commission')) * 100) / 100
 
     let side = get(row, 'side').toLowerCase().trim()
     // Broker order conventions → our long/short.
@@ -322,23 +332,31 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
     const session = get(row, 'session').toLowerCase()
     const emotion = get(row, 'emotion').toLowerCase()
 
+    // A full timestamp with its own zone (SyncFutures: "2026-11-18T12:40:01+00:00",
+    // UTC) is converted to ET — and its ET date replaces the date column, which in
+    // such exports is the SESSION date (an 18:30 ET Sunday fill is "Monday"), while
+    // the journal stores the calendar date + time and derives the session itself.
     const rawTime = get(row, 'time')
-    const normalizedTime = rawTime ? normalizeTime(rawTime) : null
+    const zonedEntry = rawTime ? zonedToET(rawTime) : null
+    const normalizedTime = zonedEntry ? zonedEntry.time : rawTime ? normalizeTime(rawTime) : null
     if (rawTime && normalizedTime == null) {
       warnings.push(`Row ${lineNum}: entry time "${rawTime}" not recognized — left blank`)
     }
     const rawExitTime = get(row, 'exit_time')
-    const normalizedExitTime = rawExitTime ? normalizeTime(rawExitTime) : null
+    const zonedExit = rawExitTime ? zonedToET(rawExitTime) : null
+    const normalizedExitTime = zonedExit ? zonedExit.time : rawExitTime ? normalizeTime(rawExitTime) : null
     if (rawExitTime && normalizedExitTime == null) {
       warnings.push(`Row ${lineNum}: exit time "${rawExitTime}" not recognized — left blank`)
     }
 
     const parsedRow: ParsedRow = {
       line: lineNum,
-      date,
+      date: zonedEntry?.date ?? date,
       // A combined DateTime cell supplies the entry time when no time column exists.
       time: normalizedTime || dateTimePart || null,
-      symbol: symbol.toUpperCase(),
+      // Contract months stripped for known futures ("MNQZ6" → "MNQ"), matching how
+      // the journal names them everywhere else — and its duplicate check.
+      symbol: assetType === 'futures' ? futuresRoot(symbol) : symbol.toUpperCase(),
       asset_type: assetType,
       side,
       entry_price: entryPrice,
@@ -355,6 +373,7 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseRe
       strategy: get(row, 'strategy') || null,
       emotion: VALID_EMOTIONS.includes(emotion) ? emotion : null,
       exit_reason: get(row, 'exit_reason') || null,
+      playbook: get(row, 'playbook') || null,
       notes: get(row, 'notes') || null,
       mae_price: num(get(row, 'mae_price')),
       mfe_price: num(get(row, 'mfe_price')),
@@ -662,6 +681,14 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
                 </div>
                 <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={handleFile} />
               </div>
+
+              {rawHeaders && isSyncFuturesExport(rawHeaders) && (
+                <p className="text-xs px-3 py-2 rounded-lg" style={{ background: 'rgba(96,165,250,0.1)', border: '1px solid #60a5fa', color: 'var(--text)' }}>
+                  SyncFutures export detected. It has no account column, so import one account at a time: in SyncFutures pick
+                  that account before Export CSV, then choose the same account below. Times are converted from UTC to ET,
+                  contract months are dropped (MNQZ6 → MNQ) and trades already in your journal are skipped.
+                </p>
+              )}
 
               {isNinjaTrader && (
                 <div className="space-y-1">

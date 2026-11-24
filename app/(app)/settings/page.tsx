@@ -1,3 +1,4 @@
+import { isCombined } from '@/lib/accounts'
 import Header from '@/components/Header'
 import { getUser, getAccountContext } from '@/lib/session'
 import AccountsSettings from './AccountsSettings'
@@ -14,7 +15,7 @@ export default async function SettingsPage() {
           email={user?.email ?? ''}
           userId={user!.id}
           accounts={accounts}
-          initialId={selection === 'all' ? (accounts[0]?.id ?? null) : selection}
+          initialId={isCombined(selection) ? (accounts[0]?.id ?? null) : selection}
         />
       </div>
     </>

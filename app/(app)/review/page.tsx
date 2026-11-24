@@ -3,6 +3,7 @@ import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import { tradingDate, shiftDateISO } from '@/lib/risk'
 import ReviewClient from './ReviewClient'
+import { collapseCopies } from '@/lib/copies'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
@@ -55,7 +56,8 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       .order('date', { ascending: true }),
   ])
 
-  const trades = (rawTrades ?? [])
+  // 'lead' view: copy-traded fills on other accounts counted once (lib/copies).
+  const trades = (selection === 'lead' ? collapseCopies(rawTrades ?? []) : rawTrades ?? [])
     .map(t => ({ ...t, date: tradingDate(t.date, t.time) }))
     .filter(t => t.date >= from && t.date <= to)
 

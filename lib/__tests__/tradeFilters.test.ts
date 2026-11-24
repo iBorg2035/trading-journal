@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { splitTags, distinctValues, matchesExtraFilters, sortRows, type ExtraFilters } from '@/lib/tradeFilters'
+import { splitTags, distinctValues, matchesExtraFilters, sortRows, ANY_MISTAKE, NO_MISTAKE, type ExtraFilters } from '@/lib/tradeFilters'
 
 const none: ExtraFilters = { strategy: '', tag: '', session: '', search: '' }
 const trade = (o: Partial<{ strategy: string | null; setup_tags: string | null; session: string | null; notes: string | null; symbol: string }>) =>
@@ -62,5 +62,25 @@ describe('sortRows', () => {
     const copy = [...rows]
     sortRows(rows, r => r.v, 'asc')
     expect(rows).toEqual(copy)
+  })
+})
+
+describe('matchesExtraFilters: mistakes and reviewed', () => {
+  const base = { strategy: null, setup_tags: null, session: null, notes: null, symbol: 'MNQ' }
+  const tagged = { ...base, mistakes: ['fomo'] }
+  const ticked = { ...base, reviewed: true }
+  const untouched = { ...base } // before the migration: no review fields at all
+  const f = (o: Partial<ExtraFilters>) => ({ ...none, ...o })
+
+  it('filters by any / no / one mistake', () => {
+    expect([tagged, ticked, untouched].map(t => matchesExtraFilters(t, f({ mistake: ANY_MISTAKE })))).toEqual([true, false, false])
+    expect([tagged, ticked, untouched].map(t => matchesExtraFilters(t, f({ mistake: NO_MISTAKE })))).toEqual([false, true, true])
+    expect(matchesExtraFilters(tagged, f({ mistake: 'fomo' }))).toBe(true)
+    expect(matchesExtraFilters(tagged, f({ mistake: 'tilt' }))).toBe(false)
+  })
+
+  it('filters reviewed vs not reviewed (a tagged mistake counts as reviewed)', () => {
+    expect([tagged, ticked, untouched].map(t => matchesExtraFilters(t, f({ review: 'reviewed' })))).toEqual([true, true, false])
+    expect([tagged, ticked, untouched].map(t => matchesExtraFilters(t, f({ review: 'unreviewed' })))).toEqual([false, false, true])
   })
 })

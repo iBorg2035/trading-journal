@@ -3,9 +3,13 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Account } from './types'
 
 // The account the app is scoped to, kept in a cookie set by the sidebar switcher.
-// 'all' = every account combined.
+// 'all' = every account combined. 'lead' = every account combined, with trades a
+// copier mirrored onto several accounts counted once (lib/copies).
 export const ACCOUNT_COOKIE = 'tj_account'
-export type AccountSelection = string | 'all'
+export type AccountSelection = string | 'all' | 'lead'
+
+// Both combined views ('all' and 'lead') cover every account.
+export const isCombined = (sel: AccountSelection) => sel === 'all' || sel === 'lead'
 
 export async function loadAccounts(supabase: SupabaseClient, userId: string): Promise<Account[]> {
   const { data } = await supabase.from('accounts').select('*').eq('user_id', userId).order('sort_order').order('created_at')
@@ -16,19 +20,19 @@ export async function loadAccounts(supabase: SupabaseClient, userId: string): Pr
 // first active account, so a stale cookie never scopes the app to a deleted account.
 export async function getSelectedAccount(accounts: Account[]): Promise<AccountSelection> {
   const raw = (await cookies()).get(ACCOUNT_COOKIE)?.value
-  if (raw === 'all') return 'all'
+  if (raw === 'all' || raw === 'lead') return raw
   if (raw && accounts.some(a => a.id === raw)) return raw
   return accounts.find(a => a.status === 'active')?.id ?? accounts[0]?.id ?? 'all'
 }
 
 // Accounts a page should show: the selected one, or every account for 'all'.
 export function selectedAccounts(accounts: Account[], sel: AccountSelection): Account[] {
-  return sel === 'all' ? accounts : accounts.filter(a => a.id === sel)
+  return isCombined(sel) ? accounts : accounts.filter(a => a.id === sel)
 }
 
 // Restrict a trades query to the selected account (no-op for 'all').
 export function scopeToAccount<Q extends { eq: (col: string, val: string) => Q }>(q: Q, sel: AccountSelection): Q {
-  return sel === 'all' ? q : q.eq('account_id', sel)
+  return isCombined(sel) ? q : q.eq('account_id', sel)
 }
 
 // One call for server pages: accounts + the current selection.
@@ -42,5 +46,5 @@ export async function accountContext(supabase: SupabaseClient, userId: string) {
 // Filter object for a trades query: `.match(accountMatch(sel))` — empty (no filter)
 // for 'all', so trades not yet assigned to an account still show in the combined view.
 export function accountMatch(sel: AccountSelection): Record<string, string> {
-  return sel === 'all' ? {} : { account_id: sel }
+  return isCombined(sel) ? {} : { account_id: sel }
 }

@@ -104,6 +104,9 @@ export default function Sidebar({ email, accounts, selection }: { email: string;
                 {KIND_LABEL[a.kind] ?? a.kind} · {a.name}{a.status !== 'active' ? ` (${a.status})` : ''}
               </option>
             ))}
+            {/* Last, so the existing options keep their positions (automation picks
+                accounts here). Copy-traded fills counted once — lib/copies. */}
+            {accounts.length > 1 && <option value="lead">All accounts · copies once</option>}
           </select>
         </div>
       )}

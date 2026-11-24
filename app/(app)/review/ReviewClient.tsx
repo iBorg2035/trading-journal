@@ -2,6 +2,9 @@
 
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
+import { shiftDateISO } from '@/lib/risk'
+import { mondayOf } from '@/lib/weekly'
 import { ChevronLeft, ChevronRight, FileText } from 'lucide-react'
 import type { Trade, JournalEntry } from '@/lib/types'
 
@@ -214,6 +217,13 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
             </button>
           )
         })}
+        {/* Written weekly review (prompts + saved history) for the selected week, or
+            the current one. A chip week starts on Sunday (or the 1st); +1 day lands
+            inside its Monday-based trading week. */}
+        <Link href={activeWeek ? `/review/weekly?week=${mondayOf(shiftDateISO(activeWeek.from, 1))}` : '/review/weekly'}
+          className="ml-auto px-3 py-1.5 rounded-lg text-xs font-semibold" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text)' }}>
+          Weekly review →
+        </Link>
       </div>
 
       {trades.length === 0 ? (
