@@ -1,0 +1,83 @@
+import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { accountMatch } from '@/lib/accounts'
+import Header from '@/components/Header'
+import { collapseCopies } from '@/lib/copies'
+import { fetchAll } from '@/lib/supabase/fetchAll'
+import { serverCurrentTradingDate, shiftDateISO, tradingDate } from '@/lib/risk'
+import { isISODate, mondayOf } from '@/lib/weekly'
+import { REVIEW_MIGRATION } from '@/lib/mistakes'
+import type { Trade, WeeklyReview } from '@/lib/types'
+import WeeklyReviewClient, { type WeekTrade } from './WeeklyReviewClient'
+
+export default async function WeeklyReviewPage({ searchParams }: { searchParams: Promise<{ week?: string }> }) {
+  const params = await searchParams
+  const supabase = await getServerSupabase()
+  const user = await getUser()
+  const uid = user!.id
+  const { selection } = await getAccountContext(uid)
+
+  // The trading week in progress (ET, 18:00 rollover — so on Sunday evening it's
+  // already the new week). Any ?week= date snaps to its Monday; future weeks clamp.
+  const currentWeek = mondayOf(serverCurrentTradingDate())
+  const asked = isISODate(params.week) ? mondayOf(params.week) : currentWeek
+  const week = asked > currentWeek ? currentWeek : asked
+  const prevWeek = shiftDateISO(week, -7)
+  const weekEnd = shiftDateISO(week, 6)
+
+  // This week and last week, by trading day: from the evening before last week's
+  // Monday (its Sunday-evening open) through this week's Sunday. Paged (fetchAll):
+  // PostgREST caps each request at 1,000 rows; 'id' is the unique tiebreaker.
+  const [{ data: raw }, { data: reviews, error: reviewsError }] = await Promise.all([
+    fetchAll((from, to) => supabase
+      .from('trades')
+      .select('*')
+      .eq('user_id', uid).match(accountMatch(selection))
+      .not('net_pnl', 'is', null)
+      .gte('date', shiftDateISO(prevWeek, -1))
+      .lte('date', weekEnd)
+      .order('date', { ascending: true })
+      .order('time', { ascending: true, nullsFirst: true })
+      .order('created_at', { ascending: true })
+      .order('id')
+      .range(from, to), 20000),
+    supabase
+      .from('weekly_reviews')
+      .select('*')
+      .eq('user_id', uid)
+      .order('week_start', { ascending: false })
+      .limit(520),
+  ])
+
+  // Only the fields the page uses (select('*') keeps working before the Review
+  // columns exist; they're just undefined then).
+  const slim = (t: Trade): WeekTrade => ({
+    date: t.date, time: t.time, exit_time: t.exit_time, net_pnl: t.net_pnl, account_id: t.account_id,
+    mistakes: t.mistakes ?? null, followed_plan: t.followed_plan ?? null, reviewed: t.reviewed ?? false,
+  })
+  const inRange = (t: Trade, from: string, to: string) => { const d = tradingDate(t.date, t.time); return d >= from && d <= to }
+  // 'lead' view: copy-traded fills on other accounts counted once (lib/copies).
+  const trades = (selection === 'lead' ? collapseCopies((raw ?? []) as Trade[]) : (raw ?? []) as Trade[])
+
+  return (
+    <>
+      <Header title="Weekly Review" />
+      <div className="flex-1 overflow-y-auto p-4 lg:p-8">
+        {reviewsError && (
+          <div className="mb-4 px-4 py-3 rounded-lg text-sm" style={{ background: 'rgba(248,113,113,0.1)', border: '1px solid var(--red)', color: 'var(--red)' }}>
+            Could not load your weekly reviews: {reviewsError.message}. This usually means a database migration hasn&apos;t been run yet — check the Supabase SQL Editor for <code>{REVIEW_MIGRATION}</code>.
+          </div>
+        )}
+        <WeeklyReviewClient
+          key={week}
+          userId={uid}
+          week={week}
+          currentWeek={currentWeek}
+          thisWeek={trades.filter(t => inRange(t, week, weekEnd)).map(slim)}
+          lastWeek={trades.filter(t => inRange(t, prevWeek, shiftDateISO(week, -1))).map(slim)}
+          reviews={(reviews ?? []) as WeeklyReview[]}
+          loadError={!!reviewsError}
+        />
+      </div>
+    </>
+  )
+}

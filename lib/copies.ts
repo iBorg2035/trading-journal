@@ -1,0 +1,53 @@
+// Copy-traded fills: a trade copier mirrors one trade onto several accounts. In the
+// combined view each copy is its own row, so win rate, streaks and behavior stats
+// count one decision several times. collapseCopies keeps one row per copied trade.
+//
+// Copies are NOT identical rows: each account fills at its own price (a few ticks of
+// slippage) and a second or two apart. Two trades are copies when they're on
+// different accounts, same symbol and side, opened within COPY_WINDOW_SECONDS of
+// each other at prices within COPY_PRICE_TOLERANCE.
+
+export const COPY_WINDOW_SECONDS = 60
+export const COPY_PRICE_TOLERANCE = 0.001 // 0.1% of price (~27 points on MNQ at 27,000)
+
+export interface CopyCandidate {
+  date: string
+  time: string | null
+  symbol: string
+  side: string
+  entry_price: number
+  account_id?: string | null
+}
+
+function seconds(date: string, time: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(time)
+  const day = Date.parse(`${date}T00:00:00Z`)
+  if (!m || !Number.isFinite(day)) return null
+  return day / 1000 + Number(m[1]) * 3600 + Number(m[2]) * 60 + (m[3] ? Number(m[3]) : 0)
+}
+
+// One row per copied trade: the earliest-opened copy (usually the lead account's
+// fill), in the input's order. Trades without an entry time or account are never
+// merged — there's nothing to match them on.
+export function collapseCopies<T extends CopyCandidate>(trades: T[]): T[] {
+  const indexed = trades.map((t, i) => ({ t, i, at: t.time && t.account_id ? seconds(t.date, t.time) : null }))
+  const byTime = indexed.filter(x => x.at != null).sort((a, b) => (a.at as number) - (b.at as number) || a.i - b.i)
+  const drop = new Set<number>()
+  // Groups still inside the time window, each with its kept trade and the accounts in it.
+  let open: { keep: typeof indexed[number]; accounts: Set<string> }[] = []
+  for (const x of byTime) {
+    const at = x.at as number
+    open = open.filter(g => at - (g.keep.at as number) <= COPY_WINDOW_SECONDS)
+    const k = x.t
+    const group = open.find(g =>
+      g.keep.t.symbol === k.symbol && g.keep.t.side === k.side && !g.accounts.has(k.account_id as string)
+      && Math.abs(g.keep.t.entry_price - k.entry_price) <= g.keep.t.entry_price * COPY_PRICE_TOLERANCE)
+    if (group) {
+      drop.add(x.i)
+      group.accounts.add(k.account_id as string)
+    } else {
+      open.push({ keep: x, accounts: new Set([k.account_id as string]) })
+    }
+  }
+  return trades.filter((_, i) => !drop.has(i))
+}

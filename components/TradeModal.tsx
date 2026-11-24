@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import NotesField from '@/components/NotesField'
 import { SESSIONS, sessionFor } from '@/lib/sessions'
 import { EDGES } from '@/lib/edges'
+import { MISTAKES, REVIEW_MIGRATION, mistakeLabel, SUGGESTION_REASON } from '@/lib/mistakes'
 import { X, Trash2, AlertTriangle, Upload, Image as ImageIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { computePositionSize, localISO, FUTURES_POINT_VALUES, tradingDate, currentTradingDate } from '@/lib/risk'
@@ -61,6 +62,9 @@ interface Props {
   onSaved?: () => void
   trade?: Trade
   onDeleted?: () => void
+  // Mistake keys the trade's order suggests (lib/behavior suggestMistakes) — shown as
+  // one-click additions, never applied on their own.
+  suggestedMistakes?: string[]
 }
 
 const ASSET_TYPES: AssetType[] = ['options', 'futures', 'stocks', 'crypto', 'bets']
@@ -108,6 +112,9 @@ function defaultForm(trade?: Trade): TradeFormData {
       exit_reason: trade.exit_reason ?? '',
       playbook: trade.playbook ?? '',
       notes: trade.notes ?? '',
+      mistakes: trade.mistakes ?? [],
+      followed_plan: trade.followed_plan == null ? '' : trade.followed_plan ? 'yes' : 'no',
+      reviewed: trade.reviewed ?? false,
     }
   }
   const now = new Date()
@@ -144,6 +151,9 @@ function defaultForm(trade?: Trade): TradeFormData {
     exit_reason: '',
     playbook: '',
     notes: '',
+    mistakes: [],
+    followed_plan: '',
+    reviewed: false,
   }
 }
 
@@ -159,7 +169,7 @@ function computePnl(form: TradeFormData) {
   return { gross: parseFloat(gross.toFixed(2)), net: parseFloat((gross - fees).toFixed(2)) }
 }
 
-export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props) {
+export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggestedMistakes }: Props) {
   const [form, setForm] = useState<TradeFormData>(defaultForm(trade))
   // Open position = journaled at entry, no exit yet (NULL exit/P&L in the DB).
   // Closing later is just editing the trade and unticking this.
@@ -493,6 +503,13 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       playbook: form.playbook || null,
       notes: form.notes || null,
     }
+    // Review fields go in the payload only when set now or set before (so they can be
+    // cleared). Left untouched — always, for Grokbot and quick entries — they're
+    // omitted, so trades keep saving even before the migration adding the columns runs.
+    const followed = form.followed_plan === '' ? null : form.followed_plan === 'yes'
+    if (form.mistakes.length > 0 || (trade?.mistakes?.length ?? 0) > 0) payload.mistakes = form.mistakes.length > 0 ? form.mistakes : null
+    if (followed !== null || trade?.followed_plan != null) payload.followed_plan = followed
+    if (form.reviewed || trade?.reviewed) payload.reviewed = form.reviewed
     if (form.asset_type === 'options') {
       payload.option_type = form.option_type
       payload.strike = parseFloat(form.strike) || null
@@ -516,7 +533,14 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
       newTradeId = ins?.id ?? null
     }
 
-    if (err) { setError(err.message); setSaving(false); return }
+    if (err) {
+      const missingReviewCols = /mistakes|followed_plan|reviewed/.test(err.message) && /column|schema cache/i.test(err.message)
+      setError(missingReviewCols
+        ? `The Review fields need a one-time database update: run ${REVIEW_MIGRATION} in the Supabase SQL Editor. To save now, clear the Review section.`
+        : err.message)
+      setSaving(false)
+      return
+    }
 
     // Trade-tied screenshots carry their own `date` column (day-level journal views
     // filter by it) — if the trade's date just changed, they'd still point at the OLD
@@ -1080,6 +1104,67 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted }: Props
               </p>
               {shotError && <p className="text-xs" style={{ color: 'var(--red)' }}>{shotError}</p>}
             </div>
+          </div>
+
+          {/* Review — added AFTER every existing field, so the form's existing fields,
+              labels and order are unchanged (automation drives this form). */}
+          <div className="space-y-3" style={sectionStyle}>
+            <p style={labelStyle}>Review</p>
+            <div className="space-y-1">
+              <span id={`${titleId}-plan`} style={labelStyle}>Followed your plan?</span>
+              <div className="flex gap-1.5" role="group" aria-labelledby={`${titleId}-plan`}>
+                {([['yes', 'Yes'], ['no', 'No']] as const).map(([value, label]) => {
+                  const on = form.followed_plan === value
+                  const color = value === 'yes' ? 'var(--green)' : 'var(--red)'
+                  return (
+                    <button key={value} type="button" aria-pressed={on}
+                      onClick={() => setForm(f => ({ ...f, followed_plan: f.followed_plan === value ? '' : value }))}
+                      className="px-4 py-1 rounded-full text-xs transition-colors"
+                      style={{ background: on ? color : 'var(--bg)', color: on ? '#000' : 'var(--text-muted)', border: `1px solid ${on ? color : 'var(--border)'}` }}>
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+            <div className="space-y-1">
+              <span id={`${titleId}-mistakes`} style={labelStyle}>Mistakes</span>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby={`${titleId}-mistakes`}>
+                {MISTAKES.map(m => {
+                  const on = form.mistakes.includes(m.key)
+                  return (
+                    <button key={m.key} type="button" aria-pressed={on}
+                      onClick={() => setForm(f => ({ ...f, mistakes: on ? f.mistakes.filter(k => k !== m.key) : [...f.mistakes, m.key] }))}
+                      className="px-2.5 py-1 rounded-full text-xs transition-colors"
+                      style={{ background: on ? 'var(--red-bg)' : 'var(--bg)', color: on ? 'var(--red)' : 'var(--text-muted)', border: `1px solid ${on ? 'var(--red)' : 'var(--border)'}` }}>
+                      {m.label}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Tag what went wrong. Analytics adds up what each mistake costs you.</p>
+              {(() => {
+                const extra = (suggestedMistakes ?? []).filter(k => !form.mistakes.includes(k))
+                if (extra.length === 0) return null
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Suggested from your trade order:</span>
+                    {extra.map(k => (
+                      <button key={k} type="button" title={SUGGESTION_REASON[k]}
+                        onClick={() => setForm(f => (f.mistakes.includes(k) ? f : { ...f, mistakes: [...f.mistakes, k] }))}
+                        className="px-2.5 py-1 rounded-full text-xs"
+                        style={{ background: 'var(--bg)', color: 'var(--text)', border: '1px dashed var(--red)' }}>
+                        + {mistakeLabel(k)}
+                      </button>
+                    ))}
+                  </div>
+                )
+              })()}
+            </div>
+            <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
+              <input type="checkbox" checked={form.reviewed} onChange={e => { const v = e.target.checked; setForm(f => ({ ...f, reviewed: v })) }} />
+              Reviewed
+            </label>
           </div>
 
           {error && <p className="text-sm" style={{ color: 'var(--red)' }}>{error}</p>}

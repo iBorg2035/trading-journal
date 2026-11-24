@@ -1,3 +1,4 @@
+import { isCombined } from '@/lib/accounts'
 import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
 import Header from '@/components/Header'
 import { shiftDateISO, serverCurrentTradingDate } from '@/lib/risk'
@@ -11,7 +12,7 @@ export default async function PlanPage() {
   const uid = user!.id
   const { accounts, selection } = await getAccountContext(uid)
   // 'All accounts' shows every active account; otherwise just the selected one.
-  const shown = selection === 'all' ? accounts.filter(a => a.status === 'active') : accounts.filter(a => a.id === selection)
+  const shown = isCombined(selection) ? accounts.filter(a => a.status === 'active') : accounts.filter(a => a.id === selection)
   const shownIds = shown.map(a => a.id)
 
   // Trades from the history window, for "loosened after a red day" flags.

@@ -4,6 +4,7 @@ import Sidebar from '@/components/Sidebar'
 import RiskAlert from '@/components/RiskAlert'
 import ExpiryAlert from '@/components/ExpiryAlert'
 import MarketDataAlert, { loadMarketCapture } from '@/components/MarketDataAlert'
+import MarketCalendarAlert from '@/components/MarketCalendarAlert'
 import { getServerSupabase, getUser, getAccountContext, getRiskInputs } from '@/lib/session'
 
 // Only the auth check is awaited here, so the redirect stays a real HTTP redirect and
@@ -56,6 +57,7 @@ async function AppAlerts({ userId }: { userId: string }) {
       <MarketDataAlert status={marketCapture} />
       <ExpiryAlert accounts={accounts} />
       <RiskAlert accounts={risk} showNames={active.length > 1} />
+      <MarketCalendarAlert />
     </>
   )
 }

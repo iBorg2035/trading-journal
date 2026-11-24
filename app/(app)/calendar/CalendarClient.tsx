@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { tradingDate } from '@/lib/risk'
+import { holidayOn, eventsOn, holidayText, etTimeLabel } from '@/lib/marketCalendar'
 
 interface DayTrade { date: string; time: string | null; net_pnl: number; gross_pnl: number; fees: number }
 
@@ -122,6 +123,7 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick }: {
                     style={{ color: isToday ? '#000' : 'var(--text)', background: isToday ? 'var(--green)' : 'transparent', fontWeight: isToday ? 600 : 400 }}>
                     {cell.day}
                   </span>
+                  <MarketBadges date={dateStr} />
                   {dayData && (
                     <div className="mt-auto">
                       <p className="text-xs font-semibold" style={{ color: isWin ? 'var(--green)' : isLoss ? 'var(--red)' : 'var(--text)' }}>{fmt(dayData.net)}</p>
@@ -144,6 +146,30 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick }: {
           </div>
         )
       })}
+    </div>
+  )
+}
+
+// CME holiday / early close and FOMC-CPI-NFP markers for one day (lib/marketCalendar).
+function MarketBadges({ date }: { date: string }) {
+  const holiday = holidayOn(date)
+  const events = eventsOn(date)
+  if (!holiday && events.length === 0) return null
+  const badge = { fontSize: 10, lineHeight: '14px' }
+  return (
+    <div className="flex flex-wrap gap-1 mb-1">
+      {holiday && (
+        <span className="px-1.5 rounded" title={`${holiday.name}: ${holidayText(holiday)}`}
+          style={{ ...badge, background: 'rgba(250,204,21,0.15)', color: '#facc15' }}>
+          {holiday.close ? `Closes ${etTimeLabel(holiday.close).replace(' ET', '')}` : 'Closed'}
+        </span>
+      )}
+      {events.map(e => (
+        <span key={e.kind} className="px-1.5 rounded" title={`${e.name} at ${etTimeLabel(e.time)}`}
+          style={{ ...badge, background: 'rgba(96,165,250,0.15)', color: '#60a5fa' }}>
+          {e.kind}
+        </span>
+      ))}
     </div>
   )
 }

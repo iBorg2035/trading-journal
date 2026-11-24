@@ -9,7 +9,10 @@ import { useRouter } from 'next/navigation'
 import { isOpenTrade, type Trade, type AssetType, type Side } from '@/lib/types'
 import TradeModal from '@/components/TradeModal'
 import { SESSIONS, sessionLabel } from '@/lib/sessions'
-import { distinctValues, splitTags, matchesExtraFilters, sortRows, type SortDir, type SortValue } from '@/lib/tradeFilters'
+import { distinctValues, splitTags, matchesExtraFilters, sortRows, ANY_MISTAKE, NO_MISTAKE, type SortDir, type SortValue } from '@/lib/tradeFilters'
+import { MISTAKES, mistakeLabel, isReviewed, REVIEW_MIGRATION, SUGGESTION_REASON } from '@/lib/mistakes'
+import { suggestMistakes } from '@/lib/behavior'
+import { createClient } from '@/lib/supabase/client'
 
 export default function TradesClient({ trades, initialFrom = '', initialTo = '', accountNames }: { trades: Trade[], initialFrom?: string, initialTo?: string, accountNames?: Record<string, string> }) {
   const router = useRouter()
@@ -26,8 +29,14 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
   const [tag, setTag] = useState('')
   const [session, setSession] = useState('')
   const [search, setSearch] = useState('')
+  const [mistake, setMistake] = useState('')
+  const [review, setReview] = useState<'' | 'reviewed' | 'unreviewed'>('')
   // Column sort; null = the server's default order (newest first), unchanged.
   const [sort, setSort] = useState<{ key: string; dir: SortDir } | null>(null)
+  // Auto-tag: mistake tags suggested by trade order, applied only after confirming.
+  const [autoTagOpen, setAutoTagOpen] = useState(false)
+  const [autoTagging, setAutoTagging] = useState(false)
+  const [autoTagMsg, setAutoTagMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   // Dropdown options come from the loaded trades (case-insensitive de-dupe).
   const strategyOptions = useMemo(() => distinctValues(trades.map(t => t.strategy)), [trades])
@@ -35,10 +44,10 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
 
   function clearFilters() {
     setPeriod(null); setSymbol(''); setAssetType('All'); setSide('All'); setFromDate(''); setToDate('')
-    setStrategy(''); setTag(''); setSession(''); setSearch('')
+    setStrategy(''); setTag(''); setSession(''); setSearch(''); setMistake(''); setReview('')
   }
   const anyFilter = period !== null || symbol !== '' || assetType !== 'All' || side !== 'All' || fromDate !== '' || toDate !== ''
-    || strategy !== '' || tag !== '' || session !== '' || search !== ''
+    || strategy !== '' || tag !== '' || session !== '' || search !== '' || mistake !== '' || review !== ''
 
   const filtered = useMemo(() => {
     let t = [...trades]
@@ -49,12 +58,61 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
     if (assetType !== 'All') t = t.filter(x => x.asset_type === assetType)
     if (side !== 'All') t = t.filter(x => x.side === side)
     t = filterByDateRange(t, fromDate, toDate)
-    if (strategy || tag || session || search.trim()) {
-      const f = { strategy, tag, session, search }
+    if (strategy || tag || session || search.trim() || mistake || review) {
+      const f = { strategy, tag, session, search, mistake, review }
       t = t.filter(x => matchesExtraFilters(x, f))
     }
     return t
-  }, [trades, period, symbol, assetType, side, fromDate, toDate, strategy, tag, session, search])
+  }, [trades, period, symbol, assetType, side, fromDate, toDate, strategy, tag, session, search, mistake, review])
+
+  // Suggestions use EVERY loaded trade (a day's sequence doesn't depend on filters);
+  // the bulk action only touches the trades shown that haven't been reviewed yet.
+  const suggestions = useMemo(() => suggestMistakes(trades), [trades])
+  // The review columns come from a migration; select('*') rows lack them until it runs.
+  const reviewColumns = trades.length === 0 || 'mistakes' in trades[0]
+  const autoTagTargets = useMemo(
+    () => filtered.filter(t => suggestions.has(t.id) && !isReviewed(t)),
+    [filtered, suggestions],
+  )
+  const autoTagCounts = useMemo(() => {
+    const c = new Map<string, number>()
+    for (const t of autoTagTargets) for (const k of suggestions.get(t.id)!) c.set(k, (c.get(k) ?? 0) + 1)
+    return [...c.entries()]
+  }, [autoTagTargets, suggestions])
+
+  async function applyAutoTags() {
+    setAutoTagging(true)
+    setAutoTagMsg(null)
+    // One update per distinct tag set (at most a handful), ids chunked to keep URLs short.
+    const groups = new Map<string, string[]>()
+    for (const t of autoTagTargets) {
+      const tags = [...new Set([...(t.mistakes ?? []), ...suggestions.get(t.id)!])]
+      const k = tags.join(',')
+      groups.set(k, [...(groups.get(k) ?? []), t.id])
+    }
+    const supabase = createClient()
+    let done = 0
+    for (const [k, ids] of groups) {
+      for (let i = 0; i < ids.length; i += 200) {
+        const chunk = ids.slice(i, i + 200)
+        const { error } = await supabase.from('trades').update({ mistakes: k.split(',') }).in('id', chunk)
+        if (error) {
+          const missing = /mistakes/.test(error.message) && /column|schema cache/i.test(error.message)
+          setAutoTagMsg({ ok: false, text: missing
+            ? `The Review columns don't exist yet. Run ${REVIEW_MIGRATION} in the Supabase SQL Editor, then try again.`
+            : `Could not tag trades: ${error.message}${done ? ` (${done} were tagged before the error)` : ''}` })
+          setAutoTagging(false)
+          if (done) router.refresh()
+          return
+        }
+        done += chunk.length
+      }
+    }
+    setAutoTagging(false)
+    setAutoTagOpen(false)
+    setAutoTagMsg({ ok: true, text: `Tagged ${done} trade${done === 1 ? '' : 's'}. Open any of them to change its tags.` })
+    router.refresh()
+  }
 
   // Sortable columns: header label -> value to sort by. Nulls always sort last
   // (lib/tradeFilters.sortRows). The replay column ('') isn't sortable.
@@ -109,6 +167,8 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
       symbol.trim(), assetType !== 'All' ? assetType : '', side !== 'All' ? side : '',
       strategy ? `strategy ${strategy}` : '', tag ? `tag ${tag}` : '', session ? sessionLabel(session) : '',
       search.trim() ? `"${search.trim()}"` : '',
+      mistake === ANY_MISTAKE ? 'any mistake' : mistake === NO_MISTAKE ? 'no mistakes' : mistake ? mistakeLabel(mistake) : '',
+      review,
     ].filter(Boolean).join(', ')
     const text = [
       `Trades — ${range}${extra ? ` (${extra})` : ''}`,
@@ -212,6 +272,23 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
             <label htmlFor="trades-filter-search" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Search</label>
             <input id="trades-filter-search" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Notes, symbol, strategy, tags" className="px-3 py-1.5 text-sm w-56 max-w-full" style={inputStyle} />
           </div>
+          <div className="space-y-1.5">
+            <label htmlFor="trades-filter-mistake" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Mistake</label>
+            <select id="trades-filter-mistake" value={mistake} onChange={e => setMistake(e.target.value)} className="px-3 py-1.5 text-sm pr-8 max-w-48" style={selectStyle}>
+              <option value="">All</option>
+              <option value={ANY_MISTAKE}>Any mistake</option>
+              <option value={NO_MISTAKE}>No mistakes</option>
+              {MISTAKES.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="trades-filter-review" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Reviewed</label>
+            <select id="trades-filter-review" value={review} onChange={e => setReview(e.target.value as '' | 'reviewed' | 'unreviewed')} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
+              <option value="">All</option>
+              <option value="reviewed">Reviewed</option>
+              <option value="unreviewed">Not reviewed</option>
+            </select>
+          </div>
           {/* "Clear all filters", not "Clear filters": that exact text already belongs to
               the empty-state button, and automation that clicks by text must not see two. */}
           {anyFilter && (
@@ -221,6 +298,49 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
           )}
         </div>
       </div>
+
+      {/* Auto-tag mistakes suggested by trade order (after the filters, before stats). */}
+      {(autoTagTargets.length > 0 || autoTagMsg) && (
+        <div className="rounded-xl px-4 py-3 text-sm space-y-2" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          {autoTagTargets.length > 0 && !autoTagOpen && (
+            <div className="flex flex-wrap items-center gap-3">
+              <span style={{ color: 'var(--text-muted)' }}>
+                {autoTagTargets.length} unreviewed trade{autoTagTargets.length === 1 ? '' : 's'} shown look{autoTagTargets.length === 1 ? 's' : ''} like
+                {' '}{autoTagCounts.map(([k]) => mistakeLabel(k).toLowerCase()).join(', ')} from the order you took them.
+              </span>
+              <button type="button" onClick={() => { setAutoTagOpen(true); setAutoTagMsg(null) }}
+                className="px-3 py-1.5 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }}>
+                Auto-tag mistakes
+              </button>
+            </div>
+          )}
+          {autoTagOpen && (
+            <div className="space-y-2">
+              <ul className="space-y-0.5">
+                {autoTagCounts.map(([k, n]) => (
+                  <li key={k}><span className="font-semibold">{mistakeLabel(k)}</span> on {n} trade{n === 1 ? '' : 's'} <span style={{ color: 'var(--text-muted)' }}>— {SUGGESTION_REASON[k]}</span></li>
+                ))}
+              </ul>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                Adds these tags to the {autoTagTargets.length} unreviewed trade{autoTagTargets.length === 1 ? '' : 's'} shown (existing tags are kept).
+                Tagged trades count as reviewed in Analytics.
+                {!reviewColumns && <> The Review columns don&apos;t exist yet: run <code>{REVIEW_MIGRATION}</code> in the Supabase SQL Editor first.</>}
+              </p>
+              <div className="flex gap-2">
+                <button type="button" onClick={applyAutoTags} disabled={autoTagging || !reviewColumns}
+                  className="px-3 py-1.5 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+                  {autoTagging ? 'Tagging…' : `Tag ${autoTagTargets.length} trade${autoTagTargets.length === 1 ? '' : 's'}`}
+                </button>
+                <button type="button" onClick={() => setAutoTagOpen(false)} disabled={autoTagging}
+                  className="px-3 py-1.5 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+                  Not now
+                </button>
+              </div>
+            </div>
+          )}
+          {autoTagMsg && <p className="text-sm" style={{ color: autoTagMsg.ok ? 'var(--green)' : 'var(--red)' }}>{autoTagMsg.text}</p>}
+        </div>
+      )}
 
       {/* Stats row */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px rounded-xl overflow-hidden" style={{ border: '1px solid var(--border)' }}>
@@ -332,7 +452,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
       </div>
 
       {showModal && <TradeModal onClose={() => setShowModal(false)} onSaved={() => router.refresh()} />}
-      {editTrade && <TradeModal trade={editTrade} onClose={() => setEditTrade(null)} onSaved={() => { setEditTrade(null); router.refresh() }} onDeleted={() => { setEditTrade(null); router.refresh() }} />}
+      {editTrade && <TradeModal trade={editTrade} suggestedMistakes={suggestions.get(editTrade.id)} onClose={() => setEditTrade(null)} onSaved={() => { setEditTrade(null); router.refresh() }} onDeleted={() => { setEditTrade(null); router.refresh() }} />}
     </div>
   )
 }

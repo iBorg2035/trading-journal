@@ -20,6 +20,28 @@ export function normaliseKey(v: string | null | undefined): string {
 
 const r2 = (n: number) => Math.round(n * 100) / 100
 
+// Count / wins / win rate / net / average for a list of P&Ls — the same numbers a
+// BreakdownRow carries, for groupings breakdownBy can't express (sequences, mistakes).
+export interface Bucket {
+  count: number
+  wins: number
+  winRate: number    // 0..100, one decimal
+  netPnl: number
+  avgPnl: number
+}
+
+export function summarize(pnls: number[]): Bucket {
+  const count = pnls.length
+  const wins = pnls.filter(p => p > 0).length
+  const net = pnls.reduce((s, p) => s + p, 0)
+  return {
+    count, wins,
+    winRate: count ? Math.round((wins / count) * 1000) / 10 : 0,
+    netPnl: r2(net),
+    avgPnl: count ? r2(net / count) : 0,
+  }
+}
+
 // One row per distinct value of `get(trade)`, sorted by net P&L (best first). Trades
 // with no value go in a NONE_LABEL row. A win is net P&L > 0 (same as everywhere else).
 export function breakdownBy<T extends { net_pnl: number | null }>(trades: T[], get: (t: T) => string | null | undefined): BreakdownRow[] {

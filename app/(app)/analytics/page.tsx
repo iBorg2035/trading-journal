@@ -1,7 +1,9 @@
+import type { ComponentProps } from 'react'
 import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import AnalyticsClient from './AnalyticsClient'
+import { collapseCopies } from '@/lib/copies'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { loadRuleChecks } from '@/lib/ruleChecks'
 
@@ -15,9 +17,9 @@ export default async function AnalyticsPage() {
   // then restore chronological order for streak/equity math.
   // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare
   // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
-  const { data } = await fetchAll((from, to) => supabase
+  const load = (cols: string) => fetchAll((from, to) => supabase
     .from('trades')
-    .select('date, time, exit_time, net_pnl, gross_pnl, fees, asset_type, side, symbol, entry_price, exit_price, entry_qty, exit_qty, point_value, stop_loss, take_profit, mae_price, mfe_price, session, setup_tags, pretrade, exit_reason, playbook, emotion')
+    .select(cols)
     .eq('user_id', user!.id).match(accountMatch(selection))
     .not('net_pnl', 'is', null)
     .order('date', { ascending: false })
@@ -25,7 +27,16 @@ export default async function AnalyticsPage() {
     .order('created_at', { ascending: false })
     .order('id')
     .range(from, to), 5000)
-  const trades = data.reverse()
+  // account_id: Behavior Patterns keeps each account's trade sequence separate.
+  const BASE = 'date, time, exit_time, net_pnl, gross_pnl, fees, asset_type, side, symbol, entry_price, exit_price, entry_qty, exit_qty, point_value, stop_loss, take_profit, mae_price, mfe_price, session, setup_tags, pretrade, exit_reason, playbook, emotion, account_id'
+  let { data, error } = await load(`${BASE}, mistakes, followed_plan, reviewed`)
+  // Until the 2026-11-24 migration adds the Review columns, selecting them fails the
+  // whole query — load without them so Analytics still works (minus mistake stats).
+  if (error && /mistakes|followed_plan|reviewed/.test(error.message)) ({ data, error } = await load(BASE))
+  // A select built from a variable string can't be typed by supabase-js.
+  const rows = (data as unknown as ComponentProps<typeof AnalyticsClient>['trades']).reverse()
+  // 'lead' view: copy-traded fills on other accounts counted once (lib/copies).
+  const trades = selection === 'lead' ? collapseCopies(rows) : rows
   const { rules, days: ruleDays } = await loadRuleChecks(supabase, user!.id)
 
   return (

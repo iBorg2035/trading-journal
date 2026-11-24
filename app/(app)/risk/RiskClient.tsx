@@ -6,6 +6,7 @@ import { Shield, AlertTriangle, TrendingDown, Target, Settings as SettingsIcon, 
 import { Area, Line, ComposedChart, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
 import { computeAccountStatus, computePositionSize, DAILY_LOSS_WARN_PCT, FUTURES_POINT_VALUES, type RiskPayout, type RiskTrade } from '@/lib/risk'
 import type { AccountSettings } from '@/lib/types'
+import PassOdds, { type OddsSample } from '@/components/PassOdds'
 
 const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`
 const signed = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
@@ -18,7 +19,7 @@ function Bar({ pct, color }: { pct: number; color: string }) {
   )
 }
 
-export default function RiskClient({ trades, payouts = [], account, configured }: { trades: RiskTrade[]; payouts?: RiskPayout[]; account: AccountSettings; configured: boolean }) {
+export default function RiskClient({ trades, payouts = [], account, configured, odds }: { trades: RiskTrade[]; payouts?: RiskPayout[]; account: AccountSettings; configured: boolean; odds?: OddsSample }) {
   // Only the daily section depends on "today". Use a client-only flag (hydration-safe,
   // no setState-in-effect) so the local calendar day is the client's, not the server's
   // (UTC). On the server we compute against the epoch — date-independent figures
@@ -212,6 +213,17 @@ export default function RiskClient({ trades, payouts = [], account, configured }
             {status.trailingLocked && ' The floor has locked at your starting balance and no longer trails.'}
           </p>
         </div>
+      )}
+
+      {/* Pass / bust odds (Monte Carlo). After mount only: EOD balances settle on the
+          client's clock, and the odds text must match between server and client. */}
+      {odds && mounted && (status.hasTrailing || odds.profitTarget != null) && (
+        <PassOdds sample={odds} state={{
+          startingBalance: status.startingBalance, balance: status.balance, highWaterMark: status.highWaterMark,
+          totalPayouts: status.totalPayouts, drawdownFloor: status.drawdownFloor, cushion: status.cushion,
+          hasTrailing: status.hasTrailing, trailing: account.trailing_drawdown, locksAtInitial: account.trailing_locks_at_initial,
+          lockOffset: account.trailing_lock_offset ?? 0, intraday: account.trailing_mode !== 'eod',
+        }} />
       )}
 
       {/* Profit target */}

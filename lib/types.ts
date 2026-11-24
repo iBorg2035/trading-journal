@@ -53,6 +53,11 @@ export interface Trade {
   playbook: string | null
   notes: string | null
   created_at: string
+  // Per-trade review (lib/mistakes). Optional: absent until the 2026-11-24
+  // migration adds the columns.
+  mistakes?: string[] | null
+  followed_plan?: boolean | null
+  reviewed?: boolean
 }
 
 export interface AccountSettings {
@@ -213,6 +218,9 @@ export interface TradeFormData {
   exit_reason: string
   playbook: string
   notes: string
+  mistakes: string[]
+  followed_plan: '' | 'yes' | 'no'
+  reviewed: boolean
 }
 
 export interface PretradeCheck {
@@ -233,6 +241,19 @@ export interface NotebookEntry {
   id: string
   user_id: string
   note: string
+  created_at: string
+  updated_at: string
+}
+
+export interface WeeklyReview {
+  id: string
+  user_id: string
+  week_start: string // the week's Monday
+  went_well: string | null
+  didnt_work: string | null
+  lesson: string | null
+  rule_change: string | null
+  notes: string | null
   created_at: string
   updated_at: string
 }
