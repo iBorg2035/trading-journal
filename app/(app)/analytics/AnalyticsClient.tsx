@@ -21,6 +21,13 @@ import RulesAdherence from '@/components/RulesAdherence'
 import PretradeResults from '@/components/PretradeResults'
 import { computePretradeStats } from '@/lib/pretrade'
 import type { PretradeCheck } from '@/lib/types'
+import Link from 'next/link'
+import { GitCompareArrows } from 'lucide-react'
+import InsightsCard from '@/components/InsightsCard'
+import AiCoach from '@/components/AiCoach'
+import Combinations from '@/components/Combinations'
+import { computeInsights } from '@/lib/insights'
+import { ratingBreakdown } from '@/lib/rating'
 
 interface AnalyticsTrade {
   date: string
@@ -51,6 +58,7 @@ interface AnalyticsTrade {
   mistakes?: string[] | null
   followed_plan?: boolean | null
   reviewed?: boolean | null
+  rating?: number | null
 }
 
 const EMOTION_LABELS: Record<string, string> = { great: '😄 Great', good: '🙂 Good', neutral: '😐 Neutral', bad: '😔 Bad', terrible: '😣 Terrible' }
@@ -74,6 +82,19 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
   }, [allTrades, period, fromDate, toDate])
 
   const filtersActive = period !== null || fromDate !== '' || toDate !== ''
+  const insights = useMemo(() => computeInsights(trades), [trades])
+  // The AI coach reloads the range server-side: every filter here is a contiguous
+  // trading-day range, so first..last trading day of the trades shown is exactly them.
+  const coachRange = useMemo(() => {
+    let from = '', to = ''
+    for (const t of trades) {
+      const d = tradingDate(t.date, t.time)
+      if (!from || d < from) from = d
+      if (!to || d > to) to = d
+    }
+    return from ? { from, to } : null
+  }, [trades])
+  const byRating = useMemo(() => ratingBreakdown(trades), [trades])
 
   // Rules adherence follows the same date filters as every other stat on the page.
   const adherence = useMemo(() => {
@@ -366,6 +387,10 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
         <span className="text-xs ml-auto pb-2" style={{ color: 'var(--text-muted)' }}>
           {filtersActive ? `${trades.length} of ${allTrades.length} trades` : `${allTrades.length} trades · all time`}
         </span>
+        <Link href="/analytics/compare" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm"
+          style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+          <GitCompareArrows size={14} /> Compare ranges
+        </Link>
       </div>
     </div>
   )
@@ -416,6 +441,12 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
           </div>
         ))}
       </div>
+
+      {/* Coach insights for the range shown, biggest money first */}
+      <InsightsCard insights={insights}
+        subtitle={`${filtersActive ? 'This range' : 'All time'} · ranked by the money involved · computed from your trades, nothing is guessed`}>
+        {coachRange && <AiCoach key={`${coachRange.from}|${coachRange.to}`} from={coachRange.from} to={coachRange.to} />}
+      </InsightsCard>
 
       {/* Duration stats */}
       {durationStats && (
@@ -711,6 +742,13 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
       <PretradeResults stats={pretradeStats} />
 
       <RulesAdherence stats={adherence} hasRules={rules.length > 0} />
+
+      <Combinations trades={trades} />
+
+      {byRating.length > 0 && (
+        <BreakdownTable title="P&L by Rating" rows={byRating} valueHeader="Execution rating" compareTo={expectancy}
+          note="Your 1–5★ rating of how well each trade was executed. If good execution pays, the top rows should be the green ones." />
+      )}
     </div>
   )
 }

@@ -10,6 +10,11 @@ import { WEEKLY_PROMPTS, weekLabel, dayLabel, summarizeWeek, type WeeklyField } 
 import { computeBehavior, REENTRY_MINUTES, LATE_TRADE_NUMBER } from '@/lib/behavior'
 import { computeMistakeStats } from '@/lib/mistakes'
 import type { WeeklyReview } from '@/lib/types'
+import InsightsCard from '@/components/InsightsCard'
+import AiCoach from '@/components/AiCoach'
+import ShareImageButton from '@/components/ShareImageButton'
+import { computeInsights, topInsights } from '@/lib/insights'
+import { goalProgress, type Goal } from '@/lib/goals'
 
 export interface WeekTrade {
   date: string
@@ -20,6 +25,14 @@ export interface WeekTrade {
   mistakes: string[] | null
   followed_plan: boolean | null
   reviewed: boolean
+  side: string
+  symbol: string
+  session: string | null
+  fees: number | null
+  gross_pnl: number | null
+  playbook: string | null
+  emotion: string | null
+  rating: number | null
 }
 
 type Draft = Record<WeeklyField, string>
@@ -27,6 +40,7 @@ const fromReview = (r: WeeklyReview | null | undefined): Draft =>
   Object.fromEntries(WEEKLY_PROMPTS.map(p => [p.field, r?.[p.field] ?? ''])) as Draft
 
 const money = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+const dollars = (n: number) => `$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const pnlColor = (n: number) => (n > 0 ? 'var(--green)' : n < 0 ? 'var(--red)' : 'var(--text)')
 const card = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
 const muted = { color: 'var(--text-muted)' }
@@ -43,7 +57,7 @@ function Stat({ label, value, color, sub }: { label: string; value: string; colo
   )
 }
 
-export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek, lastWeek, reviews, loadError }: {
+export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek, lastWeek, reviews, loadError, weekGoal = null, today }: {
   userId: string
   week: string          // Monday of the week shown
   currentWeek: string   // Monday of the trading week in progress
@@ -51,6 +65,8 @@ export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek
   lastWeek: WeekTrade[]
   reviews: WeeklyReview[]
   loadError: boolean
+  weekGoal?: Goal | null
+  today?: string        // ET trading day (server), for the goal's pace this week
 }) {
   const supabase = useMemo(() => createClient(), [])
   const [list, setList] = useState(reviews)
@@ -70,6 +86,14 @@ export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek
   const mistakes = useMemo(() => computeMistakeStats(thisWeek), [thisWeek])
   const lastReview = list.find(r => r.week_start === shiftDateISO(week, -7))
   const isCurrent = week === currentWeek
+  // A single week has few trades, so groups of 3 count (the Dashboard uses 5).
+  const insights = useMemo(() => topInsights(computeInsights(thisWeek, { minTrades: 3 }), 3, 1), [thisWeek])
+  // Past weeks are judged on the whole week; the current one on its pace so far.
+  const goal = useMemo(() => {
+    if (!weekGoal) return null
+    const asOf = isCurrent && today ? today : shiftDateISO(week, 6)
+    return goalProgress(thisWeek, weekGoal, asOf)
+  }, [weekGoal, thisWeek, isCurrent, today, week])
 
   async function save() {
     if (savingRef.current || loadError) return
@@ -133,6 +157,7 @@ export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek
             ? <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: 'var(--green-bg)', color: 'var(--green)' }}>This week</span>
             : <Link href="/review/weekly" className="px-3 py-1.5 rounded-lg text-sm" style={{ ...card, color: 'var(--text-muted)' }}>This week</Link>}
           <Link href={`/review?month=${week.slice(0, 7)}`} className="text-sm underline" style={muted}>Monthly review</Link>
+          {s.count > 0 && <ShareImageButton trades={thisWeek} label={weekLabel(week)} buttonLabel="Share" />}
         </div>
         {isCurrent ? (
           <span aria-hidden="true" className={`${navBtn} opacity-30`} style={card}><ChevronRight size={18} /></span>
@@ -154,6 +179,25 @@ export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek
         <Stat label="Best day" value={s.bestDay ? money(s.bestDay.pnl) : '—'} color="var(--green)" sub={s.bestDay ? dayLabel(s.bestDay.date) : undefined} />
         <Stat label="Worst day" value={s.worstDay ? money(s.worstDay.pnl) : '—'} color="var(--red)" sub={s.worstDay ? dayLabel(s.worstDay.date) : undefined} />
       </div>
+
+      {/* The weekly goal (set on the Dashboard) against this week */}
+      {goal && (
+        <div className="rounded-xl px-5 py-4 text-sm flex flex-wrap items-baseline gap-x-4 gap-y-1" style={card}>
+          <span className="text-xs uppercase tracking-wider" style={muted}>Weekly goal</span>
+          {goal.target != null && <span>Target <b>{dollars(goal.target)}</b></span>}
+          {goal.lossLimit != null && <span>Max loss <b>{dollars(goal.lossLimit)}</b></span>}
+          <span className="font-semibold" style={{
+            color: goal.status === 'reached' || goal.status === 'on_pace' ? 'var(--green)'
+              : goal.status === 'limit_hit' ? 'var(--red)' : goal.status === 'behind' ? '#facc15' : 'var(--text-muted)',
+          }}>
+            {goal.status === 'reached' ? `Reached — ${money(goal.pnl)}`
+              : goal.status === 'limit_hit' ? `Max loss hit — ${money(goal.pnl)}`
+              : goal.status === 'on_pace' ? `On pace — ${money(goal.pnl)} so far`
+              : goal.status === 'behind' ? (isCurrent ? `Behind pace — ${money(goal.pnl)} so far` : `Missed by ${dollars(goal.target! - goal.pnl)}`)
+              : `${money(goal.pnl)} this week`}
+          </span>
+        </div>
+      )}
 
       {/* Patterns and mistakes this week — the raw material for the prompts below */}
       {s.count > 0 && (
@@ -177,6 +221,15 @@ export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek
             <li style={muted}>{mistakes.reviewed} of {mistakes.total} trades reviewed.</li>
           </ul>
         </div>
+      )}
+
+      {/* Insight of the week: the biggest leak, and what worked */}
+      {s.count > 0 && (
+        <InsightsCard insights={insights} title="Insight of the week"
+          subtitle="From this week's trades, biggest money first"
+          empty="Nothing stands out this week — not enough trades in any one pattern to call it.">
+          <AiCoach key={week} from={week} to={shiftDateISO(week, 6)} />
+        </InsightsCard>
       )}
 
       {/* Last week's commitment */}

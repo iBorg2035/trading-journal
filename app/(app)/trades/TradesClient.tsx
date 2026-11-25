@@ -9,7 +9,8 @@ import { useRouter } from 'next/navigation'
 import { isOpenTrade, type Trade, type AssetType, type Side } from '@/lib/types'
 import TradeModal from '@/components/TradeModal'
 import { SESSIONS, sessionLabel } from '@/lib/sessions'
-import { distinctValues, splitTags, matchesExtraFilters, sortRows, ANY_MISTAKE, NO_MISTAKE, type SortDir, type SortValue } from '@/lib/tradeFilters'
+import { distinctValues, splitTags, matchesExtraFilters, sortRows, ANY_MISTAKE, NO_MISTAKE, NO_RATING, type SortDir, type SortValue } from '@/lib/tradeFilters'
+import { RATING_HINTS, stars } from '@/lib/rating'
 import { MISTAKES, mistakeLabel, isReviewed, REVIEW_MIGRATION, SUGGESTION_REASON } from '@/lib/mistakes'
 import { suggestMistakes } from '@/lib/behavior'
 import { createClient } from '@/lib/supabase/client'
@@ -31,6 +32,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
   const [search, setSearch] = useState('')
   const [mistake, setMistake] = useState('')
   const [review, setReview] = useState<'' | 'reviewed' | 'unreviewed'>('')
+  const [rating, setRating] = useState('')
   // Column sort; null = the server's default order (newest first), unchanged.
   const [sort, setSort] = useState<{ key: string; dir: SortDir } | null>(null)
   // Auto-tag: mistake tags suggested by trade order, applied only after confirming.
@@ -44,10 +46,10 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
 
   function clearFilters() {
     setPeriod(null); setSymbol(''); setAssetType('All'); setSide('All'); setFromDate(''); setToDate('')
-    setStrategy(''); setTag(''); setSession(''); setSearch(''); setMistake(''); setReview('')
+    setStrategy(''); setTag(''); setSession(''); setSearch(''); setMistake(''); setReview(''); setRating('')
   }
   const anyFilter = period !== null || symbol !== '' || assetType !== 'All' || side !== 'All' || fromDate !== '' || toDate !== ''
-    || strategy !== '' || tag !== '' || session !== '' || search !== '' || mistake !== '' || review !== ''
+    || strategy !== '' || tag !== '' || session !== '' || search !== '' || mistake !== '' || review !== '' || rating !== ''
 
   const filtered = useMemo(() => {
     let t = [...trades]
@@ -58,12 +60,12 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
     if (assetType !== 'All') t = t.filter(x => x.asset_type === assetType)
     if (side !== 'All') t = t.filter(x => x.side === side)
     t = filterByDateRange(t, fromDate, toDate)
-    if (strategy || tag || session || search.trim() || mistake || review) {
-      const f = { strategy, tag, session, search, mistake, review }
+    if (strategy || tag || session || search.trim() || mistake || review || rating) {
+      const f = { strategy, tag, session, search, mistake, review, rating }
       t = t.filter(x => matchesExtraFilters(x, f))
     }
     return t
-  }, [trades, period, symbol, assetType, side, fromDate, toDate, strategy, tag, session, search, mistake, review])
+  }, [trades, period, symbol, assetType, side, fromDate, toDate, strategy, tag, session, search, mistake, review, rating])
 
   // Suggestions use EVERY loaded trade (a day's sequence doesn't depend on filters);
   // the bulk action only touches the trades shown that haven't been reviewed yet.
@@ -169,6 +171,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
       search.trim() ? `"${search.trim()}"` : '',
       mistake === ANY_MISTAKE ? 'any mistake' : mistake === NO_MISTAKE ? 'no mistakes' : mistake ? mistakeLabel(mistake) : '',
       review,
+      rating === NO_RATING ? 'unrated' : rating ? `${rating}★` : '',
     ].filter(Boolean).join(', ')
     const text = [
       `Trades — ${range}${extra ? ` (${extra})` : ''}`,
@@ -287,6 +290,14 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
               <option value="">All</option>
               <option value="reviewed">Reviewed</option>
               <option value="unreviewed">Not reviewed</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="trades-filter-rating" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Rating</label>
+            <select id="trades-filter-rating" value={rating} onChange={e => setRating(e.target.value)} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
+              <option value="">All</option>
+              {[5, 4, 3, 2, 1].map(n => <option key={n} value={String(n)}>{stars(n)} {RATING_HINTS[n]}</option>)}
+              <option value={NO_RATING}>Unrated</option>
             </select>
           </div>
           {/* "Clear all filters", not "Clear filters": that exact text already belongs to

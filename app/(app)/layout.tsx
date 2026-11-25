@@ -5,6 +5,7 @@ import RiskAlert from '@/components/RiskAlert'
 import ExpiryAlert from '@/components/ExpiryAlert'
 import MarketDataAlert, { loadMarketCapture } from '@/components/MarketDataAlert'
 import MarketCalendarAlert from '@/components/MarketCalendarAlert'
+import StaleJournalAlert from '@/components/StaleJournalAlert'
 import { getServerSupabase, getUser, getAccountContext, getRiskInputs } from '@/lib/session'
 
 // Only the auth check is awaited here, so the redirect stays a real HTTP redirect and
@@ -58,6 +59,8 @@ async function AppAlerts({ userId }: { userId: string }) {
       <ExpiryAlert accounts={accounts} />
       <RiskAlert accounts={risk} showNames={active.length > 1} />
       <MarketCalendarAlert />
+      {/* Reuses the risk inputs already loaded above — no extra queries. */}
+      <StaleJournalAlert accounts={risk.map(r => ({ id: r.account.id, name: r.account.name, trades: r.trades }))} />
     </>
   )
 }

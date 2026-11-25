@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { FUTURES_POINT_VALUES } from '@/lib/risk'
 import { parseCSV } from '@/lib/csv'
 import { zonedToET, futuresRoot, isSyncFuturesExport } from '@/lib/importFormat'
+import { parseRating, RATING_MIGRATION } from '@/lib/rating'
 
 interface ParsedRow {
   line: number // original CSV line number, for actionable error messages
@@ -33,6 +34,7 @@ interface ParsedRow {
   notes: string | null
   mae_price: number | null
   mfe_price: number | null
+  rating: number | null
 }
 
 interface ParseResult {
@@ -76,6 +78,7 @@ export function normalize(headers: string[]): Map<string, number> {
     emotion: ['emotion', 'mood'],
     exit_reason: ['exit_reason', 'exitreason', 'reason'],
     playbook: ['playbook'],
+    rating: ['rating', 'trade_rating', 'stars'],
     notes: ['notes', 'note', 'comment', 'comments'],
     net_pnl: ['net_pnl', 'netpnl', 'pnl', 'net_p&l', 'net p&l', 'profit', 'net'],
     gross_pnl: ['gross_pnl', 'grosspnl', 'gross_p&l', 'gross p&l', 'gross'],
@@ -377,7 +380,10 @@ export function parseRows(csvRows: string[][], headerMap: Map<string, number>): 
       notes: get(row, 'notes') || null,
       mae_price: num(get(row, 'mae_price')),
       mfe_price: num(get(row, 'mfe_price')),
+      rating: parseRating(get(row, 'rating')),
     }
+    const rawRating = get(row, 'rating')
+    if (rawRating && parsedRow.rating == null) warnings.push(`Row ${lineNum}: rating "${rawRating}" isn't 1–5 — left blank`)
 
     // MAE/MFE are PRICES reached, not points/dollars — a points value (e.g. "20" on a
     // 24,600 entry) computes a five-figure fake excursion. Futures never move 25% in a
@@ -574,12 +580,15 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
     const payloads = importRows.map(row => {
       const { gross, net } = computePnl(row)
       // Strip the CSV line number — it's for error reporting, not a trades column.
-      const { line: _line, ...cols } = row
+      // Rating goes in only when the file has one: the column comes from a migration,
+      // and sending rating: null for every row would fail imports until it's run.
+      const { line: _line, rating, ...cols } = row
       void _line
       return {
         user_id: user.id,
         account_id: accountId || null,
         ...cols,
+        ...(rating != null ? { rating } : {}),
         gross_pnl: gross,
         net_pnl: net,
       }
@@ -608,7 +617,10 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
             ? ` WARNING: ${insertedIds.length} rows were already imported and could not be removed — do NOT re-import the full file.`
             : ` The ${insertedIds.length} rows imported before the error were removed — fix the file and re-import it whole.`
         }
-        setError(`Import failed in CSV lines ${fromLine}–${toLine}: ${err.message}.${rollbackNote}`)
+        const ratingCol = /rating/.test(err.message) && /column|schema cache/i.test(err.message)
+        setError(ratingCol
+          ? `This file has trade ratings, which need a one-time database update: run ${RATING_MIGRATION} in the Supabase SQL Editor, then import again.${rollbackNote}`
+          : `Import failed in CSV lines ${fromLine}–${toLine}: ${err.message}.${rollbackNote}`)
         setImporting(false)
         return
       }

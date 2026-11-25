@@ -5,8 +5,14 @@ import { BarChart2 } from 'lucide-react'
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import TradeModal from '@/components/TradeModal'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { PERIODS, filterByPeriod, filterByDateRange, type Period } from '@/lib/periods'
 import { tradingDate } from '@/lib/risk'
+import GoalsCard from '@/components/GoalsCard'
+import InsightsCard from '@/components/InsightsCard'
+import ShareImageButton from '@/components/ShareImageButton'
+import { computeInsights, topInsights } from '@/lib/insights'
+import type { Goal, GoalPeriod } from '@/lib/goals'
 
 interface DashboardTrade {
   id: string
@@ -23,7 +29,26 @@ interface DashboardTrade {
   exit_qty: number
   point_value: number
   created_at: string
+  account_id: string | null
+  exit_time: string | null
+  session: string | null
+  playbook: string | null
+  emotion: string | null
+  // From later migrations — absent until they run.
+  mistakes?: string[] | null
+  followed_plan?: boolean | null
+  rating?: number | null
 }
+
+export interface DashboardGoals {
+  scope: string
+  scopeLabel: string
+  initial: Partial<Record<GoalPeriod, Goal>>
+  unavailable: boolean
+  error: string | null
+}
+
+const PERIOD_LABEL: Record<Period, string> = { Today: 'Today', Week: 'This week', Month: 'This month', YTD: 'Year to date' }
 
 function StatCard({ label, value, sub, color }: { label: string; value: string; sub?: string; color?: string }) {
   const defaultColor = value.startsWith('+') ? 'var(--green)' : value.startsWith('-') ? 'var(--red)' : 'var(--text)'
@@ -36,7 +61,12 @@ function StatCard({ label, value, sub, color }: { label: string; value: string; 
   )
 }
 
-export default function DashboardClient({ trades: allTrades }: { trades: DashboardTrade[] }) {
+export default function DashboardClient({ trades: allTrades, userId, goals, today }: {
+  trades: DashboardTrade[]
+  userId?: string
+  goals?: DashboardGoals
+  today?: string // ET trading day from the server (hydration-safe goal progress)
+}) {
   const [showModal, setShowModal] = useState(false)
   const [period, setPeriod] = useState<Period | null>(null)
   const [fromDate, setFromDate] = useState('')
@@ -52,6 +82,12 @@ export default function DashboardClient({ trades: allTrades }: { trades: Dashboa
     return t
   }, [allTrades, period, fromDate, toDate])
   const filtersActive = period !== null || fromDate !== '' || toDate !== ''
+  // What the filtered view covers, in words (share image + insights subtitle).
+  const rangeLabel = [
+    period ? PERIOD_LABEL[period] : '',
+    fromDate || toDate ? `${fromDate || '…'} – ${toDate || '…'}` : '',
+  ].filter(Boolean).join(', ') || 'All time'
+  const insights = useMemo(() => topInsights(computeInsights(trades)), [trades])
 
   const netPnl = trades.reduce((s, t) => s + (t.net_pnl ?? 0), 0)
   const grossPnl = trades.reduce((s, t) => s + (t.gross_pnl ?? 0), 0)
@@ -179,6 +215,7 @@ export default function DashboardClient({ trades: allTrades }: { trades: Dashboa
         <span className="text-xs ml-auto pb-2" style={{ color: 'var(--text-muted)' }}>
           {filtersActive ? `${trades.length} of ${allTrades.length} trades` : `${allTrades.length} trades · all time`}
         </span>
+        {trades.length > 0 && <ShareImageButton trades={trades} label={rangeLabel} />}
       </div>
     </div>
   )
@@ -252,6 +289,20 @@ export default function DashboardClient({ trades: allTrades }: { trades: Dashboa
           color="var(--text)"
         />
         <StatCard label="Max Drawdown" value={`-$${maxDrawdown.toFixed(2)}`} color="var(--red)" />
+      </div>
+
+      {/* Goals (this week / month, whatever the filter) and the coach's top insights
+          for the range shown. */}
+      <div className="grid gap-4 lg:grid-cols-2 items-start">
+        {goals && userId && today && (
+          goals.error
+            ? <div className="rounded-xl p-6 text-sm" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--red)' }}>Could not load your goals: {goals.error}</div>
+            : <GoalsCard userId={userId} scope={goals.scope} scopeLabel={goals.scopeLabel} initialGoals={goals.initial}
+                trades={allTrades} today={today} unavailable={goals.unavailable} />
+        )}
+        <InsightsCard insights={insights} subtitle={`${rangeLabel} · biggest money first`}>
+          <Link href="/analytics" className="inline-block text-xs underline mt-4" style={{ color: 'var(--text-muted)' }}>All insights and combinations in Analytics</Link>
+        </InsightsCard>
       </div>
 
       {/* Equity curve */}

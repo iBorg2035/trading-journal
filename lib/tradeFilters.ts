@@ -25,12 +25,14 @@ export interface ExtraFilters {
   search: string    // '' = any; case-insensitive substring of notes/symbol/strategy/tags
   mistake?: string  // '' = any; ANY_MISTAKE / NO_MISTAKE, or one mistake key
   review?: '' | 'reviewed' | 'unreviewed'
+  rating?: string   // '' = any; '1'–'5' exact stars, or NO_RATING
 }
 
 export const ANY_MISTAKE = '__any'
 export const NO_MISTAKE = '__none'
+export const NO_RATING = '__unrated'
 
-type FilterableTrade = { strategy: string | null; setup_tags: string | null; session: string | null; notes: string | null; symbol: string } & ReviewFields
+type FilterableTrade = { strategy: string | null; setup_tags: string | null; session: string | null; notes: string | null; symbol: string; rating?: number | null } & ReviewFields
 
 export function matchesExtraFilters(t: FilterableTrade, f: ExtraFilters): boolean {
   if (f.strategy && normaliseKey(t.strategy) !== normaliseKey(f.strategy)) return false
@@ -44,6 +46,8 @@ export function matchesExtraFilters(t: FilterableTrade, f: ExtraFilters): boolea
   else if (f.mistake && !(t.mistakes ?? []).includes(f.mistake)) return false
   if (f.review === 'reviewed' && !isReviewed(t)) return false
   if (f.review === 'unreviewed' && isReviewed(t)) return false
+  if (f.rating === NO_RATING) { if (t.rating != null) return false }
+  else if (f.rating && t.rating !== Number(f.rating)) return false
   const q = f.search.trim().toLowerCase()
   if (q) {
     const hay = [t.notes, t.symbol, t.strategy, t.setup_tags].map(s => (s ?? '').toLowerCase())

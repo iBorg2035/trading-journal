@@ -1,20 +1,23 @@
+import type { ComponentProps } from 'react'
 import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import DashboardClient from './DashboardClient'
 import { collapseCopies } from '@/lib/copies'
 import { fetchAll } from '@/lib/supabase/fetchAll'
+import { serverCurrentTradingDate } from '@/lib/risk'
+import { goalsByPeriod, isMissingGoalsTable } from '@/lib/goals'
 
 export default async function DashboardPage() {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const { selection } = await getAccountContext(user!.id)
+  const { accounts, selection } = await getAccountContext(user!.id)
 
   // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare
   // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
-  const { data: trades } = await fetchAll((from, to) => supabase
+  const load = (cols: string) => fetchAll((from, to) => supabase
     .from('trades')
-    .select('date, time, symbol, asset_type, side, net_pnl, gross_pnl, fees, id, entry_price, stop_loss, exit_qty, point_value, created_at, account_id')
+    .select(cols)
     .eq('user_id', user!.id).match(accountMatch(selection))
     .not('net_pnl', 'is', null)
     .order('date', { ascending: false })
@@ -22,15 +25,44 @@ export default async function DashboardPage() {
     .order('created_at', { ascending: false })
     .order('id')
     .range(from, to), 5000)
+  // exit_time onward feed the coach insights (hold times, sessions, your own tags).
+  const BASE = 'date, time, symbol, asset_type, side, net_pnl, gross_pnl, fees, id, entry_price, stop_loss, exit_qty, point_value, created_at, account_id, exit_time, session, playbook, emotion'
+  const [tradesRes, goalsRes] = await Promise.all([
+    (async () => {
+      let res = await load(`${BASE}, mistakes, followed_plan, rating`)
+      // Columns from later migrations: drop what isn't there yet rather than failing.
+      if (res.error && /rating/.test(res.error.message)) res = await load(`${BASE}, mistakes, followed_plan`)
+      if (res.error && /mistakes|followed_plan/.test(res.error.message)) res = await load(BASE)
+      return res
+    })(),
+    supabase.from('trading_goals').select('period, profit_target, loss_limit').eq('user_id', user!.id).eq('scope', selection),
+  ])
+  // A select built from a variable string can't be typed by supabase-js.
+  const trades = (tradesRes.data ?? []) as unknown as ComponentProps<typeof DashboardClient>['trades']
+  const goalsMissing = isMissingGoalsTable(goalsRes.error?.message)
+  const scopeLabel = selection === 'all' ? 'All accounts'
+    : selection === 'lead' ? 'All accounts · copies once'
+    : accounts.find(a => a.id === selection)?.name ?? 'This account'
 
   return (
     <>
       <Header title="Dashboard" />
       <div className="flex-1 overflow-y-auto p-4 lg:p-8">
-        {(trades?.length ?? 0) === 5000 && (
+        {trades.length === 5000 && (
           <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>Showing your most recent 5,000 trades.</p>
         )}
-        <DashboardClient trades={selection === 'lead' ? collapseCopies(trades ?? []) : trades ?? []} />
+        <DashboardClient
+          trades={selection === 'lead' ? collapseCopies(trades) : trades}
+          userId={user!.id}
+          goals={{
+            scope: selection,
+            scopeLabel,
+            initial: goalsRes.error ? {} : goalsByPeriod(goalsRes.data ?? []),
+            unavailable: goalsMissing,
+            error: goalsRes.error && !goalsMissing ? goalsRes.error.message : null,
+          }}
+          today={serverCurrentTradingDate()}
+        />
       </div>
     </>
   )
