@@ -6,6 +6,7 @@ import { fetchAll } from '@/lib/supabase/fetchAll'
 import { serverCurrentTradingDate, shiftDateISO, tradingDate } from '@/lib/risk'
 import { isISODate, mondayOf } from '@/lib/weekly'
 import { REVIEW_MIGRATION } from '@/lib/mistakes'
+import { goalsByPeriod } from '@/lib/goals'
 import type { Trade, WeeklyReview } from '@/lib/types'
 import WeeklyReviewClient, { type WeekTrade } from './WeeklyReviewClient'
 
@@ -27,7 +28,7 @@ export default async function WeeklyReviewPage({ searchParams }: { searchParams:
   // This week and last week, by trading day: from the evening before last week's
   // Monday (its Sunday-evening open) through this week's Sunday. Paged (fetchAll):
   // PostgREST caps each request at 1,000 rows; 'id' is the unique tiebreaker.
-  const [{ data: raw }, { data: reviews, error: reviewsError }] = await Promise.all([
+  const [{ data: raw }, { data: reviews, error: reviewsError }, { data: goalRows }] = await Promise.all([
     fetchAll((from, to) => supabase
       .from('trades')
       .select('*')
@@ -46,6 +47,14 @@ export default async function WeeklyReviewPage({ searchParams }: { searchParams:
       .eq('user_id', uid)
       .order('week_start', { ascending: false })
       .limit(520),
+    // The weekly goal for this account view (none until the goals migration runs —
+    // the Dashboard explains that, so an error here just means "no goal").
+    supabase
+      .from('trading_goals')
+      .select('period, profit_target, loss_limit')
+      .eq('user_id', uid)
+      .eq('scope', selection)
+      .eq('period', 'week'),
   ])
 
   // Only the fields the page uses (select('*') keeps working before the Review
@@ -53,6 +62,9 @@ export default async function WeeklyReviewPage({ searchParams }: { searchParams:
   const slim = (t: Trade): WeekTrade => ({
     date: t.date, time: t.time, exit_time: t.exit_time, net_pnl: t.net_pnl, account_id: t.account_id,
     mistakes: t.mistakes ?? null, followed_plan: t.followed_plan ?? null, reviewed: t.reviewed ?? false,
+    // For the insight of the week and the share image.
+    side: t.side, symbol: t.symbol, session: t.session, fees: t.fees, gross_pnl: t.gross_pnl,
+    playbook: t.playbook, emotion: t.emotion, rating: t.rating ?? null,
   })
   const inRange = (t: Trade, from: string, to: string) => { const d = tradingDate(t.date, t.time); return d >= from && d <= to }
   // 'lead' view: copy-traded fills on other accounts counted once (lib/copies).
@@ -76,6 +88,8 @@ export default async function WeeklyReviewPage({ searchParams }: { searchParams:
           lastWeek={trades.filter(t => inRange(t, prevWeek, shiftDateISO(week, -1))).map(slim)}
           reviews={(reviews ?? []) as WeeklyReview[]}
           loadError={!!reviewsError}
+          weekGoal={goalsByPeriod(goalRows ?? []).week ?? null}
+          today={serverCurrentTradingDate()}
         />
       </div>
     </>

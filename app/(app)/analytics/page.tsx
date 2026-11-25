@@ -29,9 +29,10 @@ export default async function AnalyticsPage() {
     .range(from, to), 5000)
   // account_id: Behavior Patterns keeps each account's trade sequence separate.
   const BASE = 'date, time, exit_time, net_pnl, gross_pnl, fees, asset_type, side, symbol, entry_price, exit_price, entry_qty, exit_qty, point_value, stop_loss, take_profit, mae_price, mfe_price, session, setup_tags, pretrade, exit_reason, playbook, emotion, account_id'
-  let { data, error } = await load(`${BASE}, mistakes, followed_plan, reviewed`)
-  // Until the 2026-11-24 migration adds the Review columns, selecting them fails the
-  // whole query — load without them so Analytics still works (minus mistake stats).
+  let { data, error } = await load(`${BASE}, mistakes, followed_plan, reviewed, rating`)
+  // Until the 2026-11-24 migrations add the Review and rating columns, selecting them
+  // fails the whole query — drop what's missing so Analytics still works without it.
+  if (error && /rating/.test(error.message)) ({ data, error } = await load(`${BASE}, mistakes, followed_plan, reviewed`))
   if (error && /mistakes|followed_plan|reviewed/.test(error.message)) ({ data, error } = await load(BASE))
   // A select built from a variable string can't be typed by supabase-js.
   const rows = (data as unknown as ComponentProps<typeof AnalyticsClient>['trades']).reverse()

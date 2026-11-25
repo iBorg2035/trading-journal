@@ -58,6 +58,9 @@ export interface Trade {
   mistakes?: string[] | null
   followed_plan?: boolean | null
   reviewed?: boolean
+  // 1–5 execution rating (lib/rating). Optional: absent until the 2026-11-24 rating
+  // and goals migration adds the column.
+  rating?: number | null
 }
 
 export interface AccountSettings {
@@ -221,6 +224,7 @@ export interface TradeFormData {
   mistakes: string[]
   followed_plan: '' | 'yes' | 'no'
   reviewed: boolean
+  rating: number | null
 }
 
 export interface PretradeCheck {

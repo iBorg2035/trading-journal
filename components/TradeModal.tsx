@@ -5,6 +5,7 @@ import NotesField from '@/components/NotesField'
 import { SESSIONS, sessionFor } from '@/lib/sessions'
 import { EDGES } from '@/lib/edges'
 import { MISTAKES, REVIEW_MIGRATION, mistakeLabel, SUGGESTION_REASON } from '@/lib/mistakes'
+import { RATING_HINTS, RATING_MIGRATION } from '@/lib/rating'
 import { X, Trash2, AlertTriangle, Upload, Image as ImageIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { computePositionSize, localISO, FUTURES_POINT_VALUES, tradingDate, currentTradingDate } from '@/lib/risk'
@@ -115,6 +116,7 @@ function defaultForm(trade?: Trade): TradeFormData {
       mistakes: trade.mistakes ?? [],
       followed_plan: trade.followed_plan == null ? '' : trade.followed_plan ? 'yes' : 'no',
       reviewed: trade.reviewed ?? false,
+      rating: trade.rating ?? null,
     }
   }
   const now = new Date()
@@ -154,6 +156,7 @@ function defaultForm(trade?: Trade): TradeFormData {
     mistakes: [],
     followed_plan: '',
     reviewed: false,
+    rating: null,
   }
 }
 
@@ -510,6 +513,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
     if (form.mistakes.length > 0 || (trade?.mistakes?.length ?? 0) > 0) payload.mistakes = form.mistakes.length > 0 ? form.mistakes : null
     if (followed !== null || trade?.followed_plan != null) payload.followed_plan = followed
     if (form.reviewed || trade?.reviewed) payload.reviewed = form.reviewed
+    if (form.rating != null || trade?.rating != null) payload.rating = form.rating
     if (form.asset_type === 'options') {
       payload.option_type = form.option_type
       payload.strike = parseFloat(form.strike) || null
@@ -534,8 +538,12 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
     }
 
     if (err) {
-      const missingReviewCols = /mistakes|followed_plan|reviewed/.test(err.message) && /column|schema cache/i.test(err.message)
-      setError(missingReviewCols
+      const missingCol = /column|schema cache/i.test(err.message)
+      const missingReviewCols = missingCol && /mistakes|followed_plan|reviewed/.test(err.message)
+      const missingRating = missingCol && /rating/.test(err.message)
+      setError(missingRating
+        ? `The rating needs a one-time database update: run ${RATING_MIGRATION} in the Supabase SQL Editor. To save now, clear the rating.`
+        : missingReviewCols
         ? `The Review fields need a one-time database update: run ${REVIEW_MIGRATION} in the Supabase SQL Editor. To save now, clear the Review section.`
         : err.message)
       setSaving(false)
@@ -1165,6 +1173,26 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
               <input type="checkbox" checked={form.reviewed} onChange={e => { const v = e.target.checked; setForm(f => ({ ...f, reviewed: v })) }} />
               Reviewed
             </label>
+            <div className="space-y-1">
+              <span id={`${titleId}-rating`} style={labelStyle}>Execution rating</span>
+              <div className="flex flex-wrap items-center gap-1" role="group" aria-labelledby={`${titleId}-rating`}>
+                {[1, 2, 3, 4, 5].map(n => {
+                  const on = form.rating != null && n <= form.rating
+                  return (
+                    <button key={n} type="button" aria-pressed={form.rating === n} aria-label={`${n} star${n === 1 ? '' : 's'}: ${RATING_HINTS[n]}`}
+                      title={RATING_HINTS[n]}
+                      onClick={() => setForm(f => ({ ...f, rating: f.rating === n ? null : n }))}
+                      className="w-8 h-8 rounded-lg text-lg leading-none"
+                      style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: on ? '#facc15' : 'var(--text-muted)' }}>
+                      {on ? '★' : '☆'}
+                    </button>
+                  )
+                })}
+                <span className="text-xs ml-1" style={{ color: 'var(--text-muted)' }}>
+                  {form.rating != null ? RATING_HINTS[form.rating] : 'How well you executed — not the result'}
+                </span>
+              </div>
+            </div>
           </div>
 
           {error && <p className="text-sm" style={{ color: 'var(--red)' }}>{error}</p>}
