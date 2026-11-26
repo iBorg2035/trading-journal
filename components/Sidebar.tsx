@@ -31,6 +31,12 @@ const nav = [
 type SidebarAccount = { id: string; name: string; kind: string; status: string }
 
 const KIND_LABEL: Record<string, string> = { performance: 'PA', evaluation: 'Eval', personal: 'Personal' }
+const retired = (status: string) => status === 'failed' || status === 'closed'
+const option = (a: SidebarAccount) => (
+  <option key={a.id} value={a.id}>
+    {KIND_LABEL[a.kind] ?? a.kind} · {a.name}{a.status !== 'active' ? ` (${a.status})` : ''}
+  </option>
+)
 
 export default function Sidebar({ email, accounts, selection }: { email: string; accounts: SidebarAccount[]; selection: string }) {
   const pathname = usePathname()
@@ -99,14 +105,14 @@ export default function Sidebar({ email, accounts, selection }: { email: string;
             className="w-full mt-1 px-2 py-1.5 text-sm rounded-lg"
             style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }}>
             {accounts.length > 1 && <option value="all">All accounts</option>}
-            {accounts.map(a => (
-              <option key={a.id} value={a.id}>
-                {KIND_LABEL[a.kind] ?? a.kind} · {a.name}{a.status !== 'active' ? ` (${a.status})` : ''}
-              </option>
-            ))}
+            {accounts.filter(a => !retired(a.status)).map(option)}
             {/* Last, so the existing options keep their positions (automation picks
                 accounts here). Copy-traded fills counted once — lib/copies. */}
             {accounts.length > 1 && <option value="lead">All accounts · copies once</option>}
+            {/* Failed (breached) and closed accounts, still viewable, kept out of the way. */}
+            {accounts.some(a => retired(a.status)) && (
+              <optgroup label="Failed & closed">{accounts.filter(a => retired(a.status)).map(option)}</optgroup>
+            )}
           </select>
         </div>
       )}
