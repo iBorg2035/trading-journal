@@ -2,13 +2,17 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Plus } from 'lucide-react'
+import { Plus, ChevronDown, ChevronRight, Archive } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import type { Account } from '@/lib/types'
 import SettingsClient from './SettingsClient'
 
 const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
 const labelStyle = { color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }
+
+// Failed (breached) and closed accounts move into their own collapsed section, so the
+// main list is only accounts you still trade. Setting Status back to Active moves one back.
+export const isRetired = (status: string) => status === 'failed' || status === 'closed'
 
 // Settings page shell: user identity, an account picker, and "add account".
 // The per-account editor (SettingsClient) is keyed by account id so switching
@@ -25,6 +29,10 @@ export default function AccountsSettings({ email, userId, accounts, initialId }:
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState('')
   const selected = accounts.find(a => a.id === selectedId) ?? accounts[0] ?? null
+  const current = accounts.filter(a => !isRetired(a.status))
+  const retired = accounts.filter(a => isRetired(a.status))
+  // Open when the account being edited is in it, so the highlighted chip is visible.
+  const [showRetired, setShowRetired] = useState(() => !!selected && isRetired(selected.status))
 
   async function addAccount() {
     setAdding(true)
@@ -55,6 +63,18 @@ export default function AccountsSettings({ email, userId, accounts, initialId }:
     router.refresh()
   }
 
+  const chip = (a: Account) => (
+    <button key={a.id} onClick={() => setSelectedId(a.id)}
+      className="px-3 py-1.5 rounded-lg text-sm"
+      style={{
+        background: selected?.id === a.id ? 'var(--green)' : 'var(--bg)',
+        color: selected?.id === a.id ? '#000' : a.status === 'active' ? 'var(--text)' : 'var(--text-muted)',
+        border: '1px solid var(--border)',
+      }}>
+      {a.name} <span className="text-xs opacity-70">· {a.kind}{a.status !== 'active' ? ` · ${a.status}` : ''}</span>
+    </button>
+  )
+
   return (
     <div className="space-y-6">
       <div className="rounded-xl p-6" style={cardStyle}>
@@ -75,19 +95,29 @@ export default function AccountsSettings({ email, userId, accounts, initialId }:
         <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
           Each account has its own rules, risk tracking and limit history. Pick one to edit.
         </p>
-        <div className="flex flex-wrap gap-2">
-          {accounts.map(a => (
-            <button key={a.id} onClick={() => setSelectedId(a.id)}
-              className="px-3 py-1.5 rounded-lg text-sm"
-              style={{
-                background: selected?.id === a.id ? 'var(--green)' : 'var(--bg)',
-                color: selected?.id === a.id ? '#000' : a.status === 'active' ? 'var(--text)' : 'var(--text-muted)',
-                border: '1px solid var(--border)',
-              }}>
-              {a.name} <span className="text-xs opacity-70">· {a.kind}{a.status !== 'active' ? ` · ${a.status}` : ''}</span>
+        {current.length > 0
+          ? <div className="flex flex-wrap gap-2">{current.map(chip)}</div>
+          : <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No active accounts — add one above.</p>}
+        {retired.length > 0 && (
+          <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--border)' }}>
+            <button type="button" onClick={() => setShowRetired(v => !v)} aria-expanded={showRetired}
+              className="flex items-center gap-1.5 text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+              {showRetired ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              <Archive size={12} /> Failed &amp; closed ({retired.length})
             </button>
-          ))}
-        </div>
+            {showRetired && (
+              <>
+                <p className="text-xs mt-2 mb-2" style={{ color: 'var(--text-muted)' }}>
+                  Breached or retired accounts. Their trades stay in your history and in “All accounts”. Set Status back to Active to move one back.
+                </p>
+                <div className="flex flex-wrap gap-2">{retired.map(chip)}</div>
+              </>
+            )}
+          </div>
+        )}
+        <p className="text-xs mt-3" style={{ color: 'var(--text-muted)' }}>
+          To move a breached account here, pick it and set Status to Failed (or Closed) below, then save.
+        </p>
         {error && <p className="text-xs mt-2" style={{ color: 'var(--red)' }}>{error}</p>}
       </div>
 

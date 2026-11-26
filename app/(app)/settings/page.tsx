@@ -1,7 +1,7 @@
 import { isCombined } from '@/lib/accounts'
 import Header from '@/components/Header'
 import { getUser, getAccountContext } from '@/lib/session'
-import AccountsSettings from './AccountsSettings'
+import AccountsSettings, { isRetired } from './AccountsSettings'
 
 export default async function SettingsPage() {
   const user = await getUser()
@@ -15,7 +15,7 @@ export default async function SettingsPage() {
           email={user?.email ?? ''}
           userId={user!.id}
           accounts={accounts}
-          initialId={isCombined(selection) ? (accounts[0]?.id ?? null) : selection}
+          initialId={isCombined(selection) ? ((accounts.find(a => !isRetired(a.status)) ?? accounts[0])?.id ?? null) : selection}
         />
       </div>
     </>
