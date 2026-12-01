@@ -96,7 +96,8 @@ export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek
   }, [weekGoal, thisWeek, isCurrent, today, week])
 
   async function save() {
-    if (savingRef.current || loadError) return
+    // !dirty: Cmd/Ctrl+Enter reaches here even though the Save button is disabled.
+    if (savingRef.current || loadError || !dirty) return
     savingRef.current = true
     setSaving(true)
     setError('')

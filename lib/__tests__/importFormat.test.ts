@@ -55,7 +55,8 @@ describe('SyncFutures export', () => {
 
   it('adds separate fees and commission columns', () => {
     const h = ['date', 'symbol', 'side', 'entry_price', 'exit_price', 'fees', 'commission']
-    const { rows: out } = parseRows([['2026-11-18', 'MNQ', 'long', '100', '101', '0.50', '-1.04']], normalize(h))
+    const { rows: out, warnings } = parseRows([['2026-11-18', 'MNQ', 'long', '100', '101', '0.50', '-1.04']], normalize(h))
     expect(out[0].fees).toBe(1.54)
+    expect(warnings.some(w => /added together/.test(w))).toBe(true)
   })
 })

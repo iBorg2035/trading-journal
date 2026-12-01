@@ -26,15 +26,25 @@ function seconds(date: string, time: string): number | null {
   return day / 1000 + Number(m[1]) * 3600 + Number(m[2]) * 60 + (m[3] ? Number(m[3]) : 0)
 }
 
+// What collapseCopies adds to each row it returns:
+//   copy_ids     — ids of the copies it dropped (other accounts' fills of the same
+//                  trade), so an edit like Auto-tag can reach every copy;
+//   sequence_key — one shared key, so trade-order stats (lib/behavior walkSequence)
+//                  read the collapsed rows as ONE trader's day. Without it they'd be
+//                  split by whichever account happened to fill first each time.
+export const COPIES_SEQUENCE = 'copies-once'
+export type Collapsed<T> = T & { copy_ids: string[]; sequence_key: string }
+
 // One row per copied trade: the earliest-opened copy (usually the lead account's
 // fill), in the input's order. Trades without an entry time or account are never
 // merged — there's nothing to match them on.
-export function collapseCopies<T extends CopyCandidate>(trades: T[]): T[] {
+export function collapseCopies<T extends CopyCandidate>(trades: T[]): Collapsed<T>[] {
   const indexed = trades.map((t, i) => ({ t, i, at: t.time && t.account_id ? seconds(t.date, t.time) : null }))
   const byTime = indexed.filter(x => x.at != null).sort((a, b) => (a.at as number) - (b.at as number) || a.i - b.i)
   const drop = new Set<number>()
+  const copiesOf = new Map<number, string[]>()
   // Groups still inside the time window, each with its kept trade and the accounts in it.
-  let open: { keep: typeof indexed[number]; accounts: Set<string> }[] = []
+  let open: { keep: typeof indexed[number]; accounts: Set<string>; copies: string[] }[] = []
   for (const x of byTime) {
     const at = x.at as number
     open = open.filter(g => at - (g.keep.at as number) <= COPY_WINDOW_SECONDS)
@@ -45,9 +55,12 @@ export function collapseCopies<T extends CopyCandidate>(trades: T[]): T[] {
     if (group) {
       drop.add(x.i)
       group.accounts.add(k.account_id as string)
+      const id = (k as { id?: unknown }).id
+      if (typeof id === 'string') group.copies.push(id)
+      copiesOf.set(group.keep.i, group.copies)
     } else {
-      open.push({ keep: x, accounts: new Set([k.account_id as string]) })
+      open.push({ keep: x, accounts: new Set([k.account_id as string]), copies: [] })
     }
   }
-  return trades.filter((_, i) => !drop.has(i))
+  return trades.flatMap((t, i) => (drop.has(i) ? [] : [{ ...t, copy_ids: copiesOf.get(i) ?? [], sequence_key: COPIES_SEQUENCE }]))
 }

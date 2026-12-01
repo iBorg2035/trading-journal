@@ -90,7 +90,10 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
     for (const t of autoTagTargets) {
       const tags = [...new Set([...(t.mistakes ?? []), ...suggestions.get(t.id)!])]
       const k = tags.join(',')
-      groups.set(k, [...(groups.get(k) ?? []), t.id])
+      // Copies-once view: the row stands for every account's copy of the trade, so the
+      // copier's mirrored fills get the same tags (lib/copies copy_ids).
+      const copies = (t as { copy_ids?: string[] }).copy_ids ?? []
+      groups.set(k, [...(groups.get(k) ?? []), t.id, ...copies])
     }
     const supabase = createClient()
     let done = 0
@@ -112,7 +115,9 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
     }
     setAutoTagging(false)
     setAutoTagOpen(false)
-    setAutoTagMsg({ ok: true, text: `Tagged ${done} trade${done === 1 ? '' : 's'}. Open any of them to change its tags.` })
+    const shown = autoTagTargets.length
+    const copies = done - shown
+    setAutoTagMsg({ ok: true, text: `Tagged ${shown} trade${shown === 1 ? '' : 's'}${copies > 0 ? ` (and ${copies} copied fill${copies === 1 ? '' : 's'} on your other accounts)` : ''}. Open any of them to change its tags.` })
     router.refresh()
   }
 

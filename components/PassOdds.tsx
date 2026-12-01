@@ -9,6 +9,7 @@ export interface OddsSample {
   pooled: boolean         // true = the account had too few days; all accounts (copies once) used
   horizon: number         // trading days simulated
   untilExpiry: boolean    // horizon is the days left before the account expires
+  expired: boolean        // expires_on is in the past: no odds to show
   profitTarget: number | null
 }
 
@@ -44,7 +45,10 @@ export default function PassOdds({ sample, state }: { sample: OddsSample; state:
     target,
     days: sample.days,
     horizon: sample.horizon,
-  }), [sample, state, target])
+  // Primitive deps: RiskClient passes `state` as a new object every render, and this
+  // runs 4,000 simulated paths — don't redo them when nothing changed.
+  }), [sample, target, state.balance, state.highWaterMark, state.hasTrailing, state.trailing,
+    state.locksAtInitial, state.startingBalance, state.lockOffset, state.drawdownFloor])
 
   const losing = sample.days.filter(d => d < 0)
   const avgLoss = losing.length ? losing.reduce((s, d) => s + d, 0) / losing.length : null
