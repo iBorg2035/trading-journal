@@ -12,7 +12,7 @@ describe('collapseCopies', () => {
       t('c', '09:32:07', 27553),    // a copy too
       t('a', '09:37:00', 27578),    // a new trade
     ]
-    expect(collapseCopies(rows)).toEqual([rows[0], rows[3]])
+    expect(collapseCopies(rows)).toMatchObject([rows[0], rows[3]])
   })
 
   it('never merges two trades on the same account', () => {
@@ -29,13 +29,35 @@ describe('collapseCopies', () => {
 
   it('keeps the earliest copy and the input order, and crosses midnight', () => {
     const rows = [t('b', '23:59:50', 27500, 'long', '2026-11-16'), t('a', '00:00:20', 27502, 'long', '2026-11-17'), t('x', null, 1)]
-    expect(collapseCopies(rows)).toEqual([rows[0], rows[2]])
+    expect(collapseCopies(rows)).toMatchObject([rows[0], rows[2]])
     const later = [t('b', '09:32:09', 27505), t('a', '09:32:01', 27500)]
-    expect(collapseCopies(later)).toEqual([later[1]])
+    expect(collapseCopies(later)).toMatchObject([later[1]])
   })
 
   it('leaves trades without a time or account alone', () => {
     const rows = [t(null, '09:32:00', 27500), t(null, '09:32:00', 27500), t('a', null, 27500), t('b', null, 27500)]
     expect(collapseCopies(rows)).toHaveLength(4)
+  })
+})
+
+describe('collapseCopies for trade-order stats', () => {
+  it('keeps the copy ids and puts every kept row in one sequence', async () => {
+    const { collapseCopies, COPIES_SEQUENCE } = await import('@/lib/copies')
+    const { computeBehavior } = await import('@/lib/behavior')
+    const row = (id: string, account_id: string, time: string, exit_time: string, net_pnl: number) =>
+      ({ id, account_id, date: '2026-11-18', time, exit_time, net_pnl, symbol: 'MNQ', side: 'long', entry_price: 21000 })
+    // Trade 1 fills first on A (a loss), trade 2 fills first on B three minutes later.
+    const trades = [
+      row('a1', 'A', '09:35:00', '09:40:00', -100), row('b1', 'B', '09:35:01', '09:40:00', -100),
+      row('b2', 'B', '09:43:00', '09:50:00', 50), row('a2', 'A', '09:43:02', '09:50:00', 50),
+    ]
+    const kept = collapseCopies(trades)
+    expect(kept.map(t => [t.id, t.copy_ids, t.sequence_key])).toEqual([
+      ['a1', ['b1'], COPIES_SEQUENCE], ['b2', ['a2'], COPIES_SEQUENCE],
+    ])
+    // One trader's day: the second trade is a re-entry after a loss, not trade #1 on B.
+    const b = computeBehavior(kept)
+    expect(b.afterLoss.count).toBe(1)
+    expect(b.reentry.count).toBe(1)
   })
 })

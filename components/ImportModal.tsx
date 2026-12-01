@@ -65,7 +65,8 @@ export function normalize(headers: string[]): Map<string, number> {
     entry_qty: ['entry_qty', 'entryqty', 'qty', 'quantity', 'contracts', 'size'],
     exit_qty: ['exit_qty', 'exitqty'],
     // Fees and commission are separate columns in some exports (SyncFutures: an
-    // empty "Fees" next to a filled "Commission") — both are read and added up.
+    // empty "Fees" next to a filled "Commission") — both are read and added up. When
+    // both have values the preview warns: some brokers' Fees is already the total.
     fees: ['fees', 'fee'],
     commission: ['commission', 'commissions'],
     point_value: ['point_value', 'pointvalue', 'multiplier'],
@@ -283,7 +284,12 @@ export function parseRows(csvRows: string[][], headerMap: Map<string, number>): 
       }
       return v
     }
-    const fees = Math.round((cost('fees') + cost('commission')) * 100) / 100
+    const feeCol = cost('fees')
+    const commissionCol = cost('commission')
+    if (feeCol > 0 && commissionCol > 0) {
+      warnings.push(`Row ${lineNum}: Fees ($${feeCol.toFixed(2)}) and Commission ($${commissionCol.toFixed(2)}) were added together — if your broker's Fees already includes commission, delete the Commission column and import again`)
+    }
+    const fees = Math.round((feeCol + commissionCol) * 100) / 100
 
     let side = get(row, 'side').toLowerCase().trim()
     // Broker order conventions → our long/short.
@@ -531,7 +537,9 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
     // date + entry time + side + symbol + prices + quantity. `side` guards against
     // two same-minute, same-price scalps on opposite sides collapsing to one key.
     const dupKey = (t: { date: string; time: string | null; symbol: string; side: string; entry_price: number; exit_price: number; exit_qty: number }) =>
-      `${t.date}|${(t.time ?? '').slice(0, 5)}|${t.symbol}|${t.side}|${Number(t.entry_price)}|${Number(t.exit_price)}|${Number(t.exit_qty)}`
+      // futuresRoot on both sides: imports store the root (MNQ), older rows may hold
+      // the contract month (MNQZ5) — same trade either way.
+      `${t.date}|${(t.time ?? '').slice(0, 5)}|${futuresRoot(t.symbol)}|${t.side}|${Number(t.entry_price)}|${Number(t.exit_price)}|${Number(t.exit_qty)}`
     let importRows = parsed.rows
     let dupCount = 0
     if (skipDuplicates) {

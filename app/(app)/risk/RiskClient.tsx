@@ -217,7 +217,9 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
 
       {/* Pass / bust odds (Monte Carlo). After mount only: EOD balances settle on the
           client's clock, and the odds text must match between server and client. */}
-      {odds && mounted && (status.hasTrailing || odds.profitTarget != null) && (
+      {/* Hidden once the floor was hit or the eval expired: odds of passing an account
+          the firm already failed would mislead. */}
+      {odds && mounted && !status.trailingBreached && !odds.expired && (status.hasTrailing || odds.profitTarget != null) && (
         <PassOdds sample={odds} state={{
           startingBalance: status.startingBalance, balance: status.balance, highWaterMark: status.highWaterMark,
           totalPayouts: status.totalPayouts, drawdownFloor: status.drawdownFloor, cushion: status.cushion,

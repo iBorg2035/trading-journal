@@ -20,6 +20,8 @@ export interface SequenceTrade {
   exit_time: string | null
   net_pnl: number | null
   account_id?: string | null
+  // Set by lib/copies collapseCopies: all rows share one sequence instead of one per account.
+  sequence_key?: string
 }
 
 export interface BehaviorStats {
@@ -80,7 +82,8 @@ function rows(defs: { key: string; label: string }[], pnls: Map<string, number[]
     .map(d => ({ key: d.key, label: d.label, ...summarize(pnls.get(d.key)!) }))
 }
 
-// What came right before each closed trade, on its account and trading day.
+// What came right before each closed trade, on its account (or, in the copies-once
+// view, across all accounts) and trading day.
 export interface SequenceContext {
   n: number          // trade number within the day (1 = first)
   streak: number     // before this trade: +k = k wins in a row, -k = k losses, 0 = start / after BE
@@ -93,7 +96,7 @@ export function walkSequence<T extends SequenceTrade>(trades: T[], visit: (t: T,
   const byAccount = new Map<string, T[]>()
   for (const t of trades) {
     if (t.net_pnl == null) continue // open position: no result yet
-    const k = t.account_id ?? ''
+    const k = t.sequence_key ?? t.account_id ?? ''
     const list = byAccount.get(k)
     if (list) list.push(t)
     else byAccount.set(k, [t])

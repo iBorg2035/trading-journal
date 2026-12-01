@@ -46,8 +46,11 @@ export default async function RiskPage() {
   const oddsFor = (account: Account): OddsSample => {
     const mine = own.get(account.id) ?? []
     const usePool = mine.length < OWN_DAYS_NEEDED && pooled != null && pooled.length > mine.length
-    const left = account.expires_on ? weekdaysBetween(today, account.expires_on) : 0
+    // Expiring today still leaves today; already expired leaves nothing to simulate.
+    const expired = !!account.expires_on && account.expires_on < today
+    const left = !account.expires_on || expired ? 0 : account.expires_on === today ? 1 : weekdaysBetween(today, account.expires_on)
     return {
+      expired,
       days: usePool ? pooled! : mine,
       pooled: usePool,
       horizon: left > 0 ? Math.min(left, 120) : DEFAULT_HORIZON,
