@@ -65,6 +65,8 @@ export default async function WeeklyReviewPage({ searchParams }: { searchParams:
     // For the insight of the week and the share image.
     side: t.side, symbol: t.symbol, session: t.session, fees: t.fees, gross_pnl: t.gross_pnl,
     playbook: t.playbook, emotion: t.emotion, rating: t.rating ?? null,
+    // Copies-once view: one trade-order sequence across accounts (lib/copies).
+    ...('sequence_key' in t ? { sequence_key: (t as { sequence_key: string }).sequence_key } : {}),
   })
   const inRange = (t: Trade, from: string, to: string) => { const d = tradingDate(t.date, t.time); return d >= from && d <= to }
   // 'lead' view: copy-traded fills on other accounts counted once (lib/copies).

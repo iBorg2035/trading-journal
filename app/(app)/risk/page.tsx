@@ -4,7 +4,7 @@ import { selectedAccounts, isCombined } from '@/lib/accounts'
 import { collapseCopies } from '@/lib/copies'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { dailyPnls, weekdaysBetween } from '@/lib/passOdds'
-import { serverCurrentTradingDate, shiftDateISO, tradingDate } from '@/lib/risk'
+import { serverCurrentTradingDate, shiftDateISO, tradingDate, etCalendarDate } from '@/lib/risk'
 import type { OddsSample } from '@/components/PassOdds'
 import type { Account } from '@/lib/types'
 import RiskClient from './RiskClient'
@@ -27,6 +27,8 @@ export default async function RiskPage() {
 
   // Completed trading days only — today's partial day would skew the sample.
   const today = serverCurrentTradingDate()
+  const calendarToday = etCalendarDate()
+  const isWeekday = (iso: string) => { const d = new Date(`${iso}T12:00:00Z`).getUTCDay(); return d !== 0 && d !== 6 }
   const completed = <T extends { date: string; time: string | null }>(ts: T[]) => ts.filter(t => tradingDate(t.date, t.time) < today)
   const own = new Map(inputs.map(({ account, trades }) => [account.id, dailyPnls(completed(trades))]))
   let pooled: number[] | null = null
@@ -46,9 +48,10 @@ export default async function RiskPage() {
   const oddsFor = (account: Account): OddsSample => {
     const mine = own.get(account.id) ?? []
     const usePool = mine.length < OWN_DAYS_NEEDED && pooled != null && pooled.length > mine.length
-    // Expiring today still leaves today; already expired leaves nothing to simulate.
-    const expired = !!account.expires_on && account.expires_on < today
-    const left = !account.expires_on || expired ? 0 : account.expires_on === today ? 1 : weekdaysBetween(today, account.expires_on)
+    // Expiry is a calendar date (like ExpiryAlert), not the 6pm-rolling trading day.
+    // Days left count today when it's a weekday, then each weekday through expiry.
+    const expired = !!account.expires_on && account.expires_on < calendarToday
+    const left = !account.expires_on || expired ? 0 : weekdaysBetween(calendarToday, account.expires_on) + (isWeekday(calendarToday) ? 1 : 0)
     return {
       expired,
       days: usePool ? pooled! : mine,

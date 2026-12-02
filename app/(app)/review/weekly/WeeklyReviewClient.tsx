@@ -17,6 +17,7 @@ import { computeInsights, topInsights } from '@/lib/insights'
 import { goalProgress, type Goal } from '@/lib/goals'
 
 export interface WeekTrade {
+  sequence_key?: string
   date: string
   time: string | null
   exit_time: string | null
