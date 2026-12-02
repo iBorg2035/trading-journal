@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getRuleCheck } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import DashboardClient from './DashboardClient'
@@ -11,7 +11,7 @@ import { goalsByPeriod, isMissingGoalsTable } from '@/lib/goals'
 export default async function DashboardPage() {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const { accounts, selection } = await getAccountContext(user!.id)
+  const [{ accounts, selection }, ruleCheck] = await Promise.all([getAccountContext(user!.id), getRuleCheck(user!.id)])
 
   // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare
   // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
@@ -25,8 +25,9 @@ export default async function DashboardPage() {
     .order('created_at', { ascending: false })
     .order('id')
     .range(from, to), 5000)
-  // exit_time onward feed the coach insights (hold times, sessions, your own tags).
-  const BASE = 'date, time, symbol, asset_type, side, net_pnl, gross_pnl, fees, id, entry_price, stop_loss, exit_qty, point_value, created_at, account_id, exit_time, session, playbook, emotion'
+  // exit_time onward feed the coach insights (hold times, sessions, your own tags);
+  // entry_qty, the rule checks (max contracts).
+  const BASE = 'date, time, symbol, asset_type, side, net_pnl, gross_pnl, fees, id, entry_price, stop_loss, exit_qty, point_value, created_at, account_id, exit_time, session, playbook, emotion, entry_qty'
   const [tradesRes, goalsRes] = await Promise.all([
     (async () => {
       let res = await load(`${BASE}, mistakes, followed_plan, rating`)
@@ -62,6 +63,7 @@ export default async function DashboardPage() {
             error: goalsRes.error && !goalsMissing ? goalsRes.error.message : null,
           }}
           today={serverCurrentTradingDate()}
+          ruleCheck={ruleCheck}
         />
       </div>
     </>

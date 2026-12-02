@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { parseCoachRange, buildCoachInput, inTradingRange } from '@/lib/coachInput'
+import { checkRules, summarizeBreaks, limitsFor } from '@/lib/planRules'
 
 describe('parseCoachRange', () => {
   it('accepts a week and adds the week before', () => {
@@ -48,6 +49,18 @@ describe('buildCoachInput', () => {
     expect(json).not.toContain('acct-secret-123')
     expect(json).not.toContain('private note')
     expect(json).not.toContain('09:35')
+  })
+
+  it('includes rule breaks when rules are checked, still without account ids', () => {
+    expect(buildCoachInput(week, prev, range).planRuleBreaks).toBeUndefined()
+    const rules = { blocked_sessions: [], max_trades_per_day: 1, max_losses_in_row: null, rules_from: null }
+    const summary = summarizeBreaks(week, checkRules(week, rules, limitsFor([{ id: 'acct-secret-123', daily_loss_limit: null, max_contracts: null }])))
+    const input = buildCoachInput(week, prev, range, { checking: ['max 1 trades a day'], summary })
+    expect(input.planRuleBreaks).toEqual({
+      rulesChecked: ['max 1 trades a day'], tradesChecked: 5, tradesThatBrokeARule: 1, netPnlOfThoseTrades: -100,
+      byRule: [{ rule: 'Over your max trades a day', trades: 1, netPnl: -100 }],
+    })
+    expect(JSON.stringify(input)).not.toContain('acct-secret-123')
   })
 
   it('filters by trading day', () => {

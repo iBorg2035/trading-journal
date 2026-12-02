@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { tradingDate } from '@/lib/risk'
 import { PERIODS, filterByPeriod, filterByDateRange, type Period } from '@/lib/periods'
 import { useState, useMemo, useRef, useEffect } from 'react'
-import { Share2, Plus, PlayCircle } from 'lucide-react'
+import { Share2, Plus, PlayCircle, ShieldAlert } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { isOpenTrade, type Trade, type AssetType, type Side } from '@/lib/types'
 import TradeModal from '@/components/TradeModal'
@@ -14,8 +14,14 @@ import { RATING_HINTS, stars } from '@/lib/rating'
 import { MISTAKES, mistakeLabel, isReviewed, REVIEW_MIGRATION, SUGGESTION_REASON } from '@/lib/mistakes'
 import { suggestMistakes } from '@/lib/behavior'
 import { createClient } from '@/lib/supabase/client'
+import RuleBreaksCard from '@/components/RuleBreaksCard'
+import { RULE_KEYS, RULE_LABEL, checkRules, summarizeBreaks, describeRules, matchesRuleFilter, parseRuleFilter, type RuleCheck, type RuleFilter } from '@/lib/planRules'
 
-export default function TradesClient({ trades, initialFrom = '', initialTo = '', accountNames }: { trades: Trade[], initialFrom?: string, initialTo?: string, accountNames?: Record<string, string> }) {
+export default function TradesClient({ trades, initialFrom = '', initialTo = '', accountNames, ruleCheck, initialRule = '' }: {
+  trades: Trade[], initialFrom?: string, initialTo?: string, accountNames?: Record<string, string>
+  ruleCheck?: RuleCheck   // plan rules + account limits every trade is checked against
+  initialRule?: RuleFilter // ?rule= (Dashboard / Weekly Review "See these trades")
+}) {
   const router = useRouter()
   const [showModal, setShowModal] = useState(false)
   const [editTrade, setEditTrade] = useState<Trade | null>(null)
@@ -33,6 +39,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
   const [mistake, setMistake] = useState('')
   const [review, setReview] = useState<'' | 'reviewed' | 'unreviewed'>('')
   const [rating, setRating] = useState('')
+  const [rule, setRule] = useState<RuleFilter>(initialRule)
   // Column sort; null = the server's default order (newest first), unchanged.
   const [sort, setSort] = useState<{ key: string; dir: SortDir } | null>(null)
   // Auto-tag: mistake tags suggested by trade order, applied only after confirming.
@@ -46,12 +53,19 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
 
   function clearFilters() {
     setPeriod(null); setSymbol(''); setAssetType('All'); setSide('All'); setFromDate(''); setToDate('')
-    setStrategy(''); setTag(''); setSession(''); setSearch(''); setMistake(''); setReview(''); setRating('')
+    setStrategy(''); setTag(''); setSession(''); setSearch(''); setMistake(''); setReview(''); setRating(''); setRule('')
   }
   const anyFilter = period !== null || symbol !== '' || assetType !== 'All' || side !== 'All' || fromDate !== '' || toDate !== ''
-    || strategy !== '' || tag !== '' || session !== '' || search !== '' || mistake !== '' || review !== '' || rating !== ''
+    || strategy !== '' || tag !== '' || session !== '' || search !== '' || mistake !== '' || review !== '' || rating !== '' || rule !== ''
 
-  const filtered = useMemo(() => {
+  // Rule checks run on EVERY loaded trade (a day's count, loss streak and running
+  // P&L don't depend on filters); the card and the Rules filter read the result.
+  const breaks = useMemo(() => checkRules(trades, ruleCheck?.rules ?? null, ruleCheck?.limits ?? {}), [trades, ruleCheck])
+  const rulesText = useMemo(() => (ruleCheck ? describeRules(ruleCheck.rules, ruleCheck.limits) : []), [ruleCheck])
+
+  // Every filter but Rules — the rule-breaks card summarizes this, so it stays put
+  // while you click through its rules.
+  const unruled = useMemo(() => {
     let t = [...trades]
     // Period buttons bucket by TRADING day (lib/periods, same as Dashboard/Analytics);
     // the From/To inputs use the same trading-day basis (so Calendar/Review day links match).
@@ -66,6 +80,11 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
     }
     return t
   }, [trades, period, symbol, assetType, side, fromDate, toDate, strategy, tag, session, search, mistake, review, rating])
+  const filtered = useMemo(
+    () => (rule ? unruled.filter(t => matchesRuleFilter(breaks.get(t), t.net_pnl != null, rule)) : unruled),
+    [unruled, rule, breaks],
+  )
+  const ruleSummary = useMemo(() => summarizeBreaks(unruled, breaks), [unruled, breaks])
 
   // Suggestions use EVERY loaded trade (a day's sequence doesn't depend on filters);
   // the bulk action only touches the trades shown that haven't been reviewed yet.
@@ -199,6 +218,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
       mistake === ANY_MISTAKE ? 'any mistake' : mistake === NO_MISTAKE ? 'no mistakes' : mistake ? mistakeLabel(mistake) : '',
       review,
       rating === NO_RATING ? 'unrated' : rating ? `${rating}★` : '',
+      rule === 'any' ? 'broke a rule' : rule === 'none' ? 'no rule broken' : rule ? RULE_LABEL[rule].toLowerCase() : '',
     ].filter(Boolean).join(', ')
     const text = [
       `Trades — ${range}${extra ? ` (${extra})` : ''}`,
@@ -327,6 +347,15 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
               <option value={NO_RATING}>Unrated</option>
             </select>
           </div>
+          <div className="space-y-1.5">
+            <label htmlFor="trades-filter-rules" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Rules</label>
+            <select id="trades-filter-rules" value={rule} onChange={e => setRule(parseRuleFilter(e.target.value))} className="px-3 py-1.5 text-sm pr-8 max-w-56" style={selectStyle}>
+              <option value="">All</option>
+              <option value="any">Broke a rule</option>
+              <option value="none">No rule broken</option>
+              {RULE_KEYS.map(k => <option key={k} value={k}>{RULE_LABEL[k]}</option>)}
+            </select>
+          </div>
           {/* "Clear all filters", not "Clear filters": that exact text already belongs to
               the empty-state button, and automation that clicks by text must not see two. */}
           {anyFilter && (
@@ -378,6 +407,12 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
           )}
           {autoTagMsg && <p className="text-sm" style={{ color: autoTagMsg.ok ? 'var(--green)' : 'var(--red)' }}>{autoTagMsg.text}</p>}
         </div>
+      )}
+
+      {/* Trades that broke a rule the journal checks (Trading Plan + account limits). */}
+      {rulesText.length > 0 && (
+        <RuleBreaksCard summary={ruleSummary} rulesText={rulesText} scope={anyFilter && unruled.length !== trades.length ? 'matching your filters' : ''}
+          onPick={k => setRule(k)} active={rule} />
       )}
 
       {/* Stats row */}
@@ -446,6 +481,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
                 const pnl = t.net_pnl ?? 0
                 const win = pnl > 0
                 const be = pnl === 0
+                const broke = breaks.get(t)
                 return (
                   <tr key={t.id} style={{ borderBottom: '1px solid var(--border)', cursor: 'pointer' }} className="hover:opacity-80" onClick={() => setEditTrade(t)}>
                     <td className="px-4 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>{t.date}</td>
@@ -470,6 +506,12 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
                       ) : (
                         <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: win ? 'var(--green-bg)' : be ? 'var(--bg-hover)' : 'var(--red-bg)', color: win ? 'var(--green)' : be ? 'var(--text)' : 'var(--red)' }}>
                           {win ? 'WIN' : be ? 'BE' : 'LOSS'}
+                        </span>
+                      )}
+                      {broke && (
+                        <span className="inline-flex align-middle ml-1.5" style={{ color: 'var(--red)' }}
+                          title={`Broke a rule: ${broke.map(b => b.detail).join('; ')}`} aria-label={`Broke a rule: ${broke.map(b => b.detail).join('; ')}`}>
+                          <ShieldAlert size={14} />
                         </span>
                       )}
                     </td>

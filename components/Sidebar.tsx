@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { confirmLeaveIfDirty } from '@/lib/useLeaveGuard'
+import SessionClock from './SessionClock'
 
 const nav = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -38,7 +39,10 @@ const option = (a: SidebarAccount) => (
   </option>
 )
 
-export default function Sidebar({ email, accounts, selection }: { email: string; accounts: SidebarAccount[]; selection: string }) {
+export default function Sidebar({ email, accounts, selection, blockedSessions = [] }: {
+  email: string; accounts: SidebarAccount[]; selection: string
+  blockedSessions?: string[] // Trading Plan: sessions you don't trade (the clock turns red)
+}) {
   const pathname = usePathname()
   const router = useRouter()
   const supabase = createClient()
@@ -75,6 +79,7 @@ export default function Sidebar({ email, accounts, selection }: { email: string;
         </div>
         <div className="text-xs font-semibold tracking-widest uppercase" style={{ color: 'var(--text-muted)' }}>Trading Journal</div>
       </div>
+      <div className="flex-1 min-w-0 flex justify-end px-2"><SessionClock blocked={blockedSessions} compact /></div>
       <button onClick={() => setOpen(true)} aria-label="Open menu" aria-expanded={open} className="p-2 rounded-lg" style={{ color: 'var(--text)' }}>
         <Menu size={20} />
       </button>
@@ -116,6 +121,12 @@ export default function Sidebar({ email, accounts, selection }: { email: string;
           </select>
         </div>
       )}
+
+      {/* Market session right now (ET) — red in a session the Trading Plan rules out. */}
+      <div className="px-4 py-3 min-h-[68px]" style={{ borderBottom: '1px solid var(--border)' }}>
+        <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>Market</p>
+        <SessionClock blocked={blockedSessions} />
+      </div>
 
       {/* Nav */}
       <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-0.5">

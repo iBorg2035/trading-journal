@@ -1,4 +1,5 @@
-import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getRuleCheck } from '@/lib/session'
+import { checkRules, summarizeBreaks, describeRules } from '@/lib/planRules'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import { collapseCopies } from '@/lib/copies'
@@ -15,7 +16,7 @@ export default async function WeeklyReviewPage({ searchParams }: { searchParams:
   const supabase = await getServerSupabase()
   const user = await getUser()
   const uid = user!.id
-  const { selection } = await getAccountContext(uid)
+  const [{ selection }, ruleCheck] = await Promise.all([getAccountContext(uid), getRuleCheck(uid)])
 
   // The trading week in progress (ET, 18:00 rollover — so on Sunday evening it's
   // already the new week). Any ?week= date snaps to its Monday; future weeks clamp.
@@ -71,6 +72,12 @@ export default async function WeeklyReviewPage({ searchParams }: { searchParams:
   const inRange = (t: Trade, from: string, to: string) => { const d = tradingDate(t.date, t.time); return d >= from && d <= to }
   // 'lead' view: copy-traded fills on other accounts counted once (lib/copies).
   const trades = (selection === 'lead' ? collapseCopies((raw ?? []) as Trade[]) : (raw ?? []) as Trade[])
+  const thisWeek = trades.filter(t => inRange(t, week, weekEnd))
+  // Rule checks need whole trading days, which every week here is made of.
+  const rulesText = describeRules(ruleCheck.rules, ruleCheck.limits)
+  const ruleBreaks = rulesText.length
+    ? { summary: summarizeBreaks(thisWeek, checkRules(thisWeek, ruleCheck.rules, ruleCheck.limits)), rulesText }
+    : null
 
   return (
     <>
@@ -86,12 +93,13 @@ export default async function WeeklyReviewPage({ searchParams }: { searchParams:
           userId={uid}
           week={week}
           currentWeek={currentWeek}
-          thisWeek={trades.filter(t => inRange(t, week, weekEnd)).map(slim)}
+          thisWeek={thisWeek.map(slim)}
           lastWeek={trades.filter(t => inRange(t, prevWeek, shiftDateISO(week, -1))).map(slim)}
           reviews={(reviews ?? []) as WeeklyReview[]}
           loadError={!!reviewsError}
           weekGoal={goalsByPeriod(goalRows ?? []).week ?? null}
           today={serverCurrentTradingDate()}
+          ruleBreaks={ruleBreaks}
         />
       </div>
     </>

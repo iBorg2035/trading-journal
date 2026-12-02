@@ -1,6 +1,7 @@
 import { cache } from 'react'
+import { loadPlanRules, limitsFor } from './planRules'
 import { createClient } from './supabase/server'
-import { accountContext } from './accounts'
+import { accountContext, isCombined } from './accounts'
 import { loadRiskInputs } from './riskInputs'
 
 // Per-request memoization for server components. (app)/layout and every page under
@@ -20,6 +21,18 @@ export const getUser = cache(async () => {
 })
 
 // accountContext() runs the RPC first, then reads accounts — unchanged, just once.
+// Rules the journal checks (Trading Plan) — the sidebar's session clock and every
+// page that flags rule breaks read them.
+export const getPlanRules = cache(async (userId: string) => loadPlanRules(await getServerSupabase(), userId))
+
+// The plan rules plus the limits of the accounts in view (every account in the
+// combined views, whose trades span them all) — what checkRules needs.
+export const getRuleCheck = cache(async (userId: string) => {
+  const [{ accounts, selection }, plan] = await Promise.all([getAccountContext(userId), getPlanRules(userId)])
+  const inView = isCombined(selection) ? accounts : accounts.filter(a => a.id === selection)
+  return { rules: plan.rules, limits: limitsFor(inView) }
+})
+
 export const getAccountContext = cache(async (userId: string) => {
   const supabase = await getServerSupabase()
   return accountContext(supabase, userId)

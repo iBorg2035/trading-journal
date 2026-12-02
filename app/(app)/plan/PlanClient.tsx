@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Plus, Trash2, AlertTriangle, Check } from 'lucide-react'
@@ -20,6 +20,7 @@ interface Props {
   history: SettingsHistoryRow[]
   trades: { date: string; time: string | null; created_at: string; net_pnl: number | null; account_id: string | null }[]
   frequentCutoff: string // first trading date inside the FREQUENT_WINDOW_DAYS window (computed on the server)
+  children?: ReactNode // "Rules the journal checks" (PlanRulesCard), after the checklist and daily rules
 }
 
 const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
@@ -81,7 +82,7 @@ function ItemList({ table, userId, initial, placeholder, empty }: {
   )
 }
 
-export default function PlanClient({ userId, accounts, planText, planUpdatedAt, pretradeItems, rules, history, trades, frequentCutoff }: Props) {
+export default function PlanClient({ userId, accounts, planText, planUpdatedAt, pretradeItems, rules, history, trades, frequentCutoff, children }: Props) {
   const supabase = createClient()
   const router = useRouter()
   const [plan, setPlan] = useState(planText)
@@ -209,6 +210,8 @@ export default function PlanClient({ userId, accounts, planText, planUpdatedAt, 
             placeholder="e.g. Done for the day at -$500" empty="No daily rules yet." />
         </div>
       </div>
+
+      {children}
 
       {/* Limit change history */}
       <div className="rounded-xl p-6" style={cardStyle}>

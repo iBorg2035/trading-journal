@@ -15,6 +15,8 @@ import AiCoach from '@/components/AiCoach'
 import ShareImageButton from '@/components/ShareImageButton'
 import { computeInsights, topInsights } from '@/lib/insights'
 import { goalProgress, type Goal } from '@/lib/goals'
+import RuleBreaksCard from '@/components/RuleBreaksCard'
+import type { RuleBreakSummary } from '@/lib/planRules'
 
 export interface WeekTrade {
   sequence_key?: string
@@ -58,7 +60,7 @@ function Stat({ label, value, color, sub }: { label: string; value: string; colo
   )
 }
 
-export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek, lastWeek, reviews, loadError, weekGoal = null, today }: {
+export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek, lastWeek, reviews, loadError, weekGoal = null, today, ruleBreaks = null }: {
   userId: string
   week: string          // Monday of the week shown
   currentWeek: string   // Monday of the trading week in progress
@@ -68,6 +70,9 @@ export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek
   loadError: boolean
   weekGoal?: Goal | null
   today?: string        // ET trading day (server), for the goal's pace this week
+  // This week's trades checked against the plan rules and account limits (server);
+  // null when nothing is being checked.
+  ruleBreaks?: { summary: RuleBreakSummary; rulesText: string[] } | null
 }) {
   const supabase = useMemo(() => createClient(), [])
   const [list, setList] = useState(reviews)
@@ -199,6 +204,12 @@ export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek
               : `${money(goal.pnl)} this week`}
           </span>
         </div>
+      )}
+
+      {/* Trades this week that broke a rule the journal checks */}
+      {ruleBreaks && (
+        <RuleBreaksCard summary={ruleBreaks.summary} rulesText={ruleBreaks.rulesText} scope={isCurrent ? 'this week' : 'that week'}
+          href={`/trades?rule=any&from=${week}&to=${shiftDateISO(week, 6)}`} />
       )}
 
       {/* Patterns and mistakes this week — the raw material for the prompts below */}
