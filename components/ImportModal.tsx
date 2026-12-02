@@ -173,6 +173,7 @@ function transformNinjaTraderRows(csvRows: string[][], headerMap: Map<string, nu
 export function parseRows(csvRows: string[][], headerMap: Map<string, number>): ParseResult {
   const rows: ParsedRow[] = []
   const warnings: string[] = []
+  const bothFeeRows: number[] = [] // rows with Fees AND Commission — one warning for the file
   const errors: string[] = []
 
   const get = (row: string[], field: string): string => {
@@ -287,7 +288,7 @@ export function parseRows(csvRows: string[][], headerMap: Map<string, number>): 
     const feeCol = cost('fees')
     const commissionCol = cost('commission')
     if (feeCol > 0 && commissionCol > 0) {
-      warnings.push(`Row ${lineNum}: Fees ($${feeCol.toFixed(2)}) and Commission ($${commissionCol.toFixed(2)}) were added together — if your broker's Fees already includes commission, delete the Commission column and import again`)
+      bothFeeRows.push(lineNum)
     }
     const fees = Math.round((feeCol + commissionCol) * 100) / 100
 
@@ -419,6 +420,10 @@ export function parseRows(csvRows: string[][], headerMap: Map<string, number>): 
     rows.push(parsedRow)
   }
 
+  if (bothFeeRows.length) {
+    // First, so it isn't buried — and once, so it doesn't push row warnings out of view.
+    warnings.unshift(`${bothFeeRows.length === 1 ? `Row ${bothFeeRows[0]} has` : `${bothFeeRows.length} rows have`} both Fees and Commission — they were added together. If your broker's Fees already includes commission, delete the Commission column and import again.`)
+  }
   return { rows, warnings, errors }
 }
 

@@ -59,4 +59,11 @@ describe('SyncFutures export', () => {
     expect(out[0].fees).toBe(1.54)
     expect(warnings.some(w => /added together/.test(w))).toBe(true)
   })
+
+  it('warns about fees and commission once per file, not per row', () => {
+    const h = ['date', 'symbol', 'side', 'entry_price', 'exit_price', 'fees', 'commission']
+    const row = ['2026-11-18', 'MNQ', 'long', '100', '101', '0.50', '1.04']
+    const { warnings } = parseRows([row, row, row], normalize(h))
+    expect(warnings.filter(w => /added together/.test(w))).toEqual([expect.stringContaining('3 rows have both Fees and Commission')])
+  })
 })

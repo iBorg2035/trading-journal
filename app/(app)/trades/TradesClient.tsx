@@ -85,17 +85,39 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
   async function applyAutoTags() {
     setAutoTagging(true)
     setAutoTagMsg(null)
+    const supabase = createClient()
+    // Copies-once view: each row stands for every account's copy of the trade
+    // (lib/copies copy_ids). Those copies aren't on the page, so load their own review
+    // fields first: a copy keeps its own tags (the suggestion is added to them), and a
+    // copy you already reviewed is left alone.
+    const copyIds = autoTagTargets.flatMap(t => (t as { copy_ids?: string[] }).copy_ids ?? [])
+    const copyRows = new Map<string, { mistakes: string[] | null; followed_plan: boolean | null; reviewed: boolean | null }>()
+    for (let i = 0; i < copyIds.length; i += 200) {
+      const { data, error } = await supabase.from('trades').select('id, mistakes, followed_plan, reviewed').in('id', copyIds.slice(i, i + 200))
+      if (error) {
+        setAutoTagMsg({ ok: false, text: `Could not load the copied fills on your other accounts: ${error.message}. Nothing was tagged.` })
+        setAutoTagging(false)
+        return
+      }
+      for (const r of data ?? []) copyRows.set(r.id, r)
+    }
     // One update per distinct tag set (at most a handful), ids chunked to keep URLs short.
     const groups = new Map<string, string[]>()
-    for (const t of autoTagTargets) {
-      const tags = [...new Set([...(t.mistakes ?? []), ...suggestions.get(t.id)!])]
-      const k = tags.join(',')
-      // Copies-once view: the row stands for every account's copy of the trade, so the
-      // copier's mirrored fills get the same tags (lib/copies copy_ids).
-      const copies = (t as { copy_ids?: string[] }).copy_ids ?? []
-      groups.set(k, [...(groups.get(k) ?? []), t.id, ...copies])
+    const add = (ids: string[], tags: string[]) => {
+      const k = [...new Set(tags)].join(',')
+      groups.set(k, [...(groups.get(k) ?? []), ...ids])
     }
-    const supabase = createClient()
+    let copiesTagged = 0
+    for (const t of autoTagTargets) {
+      const suggested = suggestions.get(t.id)!
+      add([t.id], [...(t.mistakes ?? []), ...suggested])
+      for (const id of (t as { copy_ids?: string[] }).copy_ids ?? []) {
+        const c = copyRows.get(id)
+        if (!c || isReviewed({ mistakes: c.mistakes, followed_plan: c.followed_plan, reviewed: c.reviewed ?? false })) continue
+        add([id], [...(c.mistakes ?? []), ...suggested])
+        copiesTagged++
+      }
+    }
     let done = 0
     for (const [k, ids] of groups) {
       for (let i = 0; i < ids.length; i += 200) {
@@ -116,7 +138,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
     setAutoTagging(false)
     setAutoTagOpen(false)
     const shown = autoTagTargets.length
-    const copies = done - shown
+    const copies = copiesTagged
     setAutoTagMsg({ ok: true, text: `Tagged ${shown} trade${shown === 1 ? '' : 's'}${copies > 0 ? ` (and ${copies} copied fill${copies === 1 ? '' : 's'} on your other accounts)` : ''}. Open any of them to change its tags.` })
     router.refresh()
   }
