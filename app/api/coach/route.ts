@@ -1,7 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { accountContext, accountMatch } from '@/lib/accounts'
+import { accountContext, accountMatch, isCombined } from '@/lib/accounts'
+import { loadPlanRules, limitsFor, checkRules, summarizeBreaks, describeRules } from '@/lib/planRules'
 import { collapseCopies } from '@/lib/copies'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { shiftDateISO } from '@/lib/risk'
@@ -23,10 +24,12 @@ Write the trader's insight for this period:
 - one concrete, testable rule to follow next period;
 - one thing that worked and is worth repeating.
 
+When planRuleBreaks is present, it counts the trades that broke the trader's own rules and what those trades netted.
+
 Use only numbers that appear in the data, and never invent trades or figures. If the sample is too small to conclude anything, say so plainly instead. Plain text in short paragraphs, at most 120 words, no headings, lists or tables.`
 
 // Base columns exist everywhere; review and rating columns come from later migrations.
-const BASE = 'date, time, exit_time, net_pnl, gross_pnl, fees, side, symbol, session, playbook, emotion, account_id, entry_price'
+const BASE = 'date, time, exit_time, net_pnl, gross_pnl, fees, side, symbol, session, playbook, emotion, account_id, entry_price, entry_qty, exit_qty'
 
 export async function POST(request: NextRequest) {
   const supabase = await createClient()
@@ -38,7 +41,8 @@ export async function POST(request: NextRequest) {
   if (!range) return NextResponse.json({ error: 'bad_range' }, { status: 400 })
 
   // Same account view as the page the button is on (sidebar cookie).
-  const { selection } = await accountContext(supabase, user.id)
+  const { selection, accounts } = await accountContext(supabase, user.id)
+  const planP = loadPlanRules(supabase, user.id) // the trader's rules (Trading Plan); errors → none
   const first = range.prevFrom ?? range.from
   // Newest 5,000 in range (like Analytics); one day early for the Sunday-evening
   // session, which belongs to Monday's trading day.
@@ -60,12 +64,17 @@ export async function POST(request: NextRequest) {
   if (res.error) return NextResponse.json({ error: 'load_failed' }, { status: 500 })
 
   // A select built from a variable string can't be typed by supabase-js.
-  const rows = ((res.data ?? []) as unknown as (InsightTrade & { entry_price: number })[]).reverse()
+  const rows = ((res.data ?? []) as unknown as (InsightTrade & { entry_price: number; entry_qty: number | null; exit_qty: number | null })[]).reverse()
   const all = selection === 'lead' ? collapseCopies(rows) : rows
   const trades = inTradingRange(all, range.from, range.to)
   if (trades.length < MIN_COACH_TRADES) return NextResponse.json({ text: null, reason: 'not_enough_trades' })
   const prev = range.prevFrom && range.prevTo ? inTradingRange(all, range.prevFrom, range.prevTo) : null
-  const input = buildCoachInput(trades, prev, range)
+  // Rule breaks: checked over every loaded day (whole days), counted in the range.
+  const plan = await planP
+  const limits = limitsFor(isCombined(selection) ? accounts : accounts.filter(a => a.id === selection))
+  const checking = describeRules(plan.rules, limits)
+  const ruleBreaks = checking.length ? { checking, summary: summarizeBreaks(trades, checkRules(all, plan.rules, limits)) } : null
+  const input = buildCoachInput(trades, prev, range, ruleBreaks)
 
   const client = new Anthropic({ maxRetries: 1, timeout: 55_000 })
   try {

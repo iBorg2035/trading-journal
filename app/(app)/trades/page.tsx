@@ -1,15 +1,17 @@
-import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getRuleCheck } from '@/lib/session'
 import { accountMatch, isCombined } from '@/lib/accounts'
 import Header from '@/components/Header'
+import { parseRuleFilter } from '@/lib/planRules'
 import TradesClient from './TradesClient'
 import { collapseCopies } from '@/lib/copies'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 
-export default async function TradesPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
+export default async function TradesPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; rule?: string }> }) {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const { accounts, selection } = await getAccountContext(user!.id)
+  const [{ accounts, selection }, ruleCheck] = await Promise.all([getAccountContext(user!.id), getRuleCheck(user!.id)])
   const params = await searchParams
+  const initialRule = parseRuleFilter(params.rule)
 
   // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare
   // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
@@ -30,8 +32,9 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
         {/* Key on the filter params: they seed useState once, so navigating between two
             /trades URLs (calendar day-link → sidebar "Trades") must remount the client
             or the stale date filter sticks while the URL says otherwise. */}
-        <TradesClient key={`${params.from ?? ''}|${params.to ?? ''}`} trades={selection === 'lead' ? collapseCopies(trades ?? []) : trades ?? []} initialFrom={params.from ?? ''} initialTo={params.to ?? ''}
-          accountNames={isCombined(selection) && accounts.length > 1 ? Object.fromEntries(accounts.map(a => [a.id, a.name])) : undefined} />
+        <TradesClient key={`${params.from ?? ''}|${params.to ?? ''}|${initialRule}`} trades={selection === 'lead' ? collapseCopies(trades ?? []) : trades ?? []} initialFrom={params.from ?? ''} initialTo={params.to ?? ''}
+          accountNames={isCombined(selection) && accounts.length > 1 ? Object.fromEntries(accounts.map(a => [a.id, a.name])) : undefined}
+          ruleCheck={ruleCheck} initialRule={initialRule} />
       </div>
     </>
   )

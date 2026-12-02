@@ -1,5 +1,6 @@
 import { isCombined } from '@/lib/accounts'
-import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getPlanRules } from '@/lib/session'
+import PlanRulesCard from '@/components/PlanRulesCard'
 import Header from '@/components/Header'
 import { shiftDateISO, serverCurrentTradingDate } from '@/lib/risk'
 import { FREQUENT_WINDOW_DAYS } from '@/lib/limits'
@@ -18,7 +19,7 @@ export default async function PlanPage() {
   // Trades from the history window, for "loosened after a red day" flags.
   const today = serverCurrentTradingDate()
   const since = shiftDateISO(today, -120)
-  const [{ data: plan }, { data: checks }, { data: rules }, { data: history }, { data: trades }] = await Promise.all([
+  const [{ data: plan }, { data: checks }, { data: rules }, { data: history }, { data: trades }, checked] = await Promise.all([
     supabase.from('trading_plan').select('plan_text, updated_at').eq('user_id', uid).maybeSingle(),
     supabase.from('pretrade_checks').select('*').eq('user_id', uid).order('sort_order'),
     supabase.from('rules').select('*').eq('user_id', uid).order('sort_order'),
@@ -26,6 +27,7 @@ export default async function PlanPage() {
     // Paged (PostgREST caps each request at 1,000 rows); 'id' is the unique tiebreaker.
     fetchAll((from, to) => supabase.from('trades').select('date, time, created_at, net_pnl, account_id').eq('user_id', uid).in('account_id', shownIds).gte('date', since).not('net_pnl', 'is', null)
       .order('date', { ascending: false }).order('id').range(from, to), 5000),
+    getPlanRules(uid),
   ])
 
   return (
@@ -42,7 +44,10 @@ export default async function PlanPage() {
           history={history ?? []}
           trades={trades ?? []}
           frequentCutoff={shiftDateISO(today, -(FREQUENT_WINDOW_DAYS - 1))}
-        />
+        >
+          <PlanRulesCard userId={uid} initial={checked.rules} unavailable={checked.unavailable} loadError={checked.error}
+            today={today} accounts={shown} />
+        </PlanClient>
       </div>
     </>
   )

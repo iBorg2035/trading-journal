@@ -10,6 +10,7 @@ import { computeCombos } from './combos'
 import { breakdownBy, type Bucket, type BreakdownRow } from './breakdown'
 import { shiftDateISO, tradingDate } from './risk'
 import { sessionFor, sessionLabel } from './sessions'
+import type { RuleBreakSummary } from './planRules'
 
 export interface CoachRange {
   from: string
@@ -52,7 +53,10 @@ function summary(trades: InsightTrade[]) {
   }
 }
 
-export function buildCoachInput(trades: InsightTrade[], prevTrades: InsightTrade[] | null, range: CoachRange) {
+// `ruleBreaks`: the range's trades checked against the trader's own rules (lib/planRules);
+// `checking` describes the rules in words (no account names).
+export function buildCoachInput(trades: InsightTrade[], prevTrades: InsightTrade[] | null, range: CoachRange,
+  ruleBreaks: { checking: string[]; summary: RuleBreakSummary } | null = null) {
   const closed = trades.filter(t => t.net_pnl != null)
   const b = computeBehavior(closed)
   const m = 'mistakes' in (closed[0] ?? {}) ? computeMistakeStats(closed) : null
@@ -81,5 +85,12 @@ export function buildCoachInput(trades: InsightTrade[], prevTrades: InsightTrade
     bestCombinations: combos.best.map(c => ({ combination: c.label, ...bucket(c) })),
     worstCombinations: combos.worst.map(c => ({ combination: c.label, ...bucket(c) })),
     findings: computeInsights(closed, { minTrades: MIN_COACH_TRADES }).map(i => ({ tone: i.tone, finding: i.title, detail: i.detail })),
+    planRuleBreaks: ruleBreaks ? {
+      rulesChecked: ruleBreaks.checking,
+      tradesChecked: ruleBreaks.summary.checked,
+      tradesThatBrokeARule: ruleBreaks.summary.trades,
+      netPnlOfThoseTrades: ruleBreaks.summary.netPnl,
+      byRule: ruleBreaks.summary.byRule.map(r => ({ rule: r.label, trades: r.trades, netPnl: r.netPnl })),
+    } : undefined,
   }
 }

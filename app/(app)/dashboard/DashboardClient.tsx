@@ -12,6 +12,8 @@ import GoalsCard from '@/components/GoalsCard'
 import InsightsCard from '@/components/InsightsCard'
 import ShareImageButton from '@/components/ShareImageButton'
 import { computeInsights, topInsights } from '@/lib/insights'
+import RuleBreaksCard from '@/components/RuleBreaksCard'
+import { checkRules, summarizeBreaks, describeRules, type RuleCheck } from '@/lib/planRules'
 import type { Goal, GoalPeriod } from '@/lib/goals'
 
 interface DashboardTrade {
@@ -27,6 +29,7 @@ interface DashboardTrade {
   entry_price: number
   stop_loss: number | null
   exit_qty: number
+  entry_qty?: number // rule checks: max contracts
   point_value: number
   created_at: string
   account_id: string | null
@@ -61,11 +64,12 @@ function StatCard({ label, value, sub, color }: { label: string; value: string; 
   )
 }
 
-export default function DashboardClient({ trades: allTrades, userId, goals, today }: {
+export default function DashboardClient({ trades: allTrades, userId, goals, today, ruleCheck }: {
   trades: DashboardTrade[]
   userId?: string
   goals?: DashboardGoals
   today?: string // ET trading day from the server (hydration-safe goal progress)
+  ruleCheck?: RuleCheck // plan rules + account limits (lib/planRules)
 }) {
   const [showModal, setShowModal] = useState(false)
   const [period, setPeriod] = useState<Period | null>(null)
@@ -88,6 +92,25 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
     fromDate || toDate ? `${fromDate || '…'} – ${toDate || '…'}` : '',
   ].filter(Boolean).join(', ') || 'All time'
   const insights = useMemo(() => topInsights(computeInsights(trades)), [trades])
+
+  // Rule breaks: checked over every loaded trade (a day's sequence ignores the
+  // filter), summarized for the range shown. "See these trades" opens the same
+  // trading days on the Trades page — every filter here is one contiguous range.
+  const breaks = useMemo(() => checkRules(allTrades, ruleCheck?.rules ?? null, ruleCheck?.limits ?? {}), [allTrades, ruleCheck])
+  const ruleSummary = useMemo(() => summarizeBreaks(trades, breaks), [trades, breaks])
+  const rulesText = useMemo(() => (ruleCheck ? describeRules(ruleCheck.rules, ruleCheck.limits) : []), [ruleCheck])
+  const ruleScope = fromDate || toDate ? 'in this range'
+    : period === 'Today' ? 'today' : period === 'Week' ? 'this week' : period === 'Month' ? 'this month' : period === 'YTD' ? 'this year' : ''
+  const ruleHref = useMemo(() => {
+    if (!filtersActive || trades.length === 0) return '/trades?rule=any'
+    let from = '', to = ''
+    for (const t of trades) {
+      const d = tradingDate(t.date, t.time)
+      if (!from || d < from) from = d
+      if (!to || d > to) to = d
+    }
+    return `/trades?rule=any&from=${from}&to=${to}`
+  }, [trades, filtersActive])
 
   const netPnl = trades.reduce((s, t) => s + (t.net_pnl ?? 0), 0)
   const grossPnl = trades.reduce((s, t) => s + (t.gross_pnl ?? 0), 0)
@@ -304,6 +327,9 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
           <Link href="/analytics" className="inline-block text-xs underline mt-4" style={{ color: 'var(--text-muted)' }}>All insights and combinations in Analytics</Link>
         </InsightsCard>
       </div>
+
+      {/* Trades that broke a rule the journal checks (Trading Plan + account limits). */}
+      {rulesText.length > 0 && <RuleBreaksCard summary={ruleSummary} rulesText={rulesText} scope={ruleScope} href={ruleHref} />}
 
       {/* Equity curve */}
       <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>

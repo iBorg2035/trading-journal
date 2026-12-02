@@ -1,0 +1,133 @@
+import { describe, it, expect } from 'vitest'
+import {
+  checkRules, summarizeBreaks, parsePlanRules, limitsFor, describeRules, hasPlanRules, isMissingPlanRuleColumns,
+  parseRuleFilter, matchesRuleFilter, type PlanRules,
+} from '@/lib/planRules'
+import { collapseCopies } from '@/lib/copies'
+
+type T = { id: string; date: string; time: string; exit_time: string; net_pnl: number; account_id: string; entry_qty?: number; exit_qty?: number; session?: string | null }
+const tr = (id: string, time: string, exit_time: string, net_pnl: number, extra: Partial<T> = {}): T =>
+  ({ id, date: '2026-12-01', time, exit_time, net_pnl, account_id: 'A', entry_qty: 1, exit_qty: 1, ...extra })
+const rules = (r: Partial<PlanRules>): PlanRules => ({ blocked_sessions: [], max_trades_per_day: null, max_losses_in_row: null, rules_from: null, ...r })
+const noLimits = limitsFor([{ id: 'A', daily_loss_limit: null, max_contracts: null }])
+const keys = (m: Map<T, { key: string }[]>, t: T) => (m.get(t) ?? []).map(b => b.key)
+
+describe('checkRules', () => {
+  it('flags sessions you do not trade, from rules_from on', () => {
+    const before = tr('1', '19:00:00', '19:10:00', -100, { date: '2026-11-24' }) // Asia, before the rule
+    const asia = tr('2', '20:00:00', '20:10:00', -50, { date: '2026-11-30' })    // Asia → trading day Dec 1
+    const ny = tr('3', '09:40:00', '09:50:00', 80)
+    const m = checkRules([before, asia, ny], rules({ blocked_sessions: ['asia'], rules_from: '2026-11-26' }), noLimits)
+    expect(keys(m, before)).toEqual([])
+    expect(m.get(asia)).toEqual([{ key: 'session', detail: 'Asia session' }])
+    expect(keys(m, ny)).toEqual([])
+  })
+
+  it('flags trades past the daily max, per account', () => {
+    const a = [1, 2, 3].map(i => tr(`a${i}`, `09:4${i}:00`, `09:4${i}:30`, 10))
+    const b = [1, 2].map(i => tr(`b${i}`, `09:4${i}:05`, `09:4${i}:40`, 10, { account_id: 'B' }))
+    const m = checkRules([...a, ...b], rules({ max_trades_per_day: 2 }), {})
+    expect([...m.keys()].map(t => t.id)).toEqual(['a3'])
+    expect(m.get(a[2])![0].detail).toBe('Trade #3 of the day (max 2)')
+  })
+
+  it('flags trades taken after N losses in a row, resetting each day', () => {
+    const l1 = tr('1', '09:31:00', '09:35:00', -50)
+    const l2 = tr('2', '09:40:00', '09:45:00', -50)
+    const after = tr('3', '09:50:00', '09:55:00', 30)
+    const nextDay = tr('4', '09:31:00', '09:35:00', 30, { date: '2026-12-02' })
+    const m = checkRules([l1, l2, after, nextDay], rules({ max_losses_in_row: 2 }), {})
+    expect(keys(m, after)).toEqual(['losses_in_row'])
+    expect(m.get(after)![0].detail).toBe('After 2 losses in a row (stop at 2)')
+    expect(keys(m, nextDay)).toEqual([])
+  })
+
+  it('flags trades opened once the day was past the daily loss limit (realized P&L only)', () => {
+    const limits = limitsFor([{ id: 'A', daily_loss_limit: 600, max_contracts: null }, { id: 'B', daily_loss_limit: null, max_contracts: null }])
+    const big = tr('1', '09:31:00', '09:50:00', -700)
+    const overlapping = tr('2', '09:40:00', '09:45:00', -20) // opened while the big loss was still open
+    const after = tr('3', '10:00:00', '10:05:00', 100)
+    const otherAccount = tr('4', '10:01:00', '10:02:00', -5, { account_id: 'B' })
+    const m = checkRules([big, overlapping, after, otherAccount], null, limits)
+    expect(keys(m, big)).toEqual([])
+    expect(keys(m, overlapping)).toEqual([])
+    expect(m.get(after)).toEqual([{ key: 'daily_loss', detail: 'Day already at −$720, past your −$600 limit' }])
+    expect(keys(m, otherAccount)).toEqual([])
+  })
+
+  it('flags more contracts than the account allows', () => {
+    const limits = limitsFor([{ id: 'A', daily_loss_limit: null, max_contracts: 2 }])
+    const ok = tr('1', '09:31:00', '09:35:00', 10, { entry_qty: 2, exit_qty: 2 })
+    const scaled = tr('2', '09:40:00', '09:45:00', 10, { entry_qty: 3, exit_qty: 1 })
+    const m = checkRules([ok, scaled], null, limits)
+    expect(m.get(scaled)).toEqual([{ key: 'contracts', detail: '3 contracts (max 2)' }])
+    expect(m.has(ok)).toBe(false)
+  })
+
+  it('counts copy-traded fills as one trader in the copies-once view', () => {
+    const fill = (id: string, account_id: string, time: string, pnl: number) =>
+      ({ ...tr(id, time, time, pnl, { account_id }), symbol: 'MNQ', side: 'long', entry_price: 21000 })
+    // Trade 1 filled first on A, trade 2 first on B: per account each is "trade #1".
+    const kept = collapseCopies([
+      fill('a1', 'A', '09:31:00', -10), fill('b1', 'B', '09:31:01', -10),
+      fill('b2', 'B', '09:45:00', -10), fill('a2', 'A', '09:45:02', -10),
+    ])
+    const m = checkRules(kept, rules({ max_trades_per_day: 1 }), {})
+    expect([...m.keys()].map(t => t.id)).toEqual(['b2'])
+  })
+})
+
+describe('summarizeBreaks', () => {
+  it('totals the trades that broke a rule, costliest rule first', () => {
+    const limits = limitsFor([{ id: 'A', daily_loss_limit: 100, max_contracts: 1 }])
+    const t1 = tr('1', '20:00:00', '20:05:00', -150, { date: '2026-11-30' })                     // Asia
+    const t2 = tr('2', '09:40:00', '09:45:00', -40, { entry_qty: 2, exit_qty: 2 })                // contracts + past limit
+    const t3 = tr('3', '09:50:00', '09:55:00', 25)                                                // past limit
+    const evening = tr('4', '19:00:00', '19:05:00', 60)                                           // Dec 1, 7 PM: Dec 2's Asia session
+    const all = [t1, t2, t3, evening]
+    const m = checkRules(all, rules({ blocked_sessions: ['asia'] }), limits)
+    const s = summarizeBreaks([t1, t2, t3], m)
+    expect(s).toEqual({
+      checked: 3, trades: 3, netPnl: -165,
+      byRule: [
+        { key: 'session', label: "In a session you don't trade", trades: 1, netPnl: -150 },
+        { key: 'contracts', label: 'Over your max contracts', trades: 1, netPnl: -40 },
+        { key: 'daily_loss', label: 'After your daily loss limit', trades: 2, netPnl: -15 },
+      ],
+    })
+    expect(keys(m, evening)).toEqual(['session'])
+  })
+})
+
+describe('plan rule settings', () => {
+  it('cleans a trading_plan row', () => {
+    expect(parsePlanRules({ blocked_sessions: ['asia', 'bogus', 'asia'], max_trades_per_day: 5, max_losses_in_row: 0, rules_from: '2026-11-26' }))
+      .toEqual({ blocked_sessions: ['asia'], max_trades_per_day: 5, max_losses_in_row: null, rules_from: '2026-11-26' })
+    expect(parsePlanRules(null)).toEqual({ blocked_sessions: [], max_trades_per_day: null, max_losses_in_row: null, rules_from: null })
+    expect(hasPlanRules(parsePlanRules({ max_trades_per_day: 3 }))).toBe(true)
+    expect(hasPlanRules(parsePlanRules({}))).toBe(false)
+  })
+
+  it('describes what is checked', () => {
+    const limits = limitsFor([{ id: 'A', daily_loss_limit: 600, max_contracts: null }])
+    expect(describeRules(rules({ blocked_sessions: ['asia'], max_trades_per_day: 5 }), limits))
+      .toEqual(['no Asia session trades', 'max 5 trades a day', 'daily loss limit'])
+  })
+
+  it('parses and applies the Trades "Rules" filter', () => {
+    expect(['any', 'none', 'session', 'bogus', undefined, ''].map(parseRuleFilter)).toEqual(['any', 'none', 'session', '', '', ''])
+    const found = [{ key: 'session' as const, detail: 'Asia session' }]
+    expect(matchesRuleFilter(found, true, 'any')).toBe(true)
+    expect(matchesRuleFilter(found, true, 'session')).toBe(true)
+    expect(matchesRuleFilter(found, true, 'contracts')).toBe(false)
+    expect(matchesRuleFilter(found, true, 'none')).toBe(false)
+    expect(matchesRuleFilter(undefined, true, 'none')).toBe(true)
+    expect(matchesRuleFilter(undefined, false, 'none')).toBe(false) // open trades aren't checked
+    expect(matchesRuleFilter(undefined, false, '')).toBe(true)
+  })
+
+  it('recognizes the pre-migration error', () => {
+    expect(isMissingPlanRuleColumns('column trading_plan.blocked_sessions does not exist')).toBe(true)
+    expect(isMissingPlanRuleColumns('permission denied for table trading_plan')).toBe(false)
+  })
+})
