@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState } from 'react'
 import { computeCombos, DEFAULT_MIN_TRADES, DIMENSIONS, type Combo, type ComboTrade } from '@/lib/combos'
+import type { MarketCalendar } from '@/lib/marketCalendar'
 
 const money = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
 const MIN_OPTIONS = [3, 5, 10, 20]
@@ -32,10 +33,10 @@ function ComboList({ title, combos, empty }: { title: string; combos: Combo[]; e
 }
 
 // Best and worst pairs of trade attributes (lib/combos) for the trades shown.
-export default function Combinations({ trades }: { trades: ComboTrade[] }) {
+export default function Combinations({ trades, calendar }: { trades: ComboTrade[]; calendar: MarketCalendar }) {
   const [minTrades, setMinTrades] = useState(DEFAULT_MIN_TRADES)
   const id = useId()
-  const result = useMemo(() => computeCombos(trades, { minTrades }), [trades, minTrades])
+  const result = useMemo(() => computeCombos(trades, { calendar, minTrades }), [trades, calendar, minTrades])
   const dimLabels = result.dimensions.map(k => DIMENSIONS.find(d => d.key === k)?.label ?? k)
 
   return (

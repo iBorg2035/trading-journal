@@ -1,4 +1,6 @@
-import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getMarketCalendar } from '@/lib/session'
+import { newsOnly } from '@/lib/marketCalendar'
+import UpcomingMarketEvents from '@/components/UpcomingMarketEvents'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import CalendarClient from './CalendarClient'
@@ -8,7 +10,7 @@ import { fetchAll } from '@/lib/supabase/fetchAll'
 export default async function CalendarPage() {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const { selection } = await getAccountContext(user!.id)
+  const [{ selection }, { calendar, health }] = await Promise.all([getAccountContext(user!.id), getMarketCalendar()])
 
   // Ordered newest-first: an UNORDERED limit lets Postgres return an arbitrary 5000
   // rows once the account outgrows the cap — random days would show wrong totals
@@ -32,7 +34,11 @@ export default async function CalendarPage() {
     <>
       <Header title="Calendar" />
       <div className="flex-1 overflow-y-auto p-4 lg:p-8">
-        <CalendarClient trades={selection === 'lead' ? collapseCopies(trades ?? []) : trades ?? []} today={today} />
+        <CalendarClient trades={selection === 'lead' ? collapseCopies(trades ?? []) : trades ?? []} today={today} calendar={newsOnly(calendar)} />
+        {/* High-impact releases and holidays ahead (below the P&L calendar). */}
+        <div className="mt-6">
+          <UpcomingMarketEvents calendar={calendar} health={health} today={today} />
+        </div>
       </div>
     </>
   )

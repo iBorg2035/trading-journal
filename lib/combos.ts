@@ -6,7 +6,7 @@ import { summarize, normaliseKey, type Bucket } from './breakdown'
 import { walkSequence, type SequenceTrade } from './behavior'
 import { tradingDate } from './risk'
 import { sessionFor, sessionLabel } from './sessions'
-import { eventsOn, EVENTS_FROM, EVENTS_TO, EVENT_LABEL } from './marketCalendar'
+import { newsEventsOn, isCovered, EVENT_LABEL, type MarketCalendar } from './marketCalendar'
 
 export interface ComboTrade extends SequenceTrade {
   side: string
@@ -72,11 +72,12 @@ const ordinal = (n: number) => (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3
 
 // Every attribute value of every closed trade, by dimension key. Values are display
 // labels; null = the trade has no value for that dimension (left out of its pairs).
-export function attributes<T extends ComboTrade>(trades: T[]): Map<T, Record<string, string | null>> {
+// `calendar`: the news days (lib/marketCalendar) — days it doesn't cover get no value.
+export function attributes<T extends ComboTrade>(trades: T[], calendar: MarketCalendar): Map<T, Record<string, string | null>> {
   const out = new Map<T, Record<string, string | null>>()
   walkSequence(trades, (t, { n, streak }) => {
     const day = tradingDate(t.date, t.time)
-    const kinds = day >= EVENTS_FROM && day <= EVENTS_TO ? [...new Set(eventsOn(day).map(e => e.kind))] : null
+    const kinds = isCovered(calendar, day) ? [...new Set(newsEventsOn(calendar, day).map(e => e.kind))] : null
     const session = t.session || sessionFor(t.time)
     out.set(t, {
       symbol: t.symbol?.trim().toUpperCase() || null,
@@ -112,11 +113,11 @@ export interface ComboResult {
 
 export const DEFAULT_MIN_TRADES = 5
 
-export function computeCombos<T extends ComboTrade>(trades: T[], opts: { minTrades?: number; top?: number; maxPerValue?: number } = {}): ComboResult {
+export function computeCombos<T extends ComboTrade>(trades: T[], opts: { calendar: MarketCalendar; minTrades?: number; top?: number; maxPerValue?: number }): ComboResult {
   const minTrades = opts.minTrades ?? DEFAULT_MIN_TRADES
   const top = opts.top ?? 5
   const maxPerValue = opts.maxPerValue ?? 2
-  const attrs = attributes(trades)
+  const attrs = attributes(trades, opts.calendar)
 
   // Only dimensions with 2+ distinct values say anything ("Symbol: MNQ" for every
   // trade would just repeat the other dimension's row).

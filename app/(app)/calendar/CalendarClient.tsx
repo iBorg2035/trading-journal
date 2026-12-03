@@ -4,7 +4,7 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { tradingDate } from '@/lib/risk'
-import { holidayOn, eventsOn, holidayText, etTimeLabel } from '@/lib/marketCalendar'
+import { holidayOn, newsEventsOn, holidayText, etTimeLabel, type MarketCalendar } from '@/lib/marketCalendar'
 
 interface DayTrade { date: string; time: string | null; net_pnl: number; gross_pnl: number; fees: number }
 
@@ -30,11 +30,12 @@ function fmt(n: number) {
 // Module scope, NOT inside CalendarClient — a component type recreated on every render
 // forces React to unmount/rebuild the whole grid on each click (and trips the
 // react-hooks/static-components build error).
-function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick }: {
+function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick, calendar }: {
   y: number; m: number; mini?: boolean
   byDate: Record<string, { net: number; count: number }>
   todayStr: string
   onDayClick: (dateStr: string) => void
+  calendar: MarketCalendar
 }) {
   const firstDay = new Date(y, m, 1).getDay()
   const daysInMonth = new Date(y, m + 1, 0).getDate()
@@ -123,7 +124,7 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick }: {
                     style={{ color: isToday ? '#000' : 'var(--text)', background: isToday ? 'var(--green)' : 'transparent', fontWeight: isToday ? 600 : 400 }}>
                     {cell.day}
                   </span>
-                  <MarketBadges date={dateStr} />
+                  <MarketBadges date={dateStr} calendar={calendar} />
                   {dayData && (
                     <div className="mt-auto">
                       <p className="text-xs font-semibold" style={{ color: isWin ? 'var(--green)' : isLoss ? 'var(--red)' : 'var(--text)' }}>{fmt(dayData.net)}</p>
@@ -151,9 +152,9 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick }: {
 }
 
 // CME holiday / early close and FOMC-CPI-NFP markers for one day (lib/marketCalendar).
-function MarketBadges({ date }: { date: string }) {
+function MarketBadges({ date, calendar }: { date: string; calendar: MarketCalendar }) {
   const holiday = holidayOn(date)
-  const events = eventsOn(date)
+  const events = newsEventsOn(calendar, date)
   if (!holiday && events.length === 0) return null
   const badge = { fontSize: 10, lineHeight: '14px' }
   return (
@@ -165,7 +166,7 @@ function MarketBadges({ date }: { date: string }) {
         </span>
       )}
       {events.map(e => (
-        <span key={e.kind} className="px-1.5 rounded" title={`${e.name} at ${etTimeLabel(e.time)}`}
+        <span key={e.kind} className="px-1.5 rounded" title={e.time ? `${e.name} at ${etTimeLabel(e.time)}` : e.name}
           style={{ ...badge, background: 'rgba(96,165,250,0.15)', color: '#60a5fa' }}>
           {e.kind}
         </span>
@@ -174,7 +175,10 @@ function MarketBadges({ date }: { date: string }) {
   )
 }
 
-export default function CalendarClient({ trades: rawTrades, today: initialToday }: { trades: DayTrade[]; today: string }) {
+export default function CalendarClient({ trades: rawTrades, today: initialToday, calendar }: {
+  trades: DayTrade[]; today: string
+  calendar: MarketCalendar // FOMC / CPI / NFP days for the badges (loaded on the server)
+}) {
   // Bucket by TRADING day (18:00 ET rollover), like Dashboard/Trades/Analytics: a
   // Sunday-evening trade belongs to Monday. Re-dated once here so every view, total
   // and click-through below reads the trading day. (Read-only page — nothing is saved.)
@@ -343,7 +347,7 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday 
       </div>
 
       {/* Views */}
-      {view === 'month' && <MonthGrid y={year} m={month} byDate={byDate} todayStr={todayStr} onDayClick={goToDay} />}
+      {view === 'month' && <MonthGrid y={year} m={month} byDate={byDate} todayStr={todayStr} onDayClick={goToDay} calendar={calendar} />}
 
       {view === 'year' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -358,7 +362,7 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday 
                     <p className="text-xs font-semibold" style={{ color: mNet >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmt(mNet)}</p>
                   )}
                 </div>
-                <MonthGrid y={year} m={m} mini byDate={byDate} todayStr={todayStr} onDayClick={goToDay} />
+                <MonthGrid y={year} m={m} mini byDate={byDate} todayStr={todayStr} onDayClick={goToDay} calendar={calendar} />
               </div>
             )
           })}

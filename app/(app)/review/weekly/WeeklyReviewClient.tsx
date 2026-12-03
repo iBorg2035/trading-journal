@@ -14,6 +14,7 @@ import InsightsCard from '@/components/InsightsCard'
 import AiCoach from '@/components/AiCoach'
 import ShareImageButton from '@/components/ShareImageButton'
 import { computeInsights, topInsights } from '@/lib/insights'
+import type { MarketCalendar } from '@/lib/marketCalendar'
 import { goalProgress, type Goal } from '@/lib/goals'
 import RuleBreaksCard from '@/components/RuleBreaksCard'
 import type { RuleBreakSummary } from '@/lib/planRules'
@@ -60,7 +61,7 @@ function Stat({ label, value, color, sub }: { label: string; value: string; colo
   )
 }
 
-export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek, lastWeek, reviews, loadError, weekGoal = null, today, ruleBreaks = null }: {
+export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek, lastWeek, reviews, loadError, weekGoal = null, today, ruleBreaks = null, calendar }: {
   userId: string
   week: string          // Monday of the week shown
   currentWeek: string   // Monday of the trading week in progress
@@ -73,6 +74,7 @@ export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek
   // This week's trades checked against the plan rules and account limits (server);
   // null when nothing is being checked.
   ruleBreaks?: { summary: RuleBreakSummary; rulesText: string[] } | null
+  calendar: MarketCalendar // FOMC / CPI / NFP days for the insights (server-loaded)
 }) {
   const supabase = useMemo(() => createClient(), [])
   const [list, setList] = useState(reviews)
@@ -93,7 +95,7 @@ export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek
   const lastReview = list.find(r => r.week_start === shiftDateISO(week, -7))
   const isCurrent = week === currentWeek
   // A single week has few trades, so groups of 3 count (the Dashboard uses 5).
-  const insights = useMemo(() => topInsights(computeInsights(thisWeek, { minTrades: 3 }), 3, 1), [thisWeek])
+  const insights = useMemo(() => topInsights(computeInsights(thisWeek, { calendar, minTrades: 3 }), 3, 1), [thisWeek, calendar])
   // Past weeks are judged on the whole week; the current one on its pace so far.
   const goal = useMemo(() => {
     if (!weekGoal) return null

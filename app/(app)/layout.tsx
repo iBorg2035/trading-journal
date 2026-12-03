@@ -6,7 +6,7 @@ import ExpiryAlert from '@/components/ExpiryAlert'
 import MarketDataAlert, { loadMarketCapture } from '@/components/MarketDataAlert'
 import MarketCalendarAlert from '@/components/MarketCalendarAlert'
 import StaleJournalAlert from '@/components/StaleJournalAlert'
-import { getServerSupabase, getUser, getAccountContext, getRiskInputs, getPlanRules } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getRiskInputs, getPlanRules, getMarketCalendar } from '@/lib/session'
 
 // Only the auth check is awaited here, so the redirect stays a real HTTP redirect and
 // the shell (sidebar frame + loading.tsx placeholder) is sent right after it. The
@@ -49,17 +49,19 @@ async function AppAlerts({ userId }: { userId: string }) {
   const supabase = await getServerSupabase()
   // Doesn't depend on accounts — start it now so it overlaps the account/risk loads.
   const marketCapture = loadMarketCapture(supabase)
+  const calendarP = getMarketCalendar()
   const { accounts } = await getAccountContext(userId)
   // Risk warnings cover EVERY active account, whichever one is selected — a limit
   // about to break on the eval matters even while you're looking at the PA.
   const active = accounts.filter(a => a.status === 'active')
   const risk = await Promise.all(active.map(a => getRiskInputs(a.id)))
+  const { calendar, health } = await calendarP
   return (
     <>
       <MarketDataAlert status={marketCapture} />
       <ExpiryAlert accounts={accounts} />
       <RiskAlert accounts={risk} showNames={active.length > 1} />
-      <MarketCalendarAlert />
+      <MarketCalendarAlert calendar={calendar} health={health} />
       {/* Reuses the risk inputs already loaded above — no extra queries. */}
       <StaleJournalAlert accounts={risk.map(r => ({ id: r.account.id, name: r.account.name, trades: r.trades }))} />
     </>

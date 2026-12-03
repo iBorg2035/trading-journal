@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react'
-import { getServerSupabase, getUser, getAccountContext, getRuleCheck } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getRuleCheck, getMarketCalendar } from '@/lib/session'
+import { newsOnly } from '@/lib/marketCalendar'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import DashboardClient from './DashboardClient'
@@ -11,7 +12,7 @@ import { goalsByPeriod, isMissingGoalsTable } from '@/lib/goals'
 export default async function DashboardPage() {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const [{ accounts, selection }, ruleCheck] = await Promise.all([getAccountContext(user!.id), getRuleCheck(user!.id)])
+  const [{ accounts, selection }, ruleCheck, { calendar }] = await Promise.all([getAccountContext(user!.id), getRuleCheck(user!.id), getMarketCalendar()])
 
   // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare
   // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
@@ -64,6 +65,7 @@ export default async function DashboardPage() {
           }}
           today={serverCurrentTradingDate()}
           ruleCheck={ruleCheck}
+          calendar={newsOnly(calendar)}
         />
       </div>
     </>

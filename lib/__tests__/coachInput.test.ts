@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { STATIC_CALENDAR } from '@/lib/marketCalendar'
 import { parseCoachRange, buildCoachInput, inTradingRange } from '@/lib/coachInput'
 import { checkRules, summarizeBreaks, limitsFor } from '@/lib/planRules'
 
@@ -35,7 +36,7 @@ describe('buildCoachInput', () => {
   const range = parseCoachRange({ from: '2026-11-16', to: '2026-11-22' })!
 
   it('sends totals, patterns and findings', () => {
-    const input = buildCoachInput(week, prev, range)
+    const input = buildCoachInput(week, prev, range, { calendar: STATIC_CALENDAR })
     expect(input.summary).toMatchObject({ trades: 5, wins: 2, netPnl: 125, tradingDays: 4 })
     expect(input.previousPeriod).toMatchObject({ from: '2026-11-09', to: '2026-11-15', trades: 1, netPnl: -300 })
     expect(input.sequence.afterALossSameDay).toBeDefined()
@@ -45,17 +46,17 @@ describe('buildCoachInput', () => {
   })
 
   it('never includes account ids, notes or single trades', () => {
-    const json = JSON.stringify(buildCoachInput(week, prev, range))
+    const json = JSON.stringify(buildCoachInput(week, prev, range, { calendar: STATIC_CALENDAR }))
     expect(json).not.toContain('acct-secret-123')
     expect(json).not.toContain('private note')
     expect(json).not.toContain('09:35')
   })
 
   it('includes rule breaks when rules are checked, still without account ids', () => {
-    expect(buildCoachInput(week, prev, range).planRuleBreaks).toBeUndefined()
+    expect(buildCoachInput(week, prev, range, { calendar: STATIC_CALENDAR }).planRuleBreaks).toBeUndefined()
     const rules = { blocked_sessions: [], max_trades_per_day: 1, max_losses_in_row: null, rules_from: null }
     const summary = summarizeBreaks(week, checkRules(week, rules, limitsFor([{ id: 'acct-secret-123', daily_loss_limit: null, max_contracts: null }])))
-    const input = buildCoachInput(week, prev, range, { checking: ['max 1 trades a day'], summary })
+    const input = buildCoachInput(week, prev, range, { calendar: STATIC_CALENDAR, ruleBreaks: { checking: ['max 1 trades a day'], summary } })
     expect(input.planRuleBreaks).toEqual({
       rulesChecked: ['max 1 trades a day'], tradesChecked: 5, tradesThatBrokeARule: 1, netPnlOfThoseTrades: -100,
       byRule: [{ rule: 'Over your max trades a day', trades: 1, netPnl: -100 }],

@@ -1,10 +1,11 @@
 // What the futures market is doing right now, in US-Eastern: which session (same
 // definitions as lib/sessions), when it ends, and whether it's one you've said you
 // don't trade (Trading Plan rules). CME equity futures: Sunday 6pm – Friday 5pm ET,
-// with a daily break 5–6pm, plus the holiday closures in lib/marketCalendar.
+// with a daily break 5–6pm, plus the holiday closures in lib/marketCalendar (worked
+// out by CME's rules for any year).
 
 import { SESSIONS, sessionFor } from './sessions'
-import { MARKET_HOLIDAYS } from './marketCalendar'
+import { holidaysForYear, holidayOn } from './marketCalendar'
 import { shiftDateISO } from './risk'
 import type { Session } from './types'
 
@@ -39,22 +40,23 @@ function etParts(now: Date): { date: string; hhmm: string; dow: number } {
 // Minutes on a zone-free ET wall-clock timeline (only compared with each other).
 const wall = (date: string, hhmm: string) => Date.parse(`${date}T00:00:00Z`) / 60000 + Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
 // Holiday closures as [from, to) windows: from the early close (or 5pm the day before,
-// for a day closed outright) until the reopen time in the holiday's `reopen` text.
-const CLOSURES = MARKET_HOLIDAYS.flatMap(h => {
-  const m = /(\d{1,2}):(\d{2}) (AM|PM) ET \w{3} (\w{3}) (\d{1,2})/.exec(h.reopen)
-  const month = m ? MONTHS.indexOf(m[4]) : -1
-  if (!m || month < 0) return []
-  const hYear = Number(h.date.slice(0, 4)), hMonth = Number(h.date.slice(5, 7)) - 1
-  const year = month < hMonth ? hYear + 1 : hYear
-  const reopenDate = `${year}-${String(month + 1).padStart(2, '0')}-${m[5].padStart(2, '0')}`
-  const hour = (Number(m[1]) % 12) + (m[3] === 'PM' ? 12 : 0)
-  const reopenTime = `${String(hour).padStart(2, '0')}:${m[2]}`
-  const from = h.close ? wall(h.date, h.close) : wall(shiftDateISO(h.date, -1), '17:00')
-  return [{ name: h.name, from, to: wall(reopenDate, reopenTime), reopen: h.reopen }]
-})
+// for a day closed outright) until 6pm on the day the market reopens.
+type Closure = { name: string; from: number; to: number; reopen: string }
+const closureCache = new Map<number, Closure[]>()
+function closures(year: number): Closure[] {
+  let list = closureCache.get(year)
+  if (!list) {
+    list = holidaysForYear(year).map(h => ({
+      name: h.name,
+      from: h.close ? wall(h.date, h.close) : wall(shiftDateISO(h.date, -1), '17:00'),
+      to: wall(h.reopenDate, '18:00'),
+      reopen: h.reopen,
+    }))
+    closureCache.set(year, list)
+  }
+  return list
+}
 
 const START = Object.fromEntries(SESSIONS.map(s => [s.value, s.hours.slice(0, 5)])) as Record<Session, string>
 // Session ends; NY PM runs to the 5pm close (6pm is the next day's Asia open).
@@ -66,7 +68,8 @@ export function marketClock(now: Date, blocked: readonly string[] = []): ClockSt
     ({ open: false, title, session: null, blocked: false, until: null, earlyClose: false, next })
 
   const at = wall(date, hhmm)
-  const holiday = CLOSURES.find(c => at >= c.from && at < c.to)
+  const year = Number(date.slice(0, 4))
+  const holiday = [...closures(year - 1), ...closures(year), ...closures(year + 1)].find(c => at >= c.from && at < c.to)
   if (holiday) return closed(holiday.name, `Opens ${holiday.reopen}`)
   if (dow === 6 || (dow === 5 && hhmm >= '17:00')) return closed('Market closed', 'Opens Sun 6:00 PM ET')
   if (dow === 0 && hhmm < '18:00') return closed('Market closed', 'Opens 6:00 PM ET')
@@ -74,9 +77,10 @@ export function marketClock(now: Date, blocked: readonly string[] = []): ClockSt
 
   const session = sessionFor(hhmm) as Session
   let until = END[session]
-  const early = MARKET_HOLIDAYS.find(h => h.date === date && h.close && hhmm < h.close)
-  const earlyClose = !!early && session !== 'asia' && early.close! < until
-  if (earlyClose) until = early!.close!
+  const today = holidayOn(date)
+  const early = today?.close && hhmm < today.close ? today.close : null
+  const earlyClose = !!early && session !== 'asia' && early < until
+  if (earlyClose) until = early!
 
   const isBlocked = blocked.includes(session)
   let next: string | null = null
