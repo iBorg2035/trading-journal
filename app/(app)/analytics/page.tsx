@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react'
-import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getMarketCalendar } from '@/lib/session'
+import { newsOnly } from '@/lib/marketCalendar'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import AnalyticsClient from './AnalyticsClient'
@@ -38,7 +39,7 @@ export default async function AnalyticsPage() {
   const rows = (data as unknown as ComponentProps<typeof AnalyticsClient>['trades']).reverse()
   // 'lead' view: copy-traded fills on other accounts counted once (lib/copies).
   const trades = selection === 'lead' ? collapseCopies(rows) : rows
-  const { rules, days: ruleDays } = await loadRuleChecks(supabase, user!.id)
+  const [{ rules, days: ruleDays }, { calendar }] = await Promise.all([loadRuleChecks(supabase, user!.id), getMarketCalendar()])
 
   return (
     <>
@@ -47,7 +48,7 @@ export default async function AnalyticsPage() {
         {trades.length === 5000 && (
           <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>Showing your most recent 5,000 trades.</p>
         )}
-        <AnalyticsClient trades={trades} rules={rules.map(r => ({ id: r.id, name: r.name }))} ruleDays={ruleDays} />
+        <AnalyticsClient trades={trades} rules={rules.map(r => ({ id: r.id, name: r.name }))} ruleDays={ruleDays} calendar={newsOnly(calendar)} />
       </div>
     </>
   )

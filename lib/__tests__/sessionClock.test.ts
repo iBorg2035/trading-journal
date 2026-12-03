@@ -38,6 +38,17 @@ describe('marketClock', () => {
     expect(marketClock(et('2026-12-31', '16:00'))).toMatchObject({ open: true, title: 'NY PM' })
   })
 
+  it('knows holidays in later years (worked out from CME rules)', () => {
+    // Good Friday 2027 (EDT): closed from 5 PM Thursday until Sunday 6 PM.
+    expect(marketClock(new Date('2027-03-25T17:30:00-04:00'))).toMatchObject({ open: false, title: 'Good Friday', next: 'Opens 6:00 PM ET Sun Mar 28' })
+    expect(marketClock(new Date('2027-03-28T18:00:00-04:00'))).toMatchObject({ open: true, title: 'Asia' })
+    // Christmas 2027 falls on a Saturday: observed Friday Dec 24, no Christmas Eve half-day on Thursday.
+    expect(marketClock(et('2027-12-23', '15:00'))).toMatchObject({ open: true, title: 'NY PM', earlyClose: false })
+    expect(marketClock(et('2027-12-24', '10:00'))).toMatchObject({ open: false, title: 'Christmas Day (observed)', next: 'Opens 6:00 PM ET Sun Dec 26' })
+    // Thanksgiving 2027: 1:00 PM halt on Thursday.
+    expect(marketClock(et('2027-11-25', '12:30'))).toMatchObject({ open: true, until: '1:00 PM ET', earlyClose: true })
+  })
+
   it('formats 12-hour times', () => {
     expect(['00:00', '02:00', '09:15', '12:00', '13:15', '18:00'].map(fmt12))
       .toEqual(['12:00 AM', '2:00 AM', '9:15 AM', '12:00 PM', '1:15 PM', '6:00 PM'])

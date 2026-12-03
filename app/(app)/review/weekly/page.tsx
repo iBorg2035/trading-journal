@@ -1,4 +1,5 @@
-import { getServerSupabase, getUser, getAccountContext, getRuleCheck } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getRuleCheck, getMarketCalendar } from '@/lib/session'
+import { newsOnly } from '@/lib/marketCalendar'
 import { checkRules, summarizeBreaks, describeRules } from '@/lib/planRules'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
@@ -16,7 +17,7 @@ export default async function WeeklyReviewPage({ searchParams }: { searchParams:
   const supabase = await getServerSupabase()
   const user = await getUser()
   const uid = user!.id
-  const [{ selection }, ruleCheck] = await Promise.all([getAccountContext(uid), getRuleCheck(uid)])
+  const [{ selection }, ruleCheck, { calendar }] = await Promise.all([getAccountContext(uid), getRuleCheck(uid), getMarketCalendar()])
 
   // The trading week in progress (ET, 18:00 rollover — so on Sunday evening it's
   // already the new week). Any ?week= date snaps to its Monday; future weeks clamp.
@@ -100,6 +101,7 @@ export default async function WeeklyReviewPage({ searchParams }: { searchParams:
           weekGoal={goalsByPeriod(goalRows ?? []).week ?? null}
           today={serverCurrentTradingDate()}
           ruleBreaks={ruleBreaks}
+          calendar={newsOnly(calendar)}
         />
       </div>
     </>

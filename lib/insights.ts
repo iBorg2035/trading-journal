@@ -6,7 +6,7 @@
 import { computeBehavior, LATE_TRADE_NUMBER, REENTRY_MINUTES } from './behavior'
 import { breakdownBy, summarize, type Bucket } from './breakdown'
 import { computeMistakeStats, type ReviewFields } from './mistakes'
-import { newsDayBreakdown } from './marketCalendar'
+import { newsDayBreakdown, type MarketCalendar } from './marketCalendar'
 import { computeCombos, hourLabel, holdMinutes, type Combo, type ComboTrade } from './combos'
 import { tradingDate } from './risk'
 import { sessionFor, sessionLabel } from './sessions'
@@ -56,10 +56,11 @@ function comboKeys(c: Combo, prefix = ''): string[] {
 }
 
 export interface InsightOptions {
+  calendar: MarketCalendar // news days (lib/marketCalendar; pages load it on the server)
   minTrades?: number // smallest group worth a finding (default 5; a single week uses fewer)
 }
 
-export function computeInsights(trades: InsightTrade[], opts: InsightOptions = {}): Insight[] {
+export function computeInsights(trades: InsightTrade[], opts: InsightOptions): Insight[] {
   const min = opts.minTrades ?? 5
   const closed = trades.filter(t => t.net_pnl != null)
   if (closed.length < Math.max(2 * min, 6)) return []
@@ -172,7 +173,7 @@ export function computeInsights(trades: InsightTrade[], opts: InsightOptions = {
   }
 
   // ── News days ──
-  const news = newsDayBreakdown(closed)
+  const news = newsDayBreakdown(closed, opts.calendar)
   const normal = news.find(r => r.key === 'normal')
   const badNews = news.filter(r => r.key !== 'normal' && r.count >= Math.min(min, 3) && worse(r)).sort((x, y) => x.netPnl - y.netPnl)[0]
   if (badNews) {
@@ -285,7 +286,7 @@ export function computeInsights(trades: InsightTrade[], opts: InsightOptions = {
   }
 
   // ── Combinations: the worst (if it says something new) and the best ──
-  const combos = computeCombos(closed, { minTrades: min, top: 5 })
+  const combos = computeCombos(closed, { calendar: opts.calendar, minTrades: min, top: 5 })
   const worstCombo = combos.worst.find(worse)
   if (worstCombo) {
     bad.push({

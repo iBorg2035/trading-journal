@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { accountContext, accountMatch, isCombined } from '@/lib/accounts'
 import { loadPlanRules, limitsFor, checkRules, summarizeBreaks, describeRules } from '@/lib/planRules'
+import { loadMarketCalendar } from '@/lib/marketCalendarLoad'
 import { collapseCopies } from '@/lib/copies'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { shiftDateISO } from '@/lib/risk'
@@ -43,6 +44,7 @@ export async function POST(request: NextRequest) {
   // Same account view as the page the button is on (sidebar cookie).
   const { selection, accounts } = await accountContext(supabase, user.id)
   const planP = loadPlanRules(supabase, user.id) // the trader's rules (Trading Plan); errors → none
+  const calendarP = loadMarketCalendar(supabase)   // news days; falls back to the hand-entered list
   const first = range.prevFrom ?? range.from
   // Newest 5,000 in range (like Analytics); one day early for the Sunday-evening
   // session, which belongs to Monday's trading day.
@@ -74,7 +76,8 @@ export async function POST(request: NextRequest) {
   const limits = limitsFor(isCombined(selection) ? accounts : accounts.filter(a => a.id === selection))
   const checking = describeRules(plan.rules, limits)
   const ruleBreaks = checking.length ? { checking, summary: summarizeBreaks(trades, checkRules(all, plan.rules, limits)) } : null
-  const input = buildCoachInput(trades, prev, range, ruleBreaks)
+  const { calendar } = await calendarP
+  const input = buildCoachInput(trades, prev, range, { calendar, ruleBreaks })
 
   const client = new Anthropic({ maxRetries: 1, timeout: 55_000 })
   try {

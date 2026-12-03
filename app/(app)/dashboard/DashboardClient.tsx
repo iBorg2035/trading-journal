@@ -12,6 +12,7 @@ import GoalsCard from '@/components/GoalsCard'
 import InsightsCard from '@/components/InsightsCard'
 import ShareImageButton from '@/components/ShareImageButton'
 import { computeInsights, topInsights } from '@/lib/insights'
+import type { MarketCalendar } from '@/lib/marketCalendar'
 import RuleBreaksCard from '@/components/RuleBreaksCard'
 import { checkRules, summarizeBreaks, describeRules, type RuleCheck } from '@/lib/planRules'
 import type { Goal, GoalPeriod } from '@/lib/goals'
@@ -64,12 +65,13 @@ function StatCard({ label, value, sub, color }: { label: string; value: string; 
   )
 }
 
-export default function DashboardClient({ trades: allTrades, userId, goals, today, ruleCheck }: {
+export default function DashboardClient({ trades: allTrades, userId, goals, today, ruleCheck, calendar }: {
   trades: DashboardTrade[]
   userId?: string
   goals?: DashboardGoals
   today?: string // ET trading day from the server (hydration-safe goal progress)
   ruleCheck?: RuleCheck // plan rules + account limits (lib/planRules)
+  calendar: MarketCalendar // FOMC / CPI / NFP days for the insights (server-loaded)
 }) {
   const [showModal, setShowModal] = useState(false)
   const [period, setPeriod] = useState<Period | null>(null)
@@ -91,7 +93,7 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
     period ? PERIOD_LABEL[period] : '',
     fromDate || toDate ? `${fromDate || '…'} – ${toDate || '…'}` : '',
   ].filter(Boolean).join(', ') || 'All time'
-  const insights = useMemo(() => topInsights(computeInsights(trades)), [trades])
+  const insights = useMemo(() => topInsights(computeInsights(trades, { calendar })), [trades, calendar])
 
   // Rule breaks: checked over every loaded trade (a day's sequence ignores the
   // filter), summarized for the range shown. "See these trades" opens the same

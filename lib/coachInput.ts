@@ -11,6 +11,7 @@ import { breakdownBy, type Bucket, type BreakdownRow } from './breakdown'
 import { shiftDateISO, tradingDate } from './risk'
 import { sessionFor, sessionLabel } from './sessions'
 import type { RuleBreakSummary } from './planRules'
+import type { MarketCalendar } from './marketCalendar'
 
 export interface CoachRange {
   from: string
@@ -53,14 +54,15 @@ function summary(trades: InsightTrade[]) {
   }
 }
 
-// `ruleBreaks`: the range's trades checked against the trader's own rules (lib/planRules);
-// `checking` describes the rules in words (no account names).
+// `calendar`: news days (lib/marketCalendar). `ruleBreaks`: the range's trades checked
+// against the trader's own rules (lib/planRules); `checking` describes the rules in
+// words (no account names).
 export function buildCoachInput(trades: InsightTrade[], prevTrades: InsightTrade[] | null, range: CoachRange,
-  ruleBreaks: { checking: string[]; summary: RuleBreakSummary } | null = null) {
+  { calendar, ruleBreaks = null }: { calendar: MarketCalendar; ruleBreaks?: { checking: string[]; summary: RuleBreakSummary } | null }) {
   const closed = trades.filter(t => t.net_pnl != null)
   const b = computeBehavior(closed)
   const m = 'mistakes' in (closed[0] ?? {}) ? computeMistakeStats(closed) : null
-  const combos = computeCombos(closed, { minTrades: MIN_COACH_TRADES, top: 3 })
+  const combos = computeCombos(closed, { calendar, minTrades: MIN_COACH_TRADES, top: 3 })
   const symbols = rows(breakdownBy(closed, t => t.symbol?.trim().toUpperCase() || null))
   return {
     period: { from: range.from, to: range.to },
@@ -84,7 +86,7 @@ export function buildCoachInput(trades: InsightTrade[], prevTrades: InsightTrade
       : undefined,
     bestCombinations: combos.best.map(c => ({ combination: c.label, ...bucket(c) })),
     worstCombinations: combos.worst.map(c => ({ combination: c.label, ...bucket(c) })),
-    findings: computeInsights(closed, { minTrades: MIN_COACH_TRADES }).map(i => ({ tone: i.tone, finding: i.title, detail: i.detail })),
+    findings: computeInsights(closed, { calendar, minTrades: MIN_COACH_TRADES }).map(i => ({ tone: i.tone, finding: i.title, detail: i.detail })),
     planRuleBreaks: ruleBreaks ? {
       rulesChecked: ruleBreaks.checking,
       tradesChecked: ruleBreaks.summary.checked,

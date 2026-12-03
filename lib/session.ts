@@ -1,5 +1,6 @@
 import { cache } from 'react'
 import { loadPlanRules, limitsFor } from './planRules'
+import { loadMarketCalendar } from './marketCalendarLoad'
 import { createClient } from './supabase/server'
 import { accountContext, isCombined } from './accounts'
 import { loadRiskInputs } from './riskInputs'
@@ -24,6 +25,10 @@ export const getUser = cache(async () => {
 // Rules the journal checks (Trading Plan) — the sidebar's session clock and every
 // page that flags rule breaks read them.
 export const getPlanRules = cache(async (userId: string) => loadPlanRules(await getServerSupabase(), userId))
+
+// The market calendar (releases from market_events; holidays are computed) — the
+// layout's alert banner and the pages that split P&L by news day read it.
+export const getMarketCalendar = cache(async () => loadMarketCalendar(await getServerSupabase()))
 
 // The plan rules plus the limits of the accounts in view (every account in the
 // combined views, whose trades span them all) — what checkRules needs.

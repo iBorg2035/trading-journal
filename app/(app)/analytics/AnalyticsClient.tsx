@@ -9,7 +9,7 @@ import {
 import { computeExecutionStats, computeCommissionDrag, tradingDate, type ExecutionTrade } from '@/lib/risk'
 import { computeAdherence, type RuleCheckDay } from '@/lib/adherence'
 import { breakdownBy, type BreakdownRow } from '@/lib/breakdown'
-import { newsDayBreakdown, EVENTS_FROM, EVENTS_TO } from '@/lib/marketCalendar'
+import { newsDayBreakdown, coverageText, type MarketCalendar } from '@/lib/marketCalendar'
 import { computeBehavior } from '@/lib/behavior'
 import { computeMistakeStats } from '@/lib/mistakes'
 import BreakdownTable from '@/components/BreakdownTable'
@@ -65,7 +65,12 @@ const EMOTION_LABELS: Record<string, string> = { great: '😄 Great', good: '�
 
 const COLORS = ['#4ade80', '#f87171', '#facc15', '#60a5fa', '#c084fc', '#f97316', '#14b8a6', '#e879f9']
 
-export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDays = [] }: { trades: AnalyticsTrade[]; rules?: { id: string; name: string }[]; ruleDays?: RuleCheckDay[] }) {
+export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDays = [], calendar }: {
+  trades: AnalyticsTrade[]
+  rules?: { id: string; name: string }[]
+  ruleDays?: RuleCheckDay[]
+  calendar: MarketCalendar // FOMC / CPI / NFP days (server-loaded; lib/marketCalendar)
+}) {
   const [period, setPeriod] = useState<Period | null>(null)
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
@@ -82,7 +87,7 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
   }, [allTrades, period, fromDate, toDate])
 
   const filtersActive = period !== null || fromDate !== '' || toDate !== ''
-  const insights = useMemo(() => computeInsights(trades), [trades])
+  const insights = useMemo(() => computeInsights(trades, { calendar }), [trades, calendar])
   // The AI coach reloads the range server-side: every filter here is a contiguous
   // trading-day range, so first..last trading day of the trades shown is exactly them.
   const coachRange = useMemo(() => {
@@ -247,7 +252,7 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
   const byEmotion = useMemo(() => breakdownBy(trades, t => t.emotion), [trades])
   const hasValues = (rows: BreakdownRow[]) => rows.some(r => r.key !== '')
   // News days (FOMC / CPI / NFP, by trading day) vs normal days — lib/marketCalendar.
-  const byNewsDay = useMemo(() => newsDayBreakdown(trades), [trades])
+  const byNewsDay = useMemo(() => newsDayBreakdown(trades, calendar), [trades, calendar])
   const newsDayAvg = useMemo(() => {
     const n = byNewsDay.reduce((s, r) => s + r.count, 0)
     return n ? byNewsDay.reduce((s, r) => s + r.netPnl, 0) / n : 0
@@ -736,14 +741,14 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
       {hasValues(byEmotion) && <BreakdownTable title="P&L by Emotion" rows={byEmotion} labelFor={r => EMOTION_LABELS[r.key] ?? r.label} />}
       {byNewsDay.some(r => r.key !== 'normal') && (
         <BreakdownTable title="P&L on News Days" rows={byNewsDay} valueHeader="Day" compareTo={newsDayAvg}
-          note={`High-impact US releases by trading day. Covers ${EVENTS_FROM} to ${EVENTS_TO}; trades outside that window aren't counted here.`} />
+          note={`FOMC, CPI and jobs-report days by trading day. The calendar covers ${coverageText(calendar)} and fills in as each week's releases are published; trades on days it doesn't cover aren't counted here.`} />
       )}
 
       <PretradeResults stats={pretradeStats} />
 
       <RulesAdherence stats={adherence} hasRules={rules.length > 0} />
 
-      <Combinations trades={trades} />
+      <Combinations trades={trades} calendar={calendar} />
 
       {byRating.length > 0 && (
         <BreakdownTable title="P&L by Rating" rows={byRating} valueHeader="Execution rating" compareTo={expectancy}
