@@ -1,9 +1,10 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { sessionUser } from '@/lib/supabase/sessionUser'
 import { accountContext, accountMatch, isCombined } from '@/lib/accounts'
 import { loadPlanRules, limitsFor, checkRules, summarizeBreaks, describeRules } from '@/lib/planRules'
-import { loadMarketCalendar } from '@/lib/marketCalendarLoad'
+import { loadMarketCalendarShared } from '@/lib/marketCalendarLoad'
 import { collapseCopies } from '@/lib/copies'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { shiftDateISO } from '@/lib/risk'
@@ -34,7 +35,7 @@ const BASE = 'date, time, exit_time, net_pnl, gross_pnl, fees, side, symbol, ses
 
 export async function POST(request: NextRequest) {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await sessionUser(supabase)
   if (!user) return NextResponse.json({ error: 'not_signed_in' }, { status: 401 })
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: 'not_configured' }, { status: 503 })
 
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
   // Same account view as the page the button is on (sidebar cookie).
   const { selection, accounts } = await accountContext(supabase, user.id)
   const planP = loadPlanRules(supabase, user.id) // the trader's rules (Trading Plan); errors → none
-  const calendarP = loadMarketCalendar(supabase)   // news days; falls back to the hand-entered list
+  const calendarP = loadMarketCalendarShared(supabase)   // news days; falls back to the hand-entered list
   const first = range.prevFrom ?? range.from
   // Newest 5,000 in range (like Analytics); one day early for the Sunday-evening
   // session, which belongs to Monday's trading day.

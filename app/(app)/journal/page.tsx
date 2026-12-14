@@ -60,6 +60,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
           notes={notes ?? []}
           notesError={!!notesError}
           focusNotebook={params.focus === 'notebook'}
+          notesRenderId={crypto.randomUUID()}
         />
       </div>
     </>

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ChevronLeft, ChevronRight, Plus, Trash2, Image as ImageIcon, Upload, X, Paperclip, Check } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { screenshotUrl } from '@/lib/screenshotUrls'
 import TradeModal from '@/components/TradeModal'
 import NotesField from '@/components/NotesField'
 import { isOpenTrade, type JournalEntry, type JournalScreenshot, type Rule, type Trade } from '@/lib/types'
@@ -29,11 +30,14 @@ interface Props {
   notesError: boolean
   // Opened from the Calendar tab or the old /notebook link: start at the Notebook.
   focusNotebook?: boolean
+  // Unique per server render — the Notebook re-reads its notes only when Back/Forward
+  // replays a render it has already shown.
+  notesRenderId?: string
 }
 
 const MOODS = ['😣', '😔', '😐', '🙂', '😄']
 
-export default function JournalClient({ userId, entries, rules: initRules, ruleDays, trades, screenshots: initScreenshots, today, initialDate, notes: notebookNotes, notesError, focusNotebook = false }: Props) {
+export default function JournalClient({ userId, entries, rules: initRules, ruleDays, trades, screenshots: initScreenshots, today, initialDate, notes: notebookNotes, notesError, focusNotebook = false, notesRenderId }: Props) {
   const router = useRouter()
   const [selectedDate, setSelectedDate] = useState(initialDate)
   const [calYear, setCalYear] = useState(parseInt(initialDate.slice(0, 4)))
@@ -276,12 +280,9 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
     setLocalScreenshots(prev => prev.filter(s => s.id !== screenshot.id))
   }
 
-  async function getSignedUrl(path: string): Promise<string | null> {
-    // 24h TTL — day traders keep this tab open all session; a 1h URL breaks thumbnails
-    // mid-day with no retry path short of a hard reload.
-    const { data, error } = await supabase.storage.from('journal-screenshots').createSignedUrl(path, 86400)
-    if (error || !data?.signedUrl) return null
-    return data.signedUrl
+  // The full-size view reuses the thumbnail's signed link (lib/screenshotUrls).
+  function getSignedUrl(path: string): Promise<string | null> {
+    return screenshotUrl(path)
   }
 
   async function saveEntry() {
@@ -637,7 +638,7 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
           <p className="text-sm" style={{ color: 'var(--red)' }}>Could not load your notebook notes. Reload the page to try again.</p>
         )}
         <Notebook userId={userId} initialEntries={notebookNotes} today={today} loadError={notesError}
-          day={selectedDate} onSelectDay={selectDate} onEntriesChange={onNotesChange}>
+          day={selectedDate} onSelectDay={selectDate} onEntriesChange={onNotesChange} renderId={notesRenderId}>
           {dayScreenshots.length > 0 && (
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mb-3">
               {dayScreenshots.map(ss => (
@@ -687,12 +688,11 @@ function ScreenshotThumb({ screenshot, onView, onDelete }: { screenshot: Journal
   const [url, setUrl] = useState<string | null>(null)
   const retried = useRef(false)
 
+  // One signed link per file, shared with the Notebook's copy of this thumbnail and
+  // the full-size view (lib/screenshotUrls).
   useEffect(() => {
     let active = true
-    const supabase = createClient()
-    supabase.storage.from('journal-screenshots').createSignedUrl(screenshot.storage_path, 86400).then(({ data }) => {
-      if (active && data?.signedUrl) setUrl(data.signedUrl)
-    })
+    screenshotUrl(screenshot.storage_path).then(u => { if (active && u) setUrl(u) })
     return () => { active = false }
   }, [screenshot.storage_path])
 
@@ -701,10 +701,7 @@ function ScreenshotThumb({ screenshot, onView, onDelete }: { screenshot: Journal
   function handleImgError() {
     if (retried.current) return
     retried.current = true
-    const supabase = createClient()
-    supabase.storage.from('journal-screenshots').createSignedUrl(screenshot.storage_path, 86400).then(({ data }) => {
-      if (data?.signedUrl) setUrl(data.signedUrl)
-    })
+    screenshotUrl(screenshot.storage_path, url ?? undefined).then(u => { if (u) setUrl(u) })
   }
 
   return (

@@ -1,6 +1,8 @@
 import { cookies } from 'next/headers'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Account } from './types'
+import { hasDueSettings } from './pendingSettings'
+import { serverCurrentTradingDate } from './risk'
 
 // The account the app is scoped to, kept in a cookie set by the sidebar switcher.
 // 'all' = every account combined. 'lead' = every account combined, with trades a
@@ -36,9 +38,17 @@ export function scopeToAccount<Q extends { eq: (col: string, val: string) => Q }
 }
 
 // One call for server pages: accounts + the current selection.
+// Scheduled settings changes take effect through apply_due_account_settings. It used
+// to run before every page's accounts read — a round trip every page waited on
+// (~100 ms on average, seconds under load) that almost never had work to do. Now the
+// accounts are read first, and the function runs (followed by a fresh read) only when
+// one of them has a change that's due.
 export async function accountContext(supabase: SupabaseClient, userId: string) {
-  await supabase.rpc('apply_due_account_settings')
-  const accounts = await loadAccounts(supabase, userId)
+  let accounts = await loadAccounts(supabase, userId)
+  if (hasDueSettings(accounts, serverCurrentTradingDate())) {
+    await supabase.rpc('apply_due_account_settings')
+    accounts = await loadAccounts(supabase, userId)
+  }
   const selection = await getSelectedAccount(accounts)
   return { accounts, selection }
 }

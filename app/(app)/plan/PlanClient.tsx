@@ -175,7 +175,7 @@ export default function PlanClient({ userId, accounts, planText, planUpdatedAt, 
       <div className="rounded-xl p-6" style={cardStyle}>
         <div className="flex items-baseline justify-between mb-1">
           <h3 className="font-semibold">My Trading Plan</h3>
-          {planSavedAt && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Saved {new Date(planSavedAt).toLocaleDateString()}</span>}
+          {planSavedAt && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Saved {new Date(planSavedAt).toLocaleDateString('en-US', { timeZone: 'America/New_York' })}</span>}
         </div>
         <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>What you trade, when, your setups, and what makes you stop. Tables pasted from a website or spreadsheet keep their columns.</p>
         <NotesField value={plan} onChange={setPlan} rows={12}
@@ -249,7 +249,9 @@ export default function PlanClient({ userId, accounts, planText, planUpdatedAt, 
                     <tr key={h.id} style={{ borderBottom: '1px solid var(--border)' }}>
                       {multi && <td className="py-2 pr-4 whitespace-nowrap">{accountName(h.account_id)}</td>}
                       <td className="py-2 pr-4 whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
-                        {new Date(h.changed_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                        {/* Fixed locale and zone: the server renders in UTC, so the browser's own
+                            zone made React redo the whole page (hydration mismatch). */}
+                        {new Date(h.changed_at).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} ET
                       </td>
                       <td className="py-2 pr-4">{LIMIT_LABELS[h.field] ?? h.field}</td>
                       <td className="py-2 pr-4 whitespace-nowrap">
