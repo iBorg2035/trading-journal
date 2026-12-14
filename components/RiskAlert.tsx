@@ -1,5 +1,6 @@
 'use client'
 
+import { usd } from '@/lib/format'
 import { useMemo, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -7,7 +8,7 @@ import { AlertTriangle } from 'lucide-react'
 import { computeAccountStatus, DAILY_LOSS_WARN_PCT, TRAILING_WARN_PCT, type RiskPayout, type RiskTrade } from '@/lib/risk'
 import type { Account } from '@/lib/types'
 
-const money = (n: number) => `$${Math.abs(n).toFixed(2)}`
+const money = (n: number) => usd(Math.abs(n))
 
 // App-wide banner: warns BEFORE the daily loss limit or trailing floor is hit, and
 // says stop once either is breached — so the warning reaches you on whatever page

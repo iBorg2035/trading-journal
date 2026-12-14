@@ -1,5 +1,6 @@
 'use client'
 
+import { signedUsd } from '@/lib/format'
 import { useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
@@ -43,7 +44,7 @@ type Draft = Record<WeeklyField, string>
 const fromReview = (r: WeeklyReview | null | undefined): Draft =>
   Object.fromEntries(WEEKLY_PROMPTS.map(p => [p.field, r?.[p.field] ?? ''])) as Draft
 
-const money = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+const money = signedUsd
 const dollars = (n: number) => `$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const pnlColor = (n: number) => (n > 0 ? 'var(--green)' : n < 0 ? 'var(--red)' : 'var(--text)')
 const card = { background: 'var(--bg-card)', border: '1px solid var(--border)' }

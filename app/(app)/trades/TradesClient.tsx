@@ -1,5 +1,6 @@
 'use client'
 
+import { negUsd, price, signedUsd } from '@/lib/format'
 import Link from 'next/link'
 import { tradingDate } from '@/lib/risk'
 import { PERIODS, filterByPeriod, filterByDateRange, type Period } from '@/lib/periods'
@@ -195,10 +196,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
   const wins = closed.filter(t => (t.net_pnl ?? 0) > 0).length
   const winRate = closed.length ? ((wins / closed.length) * 100).toFixed(1) : '0.0'
 
-  const fmt = (n: number) => {
-    const abs = Math.abs(n).toFixed(2)
-    return n >= 0 ? `+$${abs}` : `-$${abs}`
-  }
+  const fmt = signedUsd
 
   // Share = copy a plain-text summary of exactly what's on screen (the filtered view)
   // to the clipboard. Nothing leaves the browser; no account names.
@@ -225,7 +223,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
       `Trades: ${closed.length} closed${openCount > 0 ? `, ${openCount} open` : ''}`,
       `Net P&L: ${fmt(netPnl)}`,
       `Gross P&L: ${fmt(grossPnl)}`,
-      `Fees: -$${fees.toFixed(2)}`,
+      `Fees: ${negUsd(fees)}`,
       `Win rate: ${winRate}% (${wins}/${closed.length})`,
     ].join('\n')
     let ok = true
@@ -421,7 +419,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
           { label: 'Trades', value: openCount > 0 ? `${closed.length} +${openCount} open` : String(closed.length), color: 'var(--text)' },
           { label: 'Net P&L', value: fmt(netPnl), color: netPnl >= 0 ? 'var(--green)' : 'var(--red)' },
           { label: 'Gross P&L', value: fmt(grossPnl), color: grossPnl >= 0 ? 'var(--green)' : 'var(--red)' },
-          { label: 'Fees', value: `-$${fees.toFixed(2)}`, color: 'var(--red)' },
+          { label: 'Fees', value: negUsd(fees), color: 'var(--red)' },
           { label: 'Win Rate', value: `${winRate}%`, color: parseFloat(winRate) >= 50 ? 'var(--green)' : 'var(--red)' },
           { label: 'Wins', value: String(wins), color: 'var(--green)' },
         ].map(s => (
@@ -494,8 +492,8 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
                     <td className="px-4 py-3">
                       <span className="text-xs font-semibold uppercase" style={{ color: t.side === 'long' ? 'var(--green)' : 'var(--red)' }}>{t.side}</span>
                     </td>
-                    <td className="px-4 py-3">${t.entry_price}</td>
-                    <td className="px-4 py-3">{t.exit_price != null ? `$${t.exit_price}` : '—'}</td>
+                    <td className="px-4 py-3">{price(t.entry_price)}</td>
+                    <td className="px-4 py-3">{t.exit_price != null ? price(t.exit_price) : '—'}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--text-muted)' }}>{t.entry_qty}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--red)' }}>-${t.fees}</td>
                     <td className="px-4 py-3 font-semibold" style={{ color: isOpen ? 'var(--text-muted)' : (t.gross_pnl ?? 0) >= 0 ? 'var(--green)' : 'var(--red)' }}>{isOpen ? '—' : fmt(t.gross_pnl ?? 0)}</td>

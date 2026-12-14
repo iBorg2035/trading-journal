@@ -27,6 +27,7 @@ export interface RuleAdherence {
 
 export interface AdherenceStats {
   daysWithChecklist: number
+  daysWithTrades: number // ...of those, days with closed trades in view (the ones with P&L to compare)
   allFollowed: AdherenceBucket
   someBroken: AdherenceBucket
   perRule: RuleAdherence[]
@@ -93,6 +94,7 @@ export function computeAdherence(
 
   return {
     daysWithChecklist: recorded.length,
+    daysWithTrades: allFollowed.length + someBroken.length,
     allFollowed: bucket(allFollowed),
     someBroken: bucket(someBroken),
     perRule,

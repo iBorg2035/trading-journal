@@ -1,5 +1,6 @@
 'use client'
 
+import { negUsd, signedUsd } from '@/lib/format'
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -10,7 +11,7 @@ import type { Trade, JournalEntry } from '@/lib/types'
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const EMOTION_LABELS: Record<string, string> = { great: '😄', good: '🙂', neutral: '😐', bad: '😔', terrible: '😣' }
-const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+const fmt = signedUsd
 
 function StatCard({ label, value, sub, color }: { label: string; value: string; sub?: string; color?: string }) {
   const defaultColor = value.startsWith('+') ? 'var(--green)' : value.startsWith('-') ? 'var(--red)' : 'var(--text)'
@@ -241,7 +242,7 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
           {/* Key metrics */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <StatCard label="Trades" value={String(trades.length)} color="var(--text)" sub={`${wins.length}W / ${losses.length}L`} />
-            <StatCard label="Net P&L" value={fmt(netPnl)} sub={`Gross ${fmt(grossPnl)}, Fees -$${fees.toFixed(2)}`} />
+            <StatCard label="Net P&L" value={fmt(netPnl)} sub={`Gross ${fmt(grossPnl)}, Fees ${negUsd(fees)}`} />
             <StatCard label="Win Rate" value={`${winRate}%`} color={parseFloat(winRate) >= 50 ? 'var(--green)' : 'var(--red)'} />
             <StatCard label="Expectancy" value={fmt(expectancy)} sub={`PF: ${Number.isNaN(profitFactor) ? 'N/A' : isFinite(profitFactor) ? profitFactor.toFixed(2) : '∞'}`} />
           </div>

@@ -1,12 +1,13 @@
 'use client'
 
+import { signedUsd, usd } from '@/lib/format'
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Briefcase } from 'lucide-react'
 import { isOpenTrade, type Trade } from '@/lib/types'
 import TradeModal from '@/components/TradeModal'
 
-const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+const fmt = signedUsd
 const fmtWhole = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`
 
 export default function PortfolioClient({ trades }: { trades: Trade[] }) {
@@ -167,7 +168,7 @@ export default function PortfolioClient({ trades }: { trades: Trade[] }) {
                   />
                   <div className="absolute inset-0 flex items-center px-2 justify-between">
                     <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                      {s.count} trades · {s.winRate.toFixed(0)}% WR · avg {fmt(s.avg)} · fees ${s.fees.toFixed(2)}
+                      {s.count} trades · {s.winRate.toFixed(0)}% WR · avg {fmt(s.avg)} · fees {usd(s.fees)}
                     </span>
                     <span className="text-xs font-semibold" style={{ color: s.pnl >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmt(s.pnl)}</span>
                   </div>

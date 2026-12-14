@@ -1,3 +1,4 @@
+import { usd } from '@/lib/format'
 import type { MistakeStats } from '@/lib/mistakes'
 import BreakdownTable from '@/components/BreakdownTable'
 import { BucketTile, money } from '@/components/BehaviorPatterns'
@@ -34,7 +35,7 @@ export default function MistakeCosts({ stats }: { stats: MistakeStats }) {
           <p className="text-sm mt-4">
             Trades with a mistake averaged <span style={{ color: m.avgPnl >= 0 ? 'var(--green)' : 'var(--red)' }}>{money(m.avgPnl)}</span>,
             clean trades <span style={{ color: c.avgPnl >= 0 ? 'var(--green)' : 'var(--red)' }}>{money(c.avgPnl)}</span>
-            {gap > 0 ? <>: mistakes cost you about <span style={{ color: 'var(--red)' }}>${gap.toFixed(2)}</span> a trade.</> : '.'}
+            {gap > 0 ? <>: mistakes cost you about <span style={{ color: 'var(--red)' }}>{usd(gap)}</span> a trade.</> : '.'}
           </p>
         )}
       </div>

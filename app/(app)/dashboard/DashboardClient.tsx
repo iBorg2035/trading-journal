@@ -1,5 +1,7 @@
 'use client'
 
+import { dayAxis, withIndex } from '@/lib/chartAxis'
+import { axisUsd, negUsd, signedUsd, usd } from '@/lib/format'
 import { useState, useMemo } from 'react'
 import { BarChart2 } from 'lucide-react'
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
@@ -176,13 +178,11 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
       maxDd = Math.max(maxDd, peak - acc)
       out.push({ date: t.date, equity: parseFloat(acc.toFixed(2)) })
     }
-    return { equityData: out, maxDrawdown: maxDd }
+    return { equityData: withIndex(out), maxDrawdown: maxDd }
   }, [sorted])
+  const eqAxis = useMemo(() => dayAxis(equityData), [equityData])
 
-  const fmt = (n: number) => {
-    const abs = Math.abs(n).toFixed(2)
-    return n >= 0 ? `+$${abs}` : `-$${abs}`
-  }
+  const fmt = signedUsd
 
   if (allTrades.length === 0) {
     return (
@@ -266,7 +266,7 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
         <StatCard label="Trades" value={String(trades.length)} color="var(--text)" />
         <StatCard label="Net P&L" value={fmt(netPnl)} />
         <StatCard label="Gross P&L" value={fmt(grossPnl)} />
-        <StatCard label="Fees" value={`-$${fees.toFixed(2)}`} color="var(--red)" />
+        <StatCard label="Fees" value={negUsd(fees)} color="var(--red)" />
         <StatCard label="Win Rate" value={`${winRate}%`} color={parseFloat(winRate) >= 50 ? 'var(--green)' : parseFloat(winRate) > 0 ? 'var(--red)' : 'var(--text)'} />
       </div>
 
@@ -309,11 +309,11 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
         />
         <StatCard
           label="Avg Win / Avg Loss"
-          value={`${fmt(avgWin)} / -$${avgLoss.toFixed(2)}`}
+          value={`${fmt(avgWin)} / ${negUsd(avgLoss)}`}
           sub={avgLoss > 0 ? `${(avgWin / avgLoss).toFixed(2)}:1 payoff` : undefined}
           color="var(--text)"
         />
-        <StatCard label="Max Drawdown" value={`-$${maxDrawdown.toFixed(2)}`} color="var(--red)" />
+        <StatCard label="Max Drawdown" value={negUsd(maxDrawdown)} color="var(--red)" />
       </div>
 
       {/* Goals (this week / month, whatever the filter) and the coach's top insights
@@ -344,11 +344,12 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
                 <stop offset="95%" stopColor="#4ade80" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={60} tickFormatter={v => `$${v}`} />
+            <XAxis {...eqAxis.xAxis} tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+            <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={60} tickFormatter={axisUsd} />
             <Tooltip
+              labelFormatter={eqAxis.label}
               contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
-              formatter={(v) => [`$${Number(v).toFixed(2)}`, 'Equity']}
+              formatter={(v) => [usd(Number(v)), 'Equity']}
             />
             <Area type="monotone" dataKey="equity" stroke="#4ade80" strokeWidth={2} fill="url(#eq)" />
           </AreaChart>

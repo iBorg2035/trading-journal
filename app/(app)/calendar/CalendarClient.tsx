@@ -1,5 +1,6 @@
 'use client'
 
+import { negUsd, signedUsd } from '@/lib/format'
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useRouter } from 'next/navigation'
@@ -22,10 +23,7 @@ function weekIndex(iso: string) {
   return Math.round(d.getTime() / 86400000) - d.getUTCDay()
 }
 
-function fmt(n: number) {
-  const abs = Math.abs(n).toFixed(2)
-  return n >= 0 ? `+$${abs}` : `-$${abs}`
-}
+const fmt = signedUsd
 
 // Module scope, NOT inside CalendarClient — a component type recreated on every render
 // forces React to unmount/rebuild the whole grid on each click (and trips the
@@ -335,7 +333,7 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday,
         {[
           { label: 'Net P&L', value: fmt(periodNet), color: periodNet >= 0 ? 'var(--green)' : 'var(--red)' },
           { label: 'Gross P&L', value: fmt(periodGross), color: periodGross >= 0 ? 'var(--green)' : 'var(--red)' },
-          { label: 'Fees', value: `-$${periodFees.toFixed(2)}`, color: 'var(--red)' },
+          { label: 'Fees', value: negUsd(periodFees), color: 'var(--red)' },
           { label: 'Trades', value: String(periodTrades.length), color: 'var(--text)' },
           { label: 'Win Days', value: `${winDays} / ${tradingDays}`, color: 'var(--green)' },
         ].map(s => (

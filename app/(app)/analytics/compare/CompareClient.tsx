@@ -1,5 +1,6 @@
 'use client'
 
+import { axisUsd, signedUsd, usd } from '@/lib/format'
 import { useId, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
@@ -23,7 +24,7 @@ export interface CompareRow {
   entry_price: number
 }
 
-const money = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+const money = signedUsd
 const card = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
 const muted = { color: 'var(--text-muted)' }
 const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }
@@ -60,7 +61,7 @@ function fmt(v: number | null, kind: Kind): string {
 
 function fmtDelta(d: number, kind: Kind): string {
   const sign = d > 0 ? '+' : d < 0 ? '-' : ''
-  if (kind === 'money') return `${sign}$${Math.abs(d).toFixed(2)}`
+  if (kind === 'money') return `${sign}${usd(Math.abs(d))}`
   if (kind === 'pct') return `${sign}${Math.abs(d).toFixed(1)} pts`
   if (kind === 'ratio') return `${sign}${Math.abs(d).toFixed(2)}`
   return `${sign}${Math.abs(d)}`
@@ -167,7 +168,7 @@ export default function CompareClient({ trades, today }: { trades: CompareRow[];
                 const va = m.get(sa), vb = m.get(sb)
                 const d = va != null && vb != null ? Math.round((va - vb) * 100) / 100 : null
                 const good = d == null || d === 0 || m.better === 0 ? null : (d > 0) === (m.better === 1)
-                const shown = m.label === 'Fees' ? (v: number | null) => (v == null ? '—' : `$${Math.abs(v).toFixed(2)}`) : (v: number | null) => fmt(v, m.kind)
+                const shown = m.label === 'Fees' ? (v: number | null) => (v == null ? '—' : usd(Math.abs(v))) : (v: number | null) => fmt(v, m.kind)
                 return (
                   <tr key={m.label} style={{ borderBottom: '1px solid var(--border)' }}>
                     <td className="px-5 py-2" style={muted}>{m.label}</td>
@@ -195,7 +196,7 @@ export default function CompareClient({ trades, today }: { trades: CompareRow[];
           <ResponsiveContainer width="100%" height={240}>
             <LineChart data={curve}>
               <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={64} tickFormatter={v => `$${v}`} />
+              <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={64} tickFormatter={axisUsd} />
               <ReferenceLine y={0} stroke="var(--border)" />
               <Tooltip contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
                 labelFormatter={v => `Day ${v}`} formatter={(v, name) => [v == null ? '—' : money(Number(v)), name]} />

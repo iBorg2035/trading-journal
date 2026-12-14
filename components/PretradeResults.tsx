@@ -1,7 +1,8 @@
+import { signedUsd } from '@/lib/format'
 import Link from 'next/link'
 import type { PretradeBucket, PretradeStats } from '@/lib/pretrade'
 
-const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+const fmt = signedUsd
 const color = (n: number) => (n > 0 ? 'var(--green)' : n < 0 ? 'var(--red)' : 'var(--text)')
 
 function Box({ title, b }: { title: string; b: PretradeBucket }) {

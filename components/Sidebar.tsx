@@ -10,6 +10,7 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import { confirmLeaveIfDirty } from '@/lib/useLeaveGuard'
 import SessionClock from './SessionClock'
+import { setAccountView } from '@/lib/accountCookie'
 
 const nav = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -59,7 +60,7 @@ export default function Sidebar({ email, accounts, selection, blockedSessions = 
 
   // Scope every page to one account (or all). Stored in a cookie the server reads.
   function selectAccount(id: string) {
-    document.cookie = `tj_account=${id}; path=/; max-age=31536000; samesite=lax`
+    setAccountView(id)
     router.refresh()
   }
 

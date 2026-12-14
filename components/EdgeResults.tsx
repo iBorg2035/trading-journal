@@ -1,6 +1,7 @@
+import { signedUsd } from '@/lib/format'
 import type { EdgeStat } from '@/lib/edges'
 
-const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+const fmt = signedUsd
 const color = (n: number) => (n > 0 ? 'var(--green)' : n < 0 ? 'var(--red)' : 'var(--text)')
 
 function Row({ s, baseline }: { s: EdgeStat; baseline?: EdgeStat }) {

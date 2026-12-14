@@ -1,6 +1,7 @@
+import { signedUsd } from '@/lib/format'
 import type { BreakdownRow } from '@/lib/breakdown'
 
-const money = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+const money = signedUsd
 const th = 'px-4 py-2 text-xs uppercase tracking-wider font-normal'
 
 // Count / win rate / net / average per value, one row each, in the order given.

@@ -1,5 +1,6 @@
 'use client'
 
+import { signedUsd } from '@/lib/format'
 import Link from 'next/link'
 import { tradingDate } from '@/lib/risk'
 import { useState, useMemo } from 'react'
@@ -39,7 +40,7 @@ function filterByPeriod(rows: BacktestTrade[], period: Period, today: string): B
   return rows
 }
 
-const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+const fmt = signedUsd
 
 export default function BacktestClient({ backtests, recentlyDeleted }: { backtests: BacktestTrade[]; recentlyDeleted: BacktestTrade[] }) {
   const router = useRouter()
@@ -49,7 +50,8 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
   const [showModal, setShowModal] = useState(false)
   const [showImport, setShowImport] = useState(false)
   const [editRow, setEditRow] = useState<BacktestTrade | null>(null)
-  const [period, setPeriod] = useState<Period>('Today')
+  // All by default: opening on 'Today' showed "No backtests" whenever none were logged today.
+  const [period, setPeriod] = useState<Period>('All')
   // A specific session ("View this session" after an import) — overrides Period.
   const [sessionDate, setSessionDate] = useState<string | null>(null)
   // Market-day (replayed date) range, independent of when you backtested.
