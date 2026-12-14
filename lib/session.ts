@@ -1,13 +1,14 @@
 import { cache } from 'react'
 import { loadPlanRules, limitsFor } from './planRules'
-import { loadMarketCalendar } from './marketCalendarLoad'
+import { loadMarketCalendarShared } from './marketCalendarLoad'
 import { createClient } from './supabase/server'
+import { sessionUser } from './supabase/sessionUser'
 import { accountContext, isCombined } from './accounts'
 import { loadRiskInputs } from './riskInputs'
 
 // Per-request memoization for server components. (app)/layout and every page under
 // it each need the user and the account context; without cache() each navigation ran
-// the auth call, the apply_due_account_settings RPC and the accounts query twice.
+// the auth check and the accounts query twice.
 // React's cache() is scoped to a single request, so nothing leaks between users.
 //
 // cache() keys on its arguments, so the Supabase client is itself cached (no args)
@@ -15,20 +16,18 @@ import { loadRiskInputs } from './riskInputs'
 // would be a new cache key every call and defeat the dedupe.
 export const getServerSupabase = cache(() => createClient())
 
-export const getUser = cache(async () => {
-  const supabase = await getServerSupabase()
-  const { data: { user } } = await supabase.auth.getUser()
-  return user
-})
+// { id, email } of the signed-in user, verified locally from the session token
+// (lib/supabase/sessionUser) rather than asking Supabase Auth on every request.
+export const getUser = cache(async () => sessionUser(await getServerSupabase()))
 
-// accountContext() runs the RPC first, then reads accounts — unchanged, just once.
 // Rules the journal checks (Trading Plan) — the sidebar's session clock and every
 // page that flags rule breaks read them.
 export const getPlanRules = cache(async (userId: string) => loadPlanRules(await getServerSupabase(), userId))
 
 // The market calendar (releases from market_events; holidays are computed) — the
-// layout's alert banner and the pages that split P&L by news day read it.
-export const getMarketCalendar = cache(async () => loadMarketCalendar(await getServerSupabase()))
+// layout's alert banner and the pages that split P&L by news day read it. Shared
+// across requests for 10 minutes (lib/marketCalendarLoad).
+export const getMarketCalendar = cache(async () => loadMarketCalendarShared(await getServerSupabase()))
 
 // The plan rules plus the limits of the accounts in view (every account in the
 // combined views, whose trades span them all) — what checkRules needs.
@@ -38,6 +37,8 @@ export const getRuleCheck = cache(async (userId: string) => {
   return { rules: plan.rules, limits: limitsFor(inView) }
 })
 
+// accountContext() reads the accounts (applying a scheduled settings change first
+// when one is due) — once per request.
 export const getAccountContext = cache(async (userId: string) => {
   const supabase = await getServerSupabase()
   return accountContext(supabase, userId)

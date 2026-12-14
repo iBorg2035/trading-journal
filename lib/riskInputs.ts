@@ -5,7 +5,8 @@ import { fetchAll } from './supabase/fetchAll'
 
 // One account's rules + its current-eval trades, shaped for computeAccountStatus().
 // Shared by the Risk page and the app-wide risk alert banner so both always agree.
-// (Call apply_due_account_settings first — accountContext() in lib/accounts does.)
+// (Pass an account from accountContext() in lib/accounts, which applies any scheduled
+// settings change that's due first.)
 export async function loadRiskInputs(supabase: SupabaseClient, account: Account): Promise<{
   account: Account
   trades: RiskTrade[]

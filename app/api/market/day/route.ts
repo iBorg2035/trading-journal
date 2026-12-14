@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { sessionUser } from '@/lib/supabase/sessionUser'
 import { shiftDateISO } from '@/lib/risk'
 
 // One trading day of 1-minute bars (+ the previous trading day, for prior-day levels
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return NextResponse.json({ error: 'bad day' }, { status: 400 })
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await sessionUser(supabase)
   if (!user) return NextResponse.json({ error: 'not signed in' }, { status: 401 })
 
   const [{ data: cur, error }, { data: prev }] = await Promise.all([

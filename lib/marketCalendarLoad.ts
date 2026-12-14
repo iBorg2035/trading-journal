@@ -4,6 +4,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAll } from './supabase/fetchAll'
+import { sharedCache } from './sharedCache'
 import { buildCalendar, STATIC_CALENDAR, type EventRow, type MarketCalendar, type SyncRow } from './marketCalendar'
 
 export const MARKET_CALENDAR_MIGRATION = 'supabase/migrations/20261202100000_market_calendar.sql'
@@ -43,3 +44,10 @@ export async function loadMarketCalendar(supabase: SupabaseClient): Promise<{ ca
     },
   }
 }
+
+// The same, shared by every request this server instance handles for 10 minutes
+// (lib/sharedCache): the calendar is identical for every signed-in user (RLS lets any
+// of them read it) and is only written by the twice-daily sync function, so pages stop
+// re-reading three tables on every view. The hand-entered fallback (a read error) is
+// not kept, so the next request reads the table again.
+export const loadMarketCalendarShared = sharedCache(10 * 60_000, loadMarketCalendar, r => r.health.live)

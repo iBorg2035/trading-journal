@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { sharedCache } from '@/lib/sharedCache'
 
 // Warns when the daily market-data capture (Supabase function capture-market-data,
 // scheduled weekdays after the close) hasn't succeeded recently. Yahoo only keeps
@@ -8,14 +9,15 @@ const STALE_HOURS = 100 // > a weekend (Fri evening run -> Mon evening run is ~7
 // Exported so the layout can START this lookup alongside its account/risk loads and
 // hand the promise in, instead of it only beginning once the layout has rendered.
 // The two queries are independent, so they run in parallel too.
-export function loadMarketCapture(supabase: SupabaseClient) {
-  return Promise.all([
-    supabase.from('market_capture_log').select('ran_at, status, detail')
-      .in('status', ['ok', 'partial']).order('ran_at', { ascending: false }).limit(1),
-    supabase.from('market_capture_log').select('ran_at, status, detail')
-      .eq('status', 'error').order('ran_at', { ascending: false }).limit(1),
-  ])
-}
+// The log is the same for every signed-in user and gets one row a weekday, so the
+// result is shared by every request this server instance handles for 10 minutes
+// (lib/sharedCache) — failed reads aren't kept.
+export const loadMarketCapture = sharedCache(10 * 60_000, (supabase: SupabaseClient) => Promise.all([
+  supabase.from('market_capture_log').select('ran_at, status, detail')
+    .in('status', ['ok', 'partial']).order('ran_at', { ascending: false }).limit(1),
+  supabase.from('market_capture_log').select('ran_at, status, detail')
+    .eq('status', 'error').order('ran_at', { ascending: false }).limit(1),
+]), ([ok, failed]) => !ok.error && !failed.error)
 
 export default async function MarketDataAlert({ status }: { status: ReturnType<typeof loadMarketCapture> }) {
   const [{ data }, { data: latestFail }] = await status

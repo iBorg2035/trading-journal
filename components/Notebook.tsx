@@ -148,11 +148,14 @@ function NoteRow({ entry, onSave, onDelete, onSaveAsNew, onDiscard, onDirty }: {
   )
 }
 
+// Server renders of the Journal this tab has shown (see the Notebook's mount effect).
+const shownRenders = new Set<string>()
+
 // The Notebook, shown at the bottom of the Journal for the day picked on the
 // Journal's calendar (it used to be its own tab). `children` is that day's
 // screenshots, rendered under the day heading. New notes are always filed under
 // today (a note's day is when it was written), so on a past day the composer says so.
-export default function Notebook({ userId, initialEntries, today: initialToday, loadError = false, day, onSelectDay, onEntriesChange, children }: {
+export default function Notebook({ userId, initialEntries, today: initialToday, loadError = false, day, onSelectDay, onEntriesChange, renderId, children }: {
   userId: string
   initialEntries: NotebookEntry[]
   today: string // ET calendar date at server render (initial value, so hydration matches)
@@ -160,6 +163,7 @@ export default function Notebook({ userId, initialEntries, today: initialToday, 
   day: string // the Journal's selected date (YYYY-MM-DD, ET calendar date)
   onSelectDay: (day: string) => void
   onEntriesChange?: (entries: NotebookEntry[]) => void
+  renderId?: string // unique per server render of the page (see the mount effect)
   children?: React.ReactNode
 }) {
   const supabase = useMemo(() => createClient(), [])
@@ -190,10 +194,15 @@ export default function Notebook({ userId, initialEntries, today: initialToday, 
 
   useEffect(() => {
     // Back/forward reuses Next's cached page, so the server list can be from an
-    // earlier visit (missing new notes, showing deleted ones). Re-read it once on
-    // mount; skipped if the user already changed something meanwhile.
+    // earlier visit (missing new notes, showing deleted ones). Re-read it on mount —
+    // but only for a replay: a server render already shown once (forward navigations
+    // always render fresh; staleTimes.dynamic is 0). A fresh render needs no second
+    // read of the list the page just loaded. Skipped if the user already changed
+    // something meanwhile.
     let cancelled = false
-    fetchAll((from, to) => supabase.from('notebook_entries').select('*').eq('user_id', userId)
+    const replay = !renderId || shownRenders.has(renderId)
+    if (renderId) shownRenders.add(renderId)
+    if (replay) fetchAll((from, to) => supabase.from('notebook_entries').select('*').eq('user_id', userId)
       .order('created_at', { ascending: false }).order('id').range(from, to), 20000)
       .then(({ data, error: err }) => {
         if (!cancelled && !err && !mutatedRef.current) setEntries(data as NotebookEntry[])
@@ -203,7 +212,7 @@ export default function Notebook({ userId, initialEntries, today: initialToday, 
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore from sessionStorage; reading it during render would mismatch the server HTML
     if (saved) setDraftState(saved)
     return () => { cancelled = true }
-  }, [supabase, userId])
+  }, [supabase, userId, renderId])
 
   // Keep "Today" current in a tab left open past midnight ET: poll once a minute and
   // re-check when the tab becomes visible (background timers are throttled).
