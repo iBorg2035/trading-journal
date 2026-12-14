@@ -293,7 +293,7 @@ export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek
               const active = r.week_start === week
               return (
                 <li key={r.id}>
-                  <Link href={`/review/weekly?week=${r.week_start}`} className="flex flex-wrap gap-x-3 px-3 py-2 rounded-lg hover:opacity-80"
+                  <Link prefetch={false} href={`/review/weekly?week=${r.week_start}`} className="flex flex-wrap gap-x-3 px-3 py-2 rounded-lg hover:opacity-80"
                     style={{ background: active ? 'var(--bg-hover)' : 'transparent' }}>
                     <span className="text-sm font-semibold whitespace-nowrap">{weekLabel(r.week_start)}</span>
                     <span className="text-sm truncate min-w-0 flex-1" style={muted}>{snippet.split('\n')[0]}</span>
