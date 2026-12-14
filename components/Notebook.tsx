@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Trash2, Pencil, Send } from 'lucide-react'
+import { Trash2, Pencil, Send, NotebookPen } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import type { NotebookEntry } from '@/lib/types'
@@ -148,11 +148,19 @@ function NoteRow({ entry, onSave, onDelete, onSaveAsNew, onDiscard, onDirty }: {
   )
 }
 
-export default function NotebookClient({ userId, initialEntries, today: initialToday, loadError = false }: {
+// The Notebook, shown at the bottom of the Journal for the day picked on the
+// Journal's calendar (it used to be its own tab). `children` is that day's
+// screenshots, rendered under the day heading. New notes are always filed under
+// today (a note's day is when it was written), so on a past day the composer says so.
+export default function Notebook({ userId, initialEntries, today: initialToday, loadError = false, day, onSelectDay, onEntriesChange, children }: {
   userId: string
   initialEntries: NotebookEntry[]
   today: string // ET calendar date at server render (initial value, so hydration matches)
   loadError?: boolean
+  day: string // the Journal's selected date (YYYY-MM-DD, ET calendar date)
+  onSelectDay: (day: string) => void
+  onEntriesChange?: (entries: NotebookEntry[]) => void
+  children?: React.ReactNode
 }) {
   const supabase = useMemo(() => createClient(), [])
   const touch = useTouch()
@@ -166,6 +174,11 @@ export default function NotebookClient({ userId, initialEntries, today: initialT
   const [error, setError] = useState('')
   const [dirtyEdits, setDirtyEdits] = useState<Set<string>>(() => new Set())
   const [today, setToday] = useState(initialToday)
+  // Set after a note is added while a past day is shown: it went under today.
+  const [savedToToday, setSavedToToday] = useState(false)
+
+  // Tell the Journal which days have notes (its calendar marks them).
+  useEffect(() => { onEntriesChange?.(entries) }, [entries, onEntriesChange])
 
   const setDraft = useCallback((v: string | ((d: string) => string)) => {
     setDraftState(prev => {
@@ -215,7 +228,7 @@ export default function NotebookClient({ userId, initialEntries, today: initialT
   // `adding` too: the composer is already cleared while a note is still saving.
   useLeaveGuard(draft.trim() !== '' || adding || dirtyEdits.size > 0, 'You have an unsaved note. Leave without saving?')
 
-  // Grouped by ET calendar day, like Journal entries.
+  // Grouped by ET calendar day, like Journal entries (newest day first).
   const groups = useMemo(() => {
     const map = new Map<string, NotebookEntry[]>()
     for (const e of entries) {
@@ -223,8 +236,11 @@ export default function NotebookClient({ userId, initialEntries, today: initialT
       if (!map.has(key)) map.set(key, [])
       map.get(key)!.push(e)
     }
-    return Array.from(map.entries())
+    return map
   }, [entries])
+  const dayEntries = groups.get(day) ?? []
+  const otherDays = useMemo(() => Array.from(groups.keys()).filter(d => d !== day).slice(0, 12), [groups, day])
+  const viewingToday = day === today
 
   // supabase-js turns a no-session request into an anon one, so RLS matches 0 rows
   // and it looks exactly like "row not found". Tell the two apart.
@@ -253,6 +269,7 @@ export default function NotebookClient({ userId, initialEntries, today: initialT
     }
     mutatedRef.current = true
     setEntries(e => [data, ...e])
+    if (day !== noteDay(data.created_at)) setSavedToToday(true)
   }
 
   function handleComposerKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -303,12 +320,18 @@ export default function NotebookClient({ userId, initialEntries, today: initialT
     return null
   }
 
+  const dayLabel = viewingToday ? `Today — ${fmtDayKey(day)}` : fmtDayKey(day)
   return (
-    <div className="space-y-6 max-w-3xl">
-      <div className="rounded-xl p-5" style={cardStyle}>
+    <div id="notebook" className="rounded-xl p-5 space-y-4 scroll-mt-4" style={cardStyle}>
+      <div className="flex items-center gap-2">
+        <NotebookPen size={14} style={{ color: 'var(--text-muted)' }} />
+        <p className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Notebook</p>
+      </div>
+
+      <div>
         <textarea
           value={draft}
-          onChange={e => setDraft(e.target.value)}
+          onChange={e => { setDraft(e.target.value); setSavedToToday(false) }}
           onKeyDown={handleComposerKeyDown}
           rows={2}
           aria-label="New note"
@@ -319,8 +342,14 @@ export default function NotebookClient({ userId, initialEntries, today: initialT
         <div className="flex flex-wrap items-center justify-end gap-3 mt-2">
           <span className="text-xs mr-auto" style={{ color: 'var(--text-muted)' }}>
             {touch ? 'Tap Add Note to save' : 'Enter to save · Shift+Enter for a new line'}
+            {!viewingToday && ' · new notes are saved under today'}
           </span>
           {error && <span className="text-xs" style={{ color: 'var(--red)' }}>{error}</span>}
+          {savedToToday && !viewingToday && (
+            <button onClick={() => { setSavedToToday(false); onSelectDay(today) }} className="text-xs underline" style={{ color: 'var(--green)' }}>
+              Saved under today — show it
+            </button>
+          )}
           <button onClick={addNote} disabled={adding || !draft.trim()}
             className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
             <Send size={13} /> {adding ? 'Saving...' : 'Add Note'}
@@ -328,21 +357,40 @@ export default function NotebookClient({ userId, initialEntries, today: initialT
         </div>
       </div>
 
-      {groups.length === 0 ? (
-        // After a failed load the list isn't really empty — the banner above says why.
-        !loadError && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No notes yet — jot anything during the session: a level you&apos;re watching, how you&apos;re feeling, a reminder for tomorrow.</p>
-      ) : (
-        groups.map(([day, dayEntries]) => (
-          <div key={day}>
-            <h3 className="text-xs uppercase tracking-wider mb-2" style={{ color: 'var(--text-muted)' }}>{day === today ? `Today — ${fmtDayKey(day)}` : fmtDayKey(day)}</h3>
-            <div className="space-y-1.5">
-              {dayEntries.map(entry => (
-                <NoteRow key={entry.id} entry={entry} onSave={saveNote} onDelete={deleteNote}
-                  onSaveAsNew={saveAsNew} onDiscard={discard} onDirty={onDirty} />
-              ))}
-            </div>
+      <div>
+        <h3 className="text-xs uppercase tracking-wider mb-2" style={{ color: 'var(--text-muted)' }}>{dayLabel}</h3>
+        {children}
+        {dayEntries.length === 0 ? (
+          // After a failed load the list isn't really empty — the banner above says why.
+          !loadError && (
+            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+              {viewingToday
+                ? 'No notes yet today — jot anything during the session: a level you\u2019re watching, how you\u2019re feeling, a reminder for tomorrow.'
+                : 'No notes on this day.'}
+            </p>
+          )
+        ) : (
+          <div className="space-y-1.5">
+            {dayEntries.map(entry => (
+              <NoteRow key={entry.id} entry={entry} onSave={saveNote} onDelete={deleteNote}
+                onSaveAsNew={saveAsNew} onDiscard={discard} onDirty={onDirty} />
+            ))}
           </div>
-        ))
+        )}
+      </div>
+
+      {otherDays.length > 0 && (
+        <div>
+          <p className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>Other days with notes</p>
+          <div className="flex flex-wrap gap-1.5">
+            {otherDays.map(d => (
+              <button key={d} onClick={() => onSelectDay(d)} className="px-2 py-1 rounded-md text-xs hover:opacity-80"
+                style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+                {d === today ? 'Today' : fmtDayKey(d)} · {groups.get(d)!.length}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   )

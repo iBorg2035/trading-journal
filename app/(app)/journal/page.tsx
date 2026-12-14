@@ -20,7 +20,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
 
   // Full trade rows — the day view opens trades in the trade modal for edit/close.
   // Open positions (net_pnl NULL) are part of the day's activity, so no closed filter.
-  const [{ data: entries }, { rules, days: ruleDays }, { data: trades }, { data: screenshots }] = await Promise.all([
+  const [{ data: entries }, { rules, days: ruleDays }, { data: trades }, { data: screenshots }, { data: notes, error: notesError }] = await Promise.all([
     // Paged (fetchAll): PostgREST caps each request at 1,000 rows, so a bare
     // .limit(5000) silently truncated. Each query ends on a unique 'id' tiebreaker
     // so pages neither overlap nor skip.
@@ -38,6 +38,9 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
     // created_at within a day keeps screenshots in upload order (new uploads append).
     fetchAll((from, to) => supabase.from('journal_screenshots').select('*').eq('user_id', user!.id)
       .order('date', { ascending: false }).order('created_at', { ascending: true }).order('id').range(from, to), 5000),
+    // Notebook notes (the section at the bottom). Not account-scoped, like journal entries.
+    fetchAll((from, to) => supabase.from('notebook_entries').select('*').eq('user_id', user!.id)
+      .order('created_at', { ascending: false }).order('id').range(from, to), 20000),
   ])
 
   return (
@@ -54,6 +57,8 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
           screenshots={screenshots ?? []}
           today={today}
           initialDate={initialDate}
+          notes={notes ?? []}
+          notesError={!!notesError}
         />
       </div>
     </>
