@@ -11,10 +11,11 @@ import { walkSequence, REENTRY_MINUTES, LATE_TRADE_NUMBER, type SequenceTrade } 
 import { summarize, type Bucket } from './breakdown'
 import { tradingDate } from './risk'
 import { SESSIONS, sessionFor, sessionLabel } from './sessions'
-import type { LimitsByAccount } from './planRules'
+import { inEntryWindow, entryWindowLabel, parseHHMM, type LimitsByAccount } from './planRules'
 
-// The Trading Plan's risk per trade ("$250 per trade max"). A loss bigger than this
-// means the stop didn't hold; what went past it is the cost.
+// Risk per trade when the Trading Plan doesn't set a max loss per trade (its text
+// says "$250 per trade max"). A loss bigger than this means the stop didn't hold;
+// what went past it is the cost.
 export const MAX_RISK_PER_TRADE = 250
 // "Stop after N losses in a row" when the Trading Plan doesn't set one.
 export const DEFAULT_LOSSES_IN_ROW = 2
@@ -27,10 +28,12 @@ export interface LeakOptions {
   limits: LimitsByAccount        // daily loss limit per account
   blockedSessions: string[]      // Trading Plan: sessions you don't trade
   maxLossesInRow: number | null  // Trading Plan: stop after N losses in a row
-  maxRisk?: number               // default MAX_RISK_PER_TRADE
+  maxRisk?: number               // Trading Plan max loss per trade; default MAX_RISK_PER_TRADE
+  reentryMinutes?: number        // Trading Plan wait after a loss; default: within REENTRY_MINUTES
+  entryWindow?: { start: string; end: string } | null // Trading Plan entry window ('HH:MM' ET)
 }
 
-export type LeakKey = 'reentry' | 'loss_streak' | 'past_limit' | 'late' | 'blocked' | 'big_loss'
+export type LeakKey = 'reentry' | 'loss_streak' | 'past_limit' | 'late' | 'blocked' | 'big_loss' | 'outside_window'
 
 export interface Leak extends Bucket {
   key: LeakKey
@@ -65,6 +68,7 @@ interface Seen {
   stopStreak: boolean  // an earlier trade that day already hit the losses-in-row stop
   stopLimit: boolean   // the day was already past the daily loss limit
   blocked: boolean
+  outside: boolean     // opened outside the entry window
   dayKey: string
 }
 
@@ -74,14 +78,18 @@ function walk(trades: LeakTrade[], o: LeakOptions): Seen[] {
   const stopped = new Set<string>()
   const limitHit = new Set<string>()
   const blocked = new Set(o.blockedSessions)
+  const w = o.entryWindow
   walkSequence(trades, (t, ctx) => {
+    const at = parseHHMM(t.time?.slice(0, 5))
     const day = `${t.sequence_key ?? t.account_id ?? ''}|${tradingDate(t.date, t.time)}`
     const limit = t.account_id ? o.limits[t.account_id]?.daily_loss_limit ?? null : null
     const pastLimit = limit != null && ctx.dayPnl <= -limit
     if (ctx.streak <= -streakStop) stopped.add(day)
     if (pastLimit) limitHit.add(day)
     out.push({
-      t, pnl: t.net_pnl as number, reentry: ctx.reentry, streak: ctx.streak, n: ctx.n, pastLimit,
+      t, pnl: t.net_pnl as number, streak: ctx.streak, n: ctx.n, pastLimit,
+      reentry: o.reentryMinutes != null ? ctx.lossGap != null && ctx.lossGap < o.reentryMinutes : ctx.reentry,
+      outside: !!w && !!at && !inEntryWindow(at, w.start, w.end),
       stopStreak: stopped.has(day), stopLimit: limitHit.has(day), dayKey: day,
       blocked: blocked.has(t.session || sessionFor(t.time)),
     })
@@ -95,6 +103,8 @@ const hourOrder = (h: number) => (h + 6) % 24
 export function leakReport(trades: LeakTrade[], o: LeakOptions): LeakReport {
   const maxRisk = o.maxRisk ?? MAX_RISK_PER_TRADE
   const streakStop = o.maxLossesInRow ?? DEFAULT_LOSSES_IN_ROW
+  const reentryText = `New trade within ${o.reentryMinutes ?? REENTRY_MINUTES} min of a loss`
+  const windowText = o.entryWindow ? entryWindowLabel(o.entryWindow.start, o.entryWindow.end) : ''
   const seen = walk(trades, o)
   const pnls = seen.map(s => s.pnl)
   const base = summarize(pnls)
@@ -108,13 +118,14 @@ export function leakReport(trades: LeakTrade[], o: LeakOptions): LeakReport {
   const big = seen.filter(s => s.pnl < -maxRisk)
   const bigBucket = summarize(big.map(s => s.pnl))
   const leaks: Leak[] = [
-    leak('reentry', `New trade within ${REENTRY_MINUTES} min of a loss`, 'Jumping back in right after a losing trade', s => s.reentry),
+    leak('reentry', reentryText, 'Jumping back in right after a losing trade', s => s.reentry),
     leak('loss_streak', `After ${streakStop} losses in a row`, `Your plan: stop after ${streakStop} losses in a row`, s => s.streak <= -streakStop),
     leak('past_limit', 'After the daily loss limit', 'Trades opened once the day was already past the limit', s => s.pastLimit),
     leak('late', `${LATE_TRADE_NUMBER}th+ trade of the day`, 'Overtrading', s => s.n >= LATE_TRADE_NUMBER),
     ...(o.blockedSessions.length
       ? [leak('blocked', "In sessions you don't trade", o.blockedSessions.map(sessionLabel).join(', '), s => s.blocked)]
       : []),
+    ...(o.entryWindow ? [leak('outside_window', 'Outside your entry window', `Your window: ${windowText}`, s => s.outside)] : []),
     { key: 'big_loss' as const, label: `Losses over $${maxRisk}`, note: `Stop didn't hold: cost is the part beyond $${maxRisk}`,
       ...bigBucket, cost: r2(-big.reduce((sum, s) => sum + (s.pnl + maxRisk), 0)) },
   ].filter(l => l.count > 0).sort((a, b) => b.cost - a.cost || b.count - a.count)
@@ -132,13 +143,14 @@ export function leakReport(trades: LeakTrade[], o: LeakOptions): LeakReport {
     const kept = seen.filter(pick)
     return { net: r2(kept.reduce((a, s) => a + s.pnl, 0)), trades: kept.length }
   }
-  const core = (s: Seen) => !s.reentry && !s.stopStreak && !s.stopLimit && !s.blocked
+  const core = (s: Seen) => !s.reentry && !s.stopStreak && !s.stopLimit && !s.blocked && !s.outside
   const whatIf: WhatIf[] = [
     { key: 'actual', label: 'What actually happened', ...sumIf(() => true) },
-    { key: 'no_reentry', label: `No new trade within ${REENTRY_MINUTES} min of a loss`, ...sumIf(s => !s.reentry) },
+    { key: 'no_reentry', label: `No ${reentryText.charAt(0).toLowerCase()}${reentryText.slice(1)}`, ...sumIf(s => !s.reentry) },
     { key: 'stop_streak', label: `Stop for the day after ${streakStop} losses in a row`, ...sumIf(s => !s.stopStreak) },
     { key: 'stop_limit', label: 'Stop at the daily loss limit', ...sumIf(s => !s.stopLimit) },
     ...(o.blockedSessions.length ? [{ key: 'no_blocked', label: "Skip sessions you don't trade", ...sumIf(s => !s.blocked) }] : []),
+    ...(o.entryWindow ? [{ key: 'no_window', label: `Only enter ${windowText}`, ...sumIf(s => !s.outside) }] : []),
     { key: 'all', label: 'All of the above', ...sumIf(core) },
     { key: 'cap', label: `Every loss stopped at $${maxRisk}`, net: r2(seen.reduce((a, s) => a + Math.max(s.pnl, -maxRisk), 0)), trades: seen.length },
   ]
@@ -188,7 +200,7 @@ export function leakTrend(trades: LeakTrade[], o: LeakOptions): TrendRow[] {
   }
   return [...byMonth.keys()].sort().map(month => {
     const r = leakReport(byMonth.get(month)!, o)
-    const cost = { reentry: 0, loss_streak: 0, past_limit: 0, late: 0, blocked: 0, big_loss: 0 } as Record<LeakKey, number>
+    const cost = { reentry: 0, loss_streak: 0, past_limit: 0, late: 0, blocked: 0, big_loss: 0, outside_window: 0 } as Record<LeakKey, number>
     for (const l of r.leaks) cost[l.key] = l.cost
     return {
       month, trades: r.summary.count, net: r.summary.netPnl, winRate: r.summary.winRate,

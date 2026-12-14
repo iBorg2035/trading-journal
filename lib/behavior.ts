@@ -88,6 +88,7 @@ export interface SequenceContext {
   n: number          // trade number within the day (1 = first)
   streak: number     // before this trade: +k = k wins in a row, -k = k losses, 0 = start / after BE
   reentry: boolean   // opened within REENTRY_MINUTES of a losing trade closing
+  lossGap: number | null // minutes from the previous trade closing at a loss to this one opening (null: not after a loss, untimed, or overlapping)
   dayPnl: number     // that day's realized net P&L when this trade opened (earlier
                      // trades that had closed by then; all earlier ones if untimed)
 }
@@ -122,16 +123,15 @@ export function walkSequence<T extends SequenceTrade>(trades: T[], visit: (t: T,
       n++
       const start = t.time ? stamp(t.date, t.time) : null
       const dayPnl = closed.reduce((sum, x) => (start == null || x.end == null || x.end <= start ? sum + x.pnl : sum), 0)
-      let reentry = false
-      if (streak < 0) {
-        if (start != null && prevEnd != null) {
-          const gap = start - prevEnd
-          // A negative gap means it opened while the losing trade was still running —
-          // not a reaction to the loss, so it doesn't count.
-          reentry = gap >= 0 && gap <= REENTRY_MINUTES
-        }
+      let lossGap: number | null = null
+      if (streak < 0 && start != null && prevEnd != null) {
+        const gap = start - prevEnd
+        // A negative gap means it opened while the losing trade was still running —
+        // not a reaction to the loss, so it doesn't count.
+        if (gap >= 0) lossGap = gap
       }
-      visit(t, { n, streak, reentry, dayPnl })
+      const reentry = lossGap != null && lossGap <= REENTRY_MINUTES
+      visit(t, { n, streak, reentry, lossGap, dayPnl })
       streak = pnl > 0 ? (streak > 0 ? streak + 1 : 1) : pnl < 0 ? (streak < 0 ? streak - 1 : -1) : 0
       prevEnd = endStamp(t)
       closed.push({ end: prevEnd, pnl })

@@ -22,6 +22,7 @@ const TREND_COLS: { key: LeakKey; label: string }[] = [
   { key: 'past_limit', label: 'Past limit' },
   { key: 'late', label: 'Overtrading' },
   { key: 'blocked', label: 'Blocked sessions' },
+  { key: 'outside_window', label: 'Outside window' },
 ]
 
 function Tile({ label, value, note, color }: { label: string; value: string; note: string; color?: string }) {

@@ -81,6 +81,10 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     limits: ruleCheck.limits,
     blockedSessions: ruleCheck.rules?.blocked_sessions ?? [],
     maxLossesInRow: ruleCheck.rules?.max_losses_in_row ?? null,
+    maxRisk: ruleCheck.rules?.max_loss_per_trade ?? undefined,
+    reentryMinutes: ruleCheck.rules?.reentry_minutes ?? undefined,
+    entryWindow: ruleCheck.rules?.entry_start && ruleCheck.rules.entry_end
+      ? { start: ruleCheck.rules.entry_start, end: ruleCheck.rules.entry_end } : null,
   }
   const prevMonth = (mon === 0 ? `${year - 1}-12` : `${yearStr}-${String(mon).padStart(2, '0')}`)
   const inMonth = (m: string) => leakTrades.filter(t => tradingDate(t.date, t.time).slice(0, 7) === m)

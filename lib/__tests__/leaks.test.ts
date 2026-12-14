@@ -75,6 +75,19 @@ describe('leakReport', () => {
   })
 })
 
+describe('leakReport with Trading Plan settings', () => {
+  it('uses the plan max loss, wait after a loss and entry window', () => {
+    const r = leakReport(day, { ...opts, maxRisk: 350, reentryMinutes: 5, entryWindow: { start: '05:00', end: '11:00' } })
+    const leak = (k: string) => r.leaks.find(l => l.key === k)
+    expect([leak('big_loss')?.count, leak('big_loss')?.cost]).toEqual([1, 50]) // only -400 is past $350
+    expect(leak('reentry')).toBeUndefined()                                    // 5 min is not sooner than 5
+    expect([leak('outside_window')?.count, leak('outside_window')?.netPnl]).toEqual([3, 200]) // 19:00, 11:00, 12:00
+    const w = Object.fromEntries(r.whatIf.map(x => [x.key, [x.net, x.trades]]))
+    expect(w.no_window).toEqual([-750, 3])
+    expect(leakReport(day, { ...opts, reentryMinutes: 6 }).leaks.find(l => l.key === 'reentry')?.count).toBe(1)
+  })
+})
+
 describe('leakTrend', () => {
   it('gives one row per trading month, oldest first', () => {
     const rows = leakTrend([...day, t('2026-11-30', '18:30:00', -80), t('2026-11-03', '10:00:00', 50)], opts)
