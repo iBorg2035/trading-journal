@@ -1,10 +1,11 @@
 'use client'
 
+import { signedUsd } from '@/lib/format'
 import { useId, useMemo, useState } from 'react'
 import { computeCombos, DEFAULT_MIN_TRADES, DIMENSIONS, type Combo, type ComboTrade } from '@/lib/combos'
 import type { MarketCalendar } from '@/lib/marketCalendar'
 
-const money = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+const money = signedUsd
 const MIN_OPTIONS = [3, 5, 10, 20]
 
 function ComboList({ title, combos, empty }: { title: string; combos: Combo[]; empty: string }) {

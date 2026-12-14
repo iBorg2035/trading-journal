@@ -1,7 +1,8 @@
+import { signedUsd } from '@/lib/format'
 import Link from 'next/link'
 import type { AdherenceBucket, AdherenceStats } from '@/lib/adherence'
 
-const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+const fmt = signedUsd
 const pnlColor = (n: number | null) => (n == null ? 'var(--text-muted)' : n >= 0 ? 'var(--green)' : 'var(--red)')
 const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
 
@@ -10,7 +11,7 @@ function BucketCard({ title, b }: { title: string; b: AdherenceBucket }) {
     <div className="rounded-lg p-4" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
       <p className="text-xs uppercase tracking-wider mb-2" style={{ color: 'var(--text-muted)' }}>{title}</p>
       {b.days === 0 ? (
-        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No trading days yet</p>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No days yet</p>
       ) : (
         <>
           <p className="text-2xl font-semibold" style={{ color: pnlColor(b.avgPnl) }}>{fmt(b.avgPnl ?? 0)}<span className="text-xs font-normal ml-1" style={{ color: 'var(--text-muted)' }}>/ day</span></p>
@@ -30,6 +31,7 @@ export default function RulesAdherence({ stats, hasRules }: { stats: AdherenceSt
         <h3 className="text-sm font-semibold">Rules Adherence</h3>
         <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
           {stats.daysWithChecklist} day{stats.daysWithChecklist === 1 ? '' : 's'} with a checklist
+          {stats.daysWithChecklist > 0 && ` · ${stats.daysWithTrades} with trades`}
         </span>
       </div>
 
@@ -38,6 +40,11 @@ export default function RulesAdherence({ stats, hasRules }: { stats: AdherenceSt
           {hasRules ? 'Tick your rules in the ' : 'Add your trading rules in the '}
           <Link href="/journal" className="underline" style={{ color: 'var(--green)' }}>Journal</Link>
           {hasRules ? ' and save the entry each day' : ', then tick them off each day'} to see whether following them pays.
+        </p>
+      ) : stats.daysWithTrades === 0 ? (
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+          None of your saved checklists is on a day with closed trades in this view, so there&apos;s no P&amp;L to compare yet.
+          Save the <Link href="/journal" className="underline" style={{ color: 'var(--green)' }}>Journal</Link> checklist on days you trade.
         </p>
       ) : (
         <div className="space-y-5">

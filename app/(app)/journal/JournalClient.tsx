@@ -1,5 +1,6 @@
 'use client'
 
+import { signedUsd, usd } from '@/lib/format'
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -398,7 +399,7 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
                         <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: 'rgba(96,165,250,0.15)', color: '#60a5fa' }}>OPEN</span>
                       ) : (
                         <span className="text-sm font-semibold" style={{ color: win ? 'var(--green)' : 'var(--red)' }}>
-                          {win ? '+' : ''}${pnl.toFixed(2)}
+                          {signedUsd(pnl)}
                         </span>
                       )}
                     </div>
@@ -490,7 +491,7 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
                 {t.time && <span>@ {t.time.slice(0, 5)}</span>}
                 {t.net_pnl != null && (
                   <span style={{ color: t.net_pnl > 0 ? 'var(--green)' : 'var(--red)' }}>
-                    {t.net_pnl > 0 ? '+' : ''}${t.net_pnl.toFixed(2)}
+                    {t.net_pnl > 0 ? signedUsd(t.net_pnl) : usd(t.net_pnl)}
                   </span>
                 )}
               </button>

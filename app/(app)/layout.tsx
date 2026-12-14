@@ -6,6 +6,8 @@ import ExpiryAlert from '@/components/ExpiryAlert'
 import MarketDataAlert, { loadMarketCapture } from '@/components/MarketDataAlert'
 import MarketCalendarAlert from '@/components/MarketCalendarAlert'
 import StaleJournalAlert from '@/components/StaleJournalAlert'
+import InactiveAccountAlert from '@/components/InactiveAccountAlert'
+import { isCombined } from '@/lib/accounts'
 import { getServerSupabase, getUser, getAccountContext, getRiskInputs, getPlanRules, getMarketCalendar } from '@/lib/session'
 
 // Only the auth check is awaited here, so the redirect stays a real HTTP redirect and
@@ -50,14 +52,19 @@ async function AppAlerts({ userId }: { userId: string }) {
   // Doesn't depend on accounts — start it now so it overlaps the account/risk loads.
   const marketCapture = loadMarketCapture(supabase)
   const calendarP = getMarketCalendar()
-  const { accounts } = await getAccountContext(userId)
+  const { accounts, selection } = await getAccountContext(userId)
   // Risk warnings cover EVERY active account, whichever one is selected — a limit
   // about to break on the eval matters even while you're looking at the PA.
   const active = accounts.filter(a => a.status === 'active')
   const risk = await Promise.all(active.map(a => getRiskInputs(a.id)))
   const { calendar, health } = await calendarP
+  const viewing = isCombined(selection) ? null : accounts.find(a => a.id === selection)
   return (
     <>
+      {viewing && viewing.status !== 'active' && (
+        <InactiveAccountAlert account={{ name: viewing.name, status: viewing.status }}
+          active={active.map(a => ({ id: a.id, name: a.name }))} />
+      )}
       <MarketDataAlert status={marketCapture} />
       <ExpiryAlert accounts={accounts} />
       <RiskAlert accounts={risk} showNames={active.length > 1} />

@@ -8,6 +8,7 @@ import { serverCurrentTradingDate, shiftDateISO, tradingDate, etCalendarDate } f
 import type { OddsSample } from '@/components/PassOdds'
 import type { Account } from '@/lib/types'
 import RiskClient from './RiskClient'
+import ActiveRiskSummary from '@/components/ActiveRiskSummary'
 
 // Pass/bust odds sample: the account's own daily results, or — when it has fewer than
 // this many — the trader's recent days across every account, copies counted once.
@@ -24,6 +25,10 @@ export default async function RiskPage() {
   const shown = isCombined(selection) ? accounts.filter(a => a.status === 'active') : selectedAccounts(accounts, selection)
   // Cached per account id (lib/session) — the layout's risk banner already loaded these.
   const inputs = await Promise.all(shown.map(a => getRiskInputs(a.id)))
+  // One account selected: the other active accounts too, at a glance (the app-wide
+  // risk banner is hidden on this page, so a tight cushion would otherwise go unseen).
+  const others = isCombined(selection) ? [] : accounts.filter(a => a.status === 'active' && a.id !== selection)
+  const otherInputs = await Promise.all(others.map(a => getRiskInputs(a.id)))
 
   // Completed trading days only — today's partial day would skew the sample.
   const today = serverCurrentTradingDate()
@@ -66,6 +71,7 @@ export default async function RiskPage() {
     <>
       <Header title="Risk" />
       <div className="flex-1 overflow-y-auto p-4 lg:p-8 space-y-10">
+        {otherInputs.length > 0 && <ActiveRiskSummary accounts={otherInputs} />}
         {inputs.length === 0 && (
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No accounts yet — add one in Settings.</p>
         )}

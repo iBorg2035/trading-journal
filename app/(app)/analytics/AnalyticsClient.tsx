@@ -1,5 +1,7 @@
 'use client'
 
+import { dayAxis, withIndex } from '@/lib/chartAxis'
+import { axisUsd, negUsd, signedUsd, usd } from '@/lib/format'
 import { useMemo, useState } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
@@ -64,6 +66,11 @@ interface AnalyticsTrade {
 const EMOTION_LABELS: Record<string, string> = { great: '😄 Great', good: '🙂 Good', neutral: '😐 Neutral', bad: '😔 Bad', terrible: '😣 Terrible' }
 
 const COLORS = ['#4ade80', '#f87171', '#facc15', '#60a5fa', '#c084fc', '#f97316', '#14b8a6', '#e879f9']
+
+// Fewest trades with the data before a section shows (R-multiples, hold time),
+// and fewest trades a setup tag needs to get a row.
+const MIN_SAMPLE = 10
+const MIN_TAG_TRADES = 3
 
 export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDays = [], calendar }: {
   trades: AnalyticsTrade[]
@@ -162,8 +169,9 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
       // belongs on Monday's point, matching the Risk page's equity curve.
       data.push({ date: tradingDate(t.date, t.time), equity: parseFloat(equity.toFixed(2)), drawdown: parseFloat(dd.toFixed(2)) })
     }
-    return { maxDrawdown: maxDd, drawdownData: data }
+    return { maxDrawdown: maxDd, drawdownData: withIndex(data) }
   }, [trades])
+  const ddAxis = useMemo(() => dayAxis(drawdownData), [drawdownData])
 
   // P&L by day of week
   const byDow = useMemo(() => {
@@ -340,8 +348,22 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
   const commissionDrag = useMemo(() => computeCommissionDrag(trades as unknown as ExecutionTrade[]), [trades])
 
   // Sign BEFORE the $ — `$-152.50` reads as garbage; match ReviewClient's formatter.
-  const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+  const fmt = signedUsd
   const tooltipStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }
+
+  // Sections that need data most trades don't have yet stay hidden until there's
+  // enough of it (a card at the bottom says what unlocks each) instead of showing
+  // "N/A" or a 1-trade breakdown.
+  const showR = rMultiples.length >= MIN_SAMPLE
+  const showDuration = !!durationStats && durationStats.count >= MIN_SAMPLE
+  const tagRows = byTag.filter(t => t.count >= MIN_TAG_TRADES)
+  const showAsset = byAsset.length > 1
+  const locked = [
+    !showR && { what: 'R-multiples', how: 'add the stop loss to your trades (Stop Loss in the trade form)' },
+    !showDuration && { what: 'Hold time', how: 'trades need an exit time; most imported trades don’t have one yet' },
+    mistakeStats.reviewed === 0 && { what: 'What each mistake costs', how: 'fill in a trade’s Review section (mistakes, followed your plan)' },
+    tagRows.length === 0 && { what: 'P&L by setup tag', how: `tag ${MIN_TAG_TRADES} or more trades with the same setup` },
+  ].filter((x): x is { what: string; how: string } => !!x)
   // Cap the scatter — a Cell per point at thousands of trades makes the page crawl.
   const scatterPoints = execStats.perTrade.length > 500 ? execStats.perTrade.slice(-500) : execStats.perTrade
 
@@ -422,7 +444,7 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
           { label: 'Win Rate', value: `${winRate}%`, color: parseFloat(winRate) >= 50 ? 'var(--green)' : 'var(--red)' },
           { label: 'Profit Factor', value: Number.isNaN(profitFactor) ? 'N/A' : isFinite(profitFactor) ? profitFactor.toFixed(2) : '∞' },
           { label: 'Expectancy', value: fmt(expectancy), color: expectancy >= 0 ? 'var(--green)' : 'var(--red)' },
-          { label: 'Max Drawdown', value: `-$${maxDrawdown.toFixed(2)}`, color: 'var(--red)' },
+          { label: 'Max Drawdown', value: negUsd(maxDrawdown), color: 'var(--red)' },
         ].map(s => (
           <div key={s.label} className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
             <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>{s.label}</p>
@@ -436,7 +458,9 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
         {[
           { label: 'Avg Win', value: fmt(avgWin), color: 'var(--green)' },
           { label: 'Avg Loss', value: fmt(avgLoss), color: 'var(--red)' },
-          { label: 'Avg R-Multiple', value: rMultiples.length ? `${avgR >= 0 ? '+' : ''}${avgR.toFixed(2)}R` : 'N/A', color: avgR >= 0 ? 'var(--green)' : 'var(--red)' },
+          showR
+            ? { label: 'Avg R-Multiple', value: `${avgR >= 0 ? '+' : ''}${avgR.toFixed(2)}R`, color: avgR >= 0 ? 'var(--green)' : 'var(--red)' }
+            : { label: 'Payoff', value: avgLoss !== 0 ? `${(avgWin / Math.abs(avgLoss)).toFixed(2)} : 1` : '—', sub: 'Avg win ÷ avg loss', color: avgLoss !== 0 && avgWin >= Math.abs(avgLoss) ? 'var(--green)' : 'var(--red)' },
           { label: 'Streaks', value: currentStreak > 0 ? `${currentStreak}W` : currentStreak < 0 ? `${Math.abs(currentStreak)}L` : '0', sub: `Best: ${maxWinStreak}W / Worst: ${maxLossStreak}L`, color: currentStreak > 0 ? 'var(--green)' : currentStreak < 0 ? 'var(--red)' : 'var(--text)' },
         ].map(s => (
           <div key={s.label} className="rounded-xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
@@ -454,7 +478,7 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
       </InsightsCard>
 
       {/* Duration stats */}
-      {durationStats && (
+      {showDuration && durationStats && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
             { label: 'Avg Duration', value: `${durationStats.avg}m` },
@@ -472,16 +496,16 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
 
       <BehaviorPatterns stats={behavior} />
 
-      <MistakeCosts stats={mistakeStats} />
+      {mistakeStats.reviewed > 0 && <MistakeCosts stats={mistakeStats} />}
 
       {/* Commission / slippage drag — always available (uses fees) */}
       <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
         <h3 className="text-sm font-semibold mb-4">Commission Drag</h3>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { label: 'Total Fees', value: `-$${commissionDrag.totalFees.toFixed(2)}`, color: 'var(--red)' },
+            { label: 'Total Fees', value: negUsd(commissionDrag.totalFees), color: 'var(--red)' },
             { label: 'Gross P&L', value: fmt(commissionDrag.grossPnl), color: commissionDrag.grossPnl >= 0 ? 'var(--green)' : 'var(--red)' },
-            { label: 'Fees / Contract', value: commissionDrag.feesPerContract != null ? `$${commissionDrag.feesPerContract.toFixed(2)}` : 'N/A' },
+            { label: 'Fees / Contract', value: commissionDrag.feesPerContract != null ? usd(commissionDrag.feesPerContract) : 'N/A' },
             { label: 'Drag on Gross', value: commissionDrag.dragPct != null && commissionDrag.grossPnl > 0 ? `${(commissionDrag.dragPct * 100).toFixed(1)}%` : 'N/A', color: '#facc15' },
           ].map(s => (
             <div key={s.label} className="rounded-lg p-4" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
@@ -493,7 +517,7 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
         <p className="text-xs mt-3" style={{ color: 'var(--text-muted)' }}>
           {commissionDrag.grossPnl > 0 && commissionDrag.dragPct != null
             ? `Fees consumed ${(commissionDrag.dragPct * 100).toFixed(1)}% of your gross P&L across ${commissionDrag.contracts} contracts.`
-            : `Fees added -$${commissionDrag.totalFees.toFixed(2)} on top of a gross P&L of ${fmt(commissionDrag.grossPnl)} across ${commissionDrag.contracts} contracts.`}
+            : `Fees added ${negUsd(commissionDrag.totalFees)} on top of a gross P&L of ${fmt(commissionDrag.grossPnl)} across ${commissionDrag.contracts} contracts.`}
         </p>
       </div>
 
@@ -512,8 +536,8 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
           )}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
             {[
-              { label: 'Avg MFE', value: `$${execStats.avgMfe.toFixed(2)}`, color: 'var(--green)', sub: 'best move in favor' },
-              { label: 'Avg MAE', value: `$${execStats.avgMae.toFixed(2)}`, color: 'var(--red)', sub: 'worst move against' },
+              { label: 'Avg MFE', value: usd(execStats.avgMfe), color: 'var(--green)', sub: 'best move in favor' },
+              { label: 'Avg MAE', value: usd(execStats.avgMae), color: 'var(--red)', sub: 'worst move against' },
               { label: 'Exit Efficiency', value: execStats.exitEfficiency != null ? `${(execStats.exitEfficiency * 100).toFixed(0)}%` : 'N/A', sub: 'of best move captured' },
               { label: 'Edge Ratio', value: execStats.edgeRatio != null ? `${execStats.edgeRatio.toFixed(2)}×` : 'N/A', sub: 'MFE ÷ MAE' },
             ].map(s => (
@@ -527,10 +551,10 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
           {/* MAE vs MFE scatter — points above the diagonal had more room in favor than against */}
           <ResponsiveContainer width="100%" height={240}>
             <ScatterChart margin={{ top: 8, right: 16, bottom: 16, left: 8 }}>
-              <XAxis type="number" dataKey="mae" name="MAE" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={v => `$${v}`} />
-              <YAxis type="number" dataKey="mfe" name="MFE" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={55} tickFormatter={v => `$${v}`} />
+              <XAxis type="number" dataKey="mae" name="MAE" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={axisUsd} />
+              <YAxis type="number" dataKey="mfe" name="MFE" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={55} tickFormatter={axisUsd} />
               <ZAxis range={[50, 50]} />
-              <Tooltip contentStyle={tooltipStyle} cursor={{ strokeDasharray: '3 3' }} formatter={(v, name) => [`$${Number(v).toFixed(2)}`, name === 'mae' ? 'MAE (against)' : 'MFE (favor)']} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ strokeDasharray: '3 3' }} formatter={(v, name) => [usd(Number(v)), name === 'mae' ? 'MAE (against)' : 'MFE (favor)']} />
               {/* MFE = MAE diagonal — the caption tells the user to read points against
                   this line, so it has to actually exist on the chart. */}
               {(() => {
@@ -555,7 +579,7 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
         <ResponsiveContainer width="100%" height={220}>
           <BarChart data={monthly}>
             <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={v => `$${v}`} />
+            <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={axisUsd} />
             <Tooltip contentStyle={tooltipStyle} formatter={(v) => [fmt(Number(v)), 'Net P&L']} />
             <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
               {monthly.map((entry, i) => (
@@ -577,9 +601,9 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
                 <stop offset="95%" stopColor="#4ade80" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={60} tickFormatter={v => `$${v}`} />
-            <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => [`$${Number(v).toFixed(2)}`, name === 'equity' ? 'Equity' : 'Drawdown']} />
+            <XAxis {...ddAxis.xAxis} tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+            <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={60} tickFormatter={axisUsd} />
+            <Tooltip contentStyle={tooltipStyle} labelFormatter={ddAxis.label} formatter={(v, name) => [usd(Number(v)), name === 'equity' ? 'Equity' : 'Drawdown']} />
             <Area type="monotone" dataKey="equity" stroke="#4ade80" strokeWidth={2} fill="url(#eqGrad)" />
           </AreaChart>
         </ResponsiveContainer>
@@ -591,21 +615,21 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
                 <stop offset="95%" stopColor="#f87171" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <XAxis dataKey="date" hide />
-            <YAxis tick={{ fontSize: 10, fill: '#6b7280' }} axisLine={false} tickLine={false} width={60} reversed tickFormatter={v => `$${v}`} />
+            <XAxis {...ddAxis.xAxis} hide />
+            <YAxis tick={{ fontSize: 10, fill: '#6b7280' }} axisLine={false} tickLine={false} width={60} reversed tickFormatter={axisUsd} />
             <Area type="monotone" dataKey="drawdown" stroke="#f87171" strokeWidth={1.5} fill="url(#ddGrad)" />
           </AreaChart>
         </ResponsiveContainer>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className={`grid grid-cols-1 ${showAsset ? 'lg:grid-cols-2' : ''} gap-6`}>
         {/* P&L by day of week */}
         <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <h3 className="text-sm font-semibold mb-4">P&L by Day of Week</h3>
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={byDow}>
               <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={v => `$${v}`} width={55} />
+              <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={axisUsd} width={55} />
               <Tooltip contentStyle={tooltipStyle} formatter={(v, _, entry) => [`${fmt(Number(v))} (${(entry as unknown as { payload: { count: number } }).payload.count} trades)`, 'Net P&L']} />
               <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
                 {byDow.map((entry, i) => (
@@ -616,8 +640,8 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
           </ResponsiveContainer>
         </div>
 
-        {/* P&L by asset type */}
-        <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+        {/* P&L by asset type — only when there's more than one */}
+        {showAsset && <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <h3 className="text-sm font-semibold mb-4">Trades by Asset Type</h3>
           <ResponsiveContainer width="100%" height={200}>
             <PieChart>
@@ -627,7 +651,7 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
               <Tooltip contentStyle={tooltipStyle} formatter={(v, _n, entry) => [`${v} trades (${fmt((entry as unknown as { payload: { pnl: number } }).payload.pnl)})`, 'Count']} />
             </PieChart>
           </ResponsiveContainer>
-        </div>
+        </div>}
       </div>
 
       {/* P&L by Session */}
@@ -638,7 +662,7 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={bySession}>
                 <XAxis dataKey="session" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={v => `$${v}`} width={55} />
+                <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={axisUsd} width={55} />
                 <Tooltip contentStyle={tooltipStyle} formatter={(v, _, entry) => { const p = (entry as unknown as { payload: { count: number; winRate: number } }).payload; return [`${fmt(Number(v))} (${p.count} trades, ${p.winRate}% WR)`, 'Net P&L'] }} />
                 <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
                   {bySession.map((entry, i) => (
@@ -672,7 +696,7 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={byHour}>
               <XAxis dataKey="hour" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={v => `$${v}`} width={55} />
+              <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} tickFormatter={axisUsd} width={55} />
               <Tooltip contentStyle={tooltipStyle} formatter={(v, _, entry) => [`${fmt(Number(v))} (${(entry as unknown as { payload: { count: number } }).payload.count} trades)`, 'Net P&L']} />
               <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
                 {byHour.map((entry, i) => (
@@ -704,12 +728,12 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
       )}
 
       {/* P&L by Setup Tag */}
-      {byTag.length > 0 && (
+      {tagRows.length > 0 && (
         <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <h3 className="text-sm font-semibold mb-4">P&L by Setup Tag</h3>
           <div className="space-y-2">
-            {byTag.map(t => {
-              const maxPnl = Math.max(...byTag.map(x => Math.abs(x.pnl)), 1)
+            {tagRows.map(t => {
+              const maxPnl = Math.max(...tagRows.map(x => Math.abs(x.pnl)), 1)
               const width = Math.min(Math.abs(t.pnl) / maxPnl * 100, 100)
               return (
                 <div key={t.tag} className="flex items-center gap-3">
@@ -753,6 +777,18 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
       {byRating.length > 0 && (
         <BreakdownTable title="P&L by Rating" rows={byRating} valueHeader="Execution rating" compareTo={expectancy}
           note="Your 1–5★ rating of how well each trade was executed. If good execution pays, the top rows should be the green ones." />
+      )}
+
+      {locked.length > 0 && (
+        <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <h3 className="text-sm font-semibold mb-1">More analysis as you log more</h3>
+          <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>These sections appear once enough of the trades shown have the data.</p>
+          <ul className="space-y-1.5 text-sm">
+            {locked.map(l => (
+              <li key={l.what}><span className="font-medium">{l.what}</span><span style={{ color: 'var(--text-muted)' }}>: {l.how}</span></li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   )

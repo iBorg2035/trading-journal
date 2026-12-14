@@ -1,5 +1,6 @@
 'use client'
 
+import { signedUsd } from '@/lib/format'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
@@ -35,7 +36,7 @@ export interface ReplayTrade {
 type Kind = 'both' | 'live' | 'backtest'
 const TFS = [1, 5, 15] as const
 const SPEEDS = [{ label: '1×', ms: 900 }, { label: '3×', ms: 300 }, { label: '10×', ms: 90 }, { label: '30×', ms: 30 }, { label: '100×', ms: 9 }]
-const fmt = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+const fmt = signedUsd
 const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
 const btn = 'px-2.5 py-1.5 rounded-lg text-xs transition-colors disabled:opacity-40'
 

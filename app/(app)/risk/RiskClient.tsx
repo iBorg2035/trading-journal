@@ -1,5 +1,7 @@
 'use client'
 
+import { dayAxis, withIndex } from '@/lib/chartAxis'
+import { axisUsd, signedUsd, usd } from '@/lib/format'
 import { useMemo, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { Shield, AlertTriangle, TrendingDown, Target, Settings as SettingsIcon, Calculator } from 'lucide-react'
@@ -8,8 +10,8 @@ import { computeAccountStatus, computePositionSize, DAILY_LOSS_WARN_PCT, FUTURES
 import type { AccountSettings } from '@/lib/types'
 import PassOdds, { type OddsSample } from '@/components/PassOdds'
 
-const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`
-const signed = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+const money = usd
+const signed = signedUsd
 
 function Bar({ pct, color }: { pct: number; color: string }) {
   return (
@@ -29,6 +31,8 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
     () => computeAccountStatus(trades, account, mounted ? new Date() : new Date(0), payouts),
     [trades, account, mounted, payouts],
   )
+  const riskCurve = useMemo(() => withIndex(status.equityCurve), [status.equityCurve])
+  const riskAxis = useMemo(() => dayAxis(status.equityCurve), [status.equityCurve])
 
   // Position-sizing calculator (the empty state promises one — it lived only inside
   // the trade modal until now). Pure client state; sized on starting balance like the
@@ -248,16 +252,16 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
         <div className="rounded-xl p-6" style={cardStyle}>
           <h3 className="text-sm font-semibold mb-4">Equity vs Drawdown Floor</h3>
           <ResponsiveContainer width="100%" height={260}>
-            <ComposedChart data={status.equityCurve}>
+            <ComposedChart data={riskCurve}>
               <defs>
                 <linearGradient id="eqRisk" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="#4ade80" stopOpacity={0.15} />
                   <stop offset="95%" stopColor="#4ade80" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={70} domain={['auto', 'auto']} tickFormatter={v => `$${v}`} />
-              <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => [`$${Number(v).toFixed(2)}`, name === 'equity' ? 'Equity' : 'Floor']} />
+              <XAxis {...riskAxis.xAxis} tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={70} domain={['auto', 'auto']} tickFormatter={axisUsd} />
+              <Tooltip contentStyle={tooltipStyle} labelFormatter={riskAxis.label} formatter={(v, name) => [usd(Number(v)), name === 'equity' ? 'Equity' : 'Floor']} />
               <ReferenceLine y={status.startingBalance} stroke="#6b7280" strokeDasharray="3 3" />
               <Area type="monotone" dataKey="equity" stroke="#4ade80" strokeWidth={2} fill="url(#eqRisk)" />
               {status.hasTrailing && <Line type="stepAfter" dataKey="floor" stroke="#f87171" strokeWidth={1.5} dot={false} strokeDasharray="4 2" />}

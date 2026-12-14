@@ -1,8 +1,9 @@
+import { signedUsd } from '@/lib/format'
 import type { Bucket } from '@/lib/breakdown'
 import { REENTRY_MINUTES, LATE_TRADE_NUMBER, type BehaviorStats } from '@/lib/behavior'
 import BreakdownTable from '@/components/BreakdownTable'
 
-export const money = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`
+export const money = signedUsd
 
 // One group of trades: its average (or total) P&L, trade count and win rate, and how
 // its average compares with `compareTo` (your average trade).
