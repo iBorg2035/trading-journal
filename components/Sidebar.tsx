@@ -135,9 +135,12 @@ export default function Sidebar({ email, accounts, selection, blockedSessions = 
         {nav.map(({ href, label, icon: Icon }) => {
           const active = pathname === href || pathname.startsWith(href + '/')
           return (
+            // prefetch={false}: no prefetch on page load (16 dynamic routes rendered at
+            // once queued every navigation behind them); still prefetched on hover.
             <Link
               key={href}
               href={href}
+              prefetch={false}
               onClick={() => setOpen(false)}
               className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors"
               style={{

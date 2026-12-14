@@ -515,7 +515,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
                     </td>
                     <td className="px-2 py-3" onClick={e => e.stopPropagation()}>
                       {t.time && (
-                        <Link href={`/replay?day=${tradingDate(t.date, t.time)}&trade=${t.id}&kind=live`} title="Replay this trade on the chart"
+                        <Link prefetch={false} href={`/replay?day=${tradingDate(t.date, t.time)}&trade=${t.id}&kind=live`} title="Replay this trade on the chart"
                           className="inline-flex p-1.5 rounded-md hover:opacity-80" style={{ color: 'var(--text-muted)', border: '1px solid var(--border)' }}>
                           <PlayCircle size={14} />
                         </Link>
