@@ -54,7 +54,7 @@ describe('buildCoachInput', () => {
 
   it('includes rule breaks when rules are checked, still without account ids', () => {
     expect(buildCoachInput(week, prev, range, { calendar: STATIC_CALENDAR }).planRuleBreaks).toBeUndefined()
-    const rules = { blocked_sessions: [], max_trades_per_day: 1, max_losses_in_row: null, rules_from: null }
+    const rules = { blocked_sessions: [], max_trades_per_day: 1, max_losses_in_row: null, rules_from: null, max_loss_per_trade: null, reentry_minutes: null, entry_start: null, entry_end: null }
     const summary = summarizeBreaks(week, checkRules(week, rules, limitsFor([{ id: 'acct-secret-123', daily_loss_limit: null, max_contracts: null }])))
     const input = buildCoachInput(week, prev, range, { calendar: STATIC_CALENDAR, ruleBreaks: { checking: ['max 1 trades a day'], summary } })
     expect(input.planRuleBreaks).toEqual({

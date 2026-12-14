@@ -2,7 +2,8 @@
 // nothing is blocked (the journal never touches orders), trades that broke a rule
 // are flagged afterwards, with what they cost. Two kinds of rule:
 //   • plan rules (Trading Plan; table trading_plan): sessions you don't trade, max
-//     trades a day, stop after N losses in a row. Checked from `rules_from` on, so
+//     trades a day, stop after N losses in a row, max loss per trade, wait N minutes
+//     after a loss, entry window. Checked from `rules_from` on, so
 //     adding a rule today doesn't turn old trades into "breaks".
 //   • account limits (Settings; table accounts): daily loss limit and max contracts,
 //     limits you already set — checked on every trade.
@@ -15,12 +16,18 @@ import { isISODate } from './weekly'
 import { tradingDate } from './risk'
 
 export const PLAN_RULES_MIGRATION = 'supabase/migrations/20261202000000_plan_rule_checks.sql'
+// Max loss per trade, wait after a loss, entry window.
+export const PLAN_RULES_2_MIGRATION = 'supabase/migrations/20261214000000_plan_rule_checks_2.sql'
 
 export interface PlanRules {
   blocked_sessions: string[]
   max_trades_per_day: number | null
   max_losses_in_row: number | null
   rules_from: string | null // trading day the plan rules apply from; null = all trades
+  max_loss_per_trade: number | null // $; a closed trade that lost more broke it
+  reentry_minutes: number | null    // wait this long after a losing trade closes
+  entry_start: string | null        // 'HH:MM' ET; entries outside [start, end) broke it
+  entry_end: string | null          // (wraps past midnight when end < start)
 }
 
 export interface AccountLimits {
@@ -29,14 +36,17 @@ export interface AccountLimits {
 }
 export type LimitsByAccount = Record<string, AccountLimits>
 
-export type RuleKey = 'session' | 'trades_per_day' | 'losses_in_row' | 'daily_loss' | 'contracts'
-export const RULE_KEYS: RuleKey[] = ['session', 'trades_per_day', 'losses_in_row', 'daily_loss', 'contracts']
+export type RuleKey = 'session' | 'trades_per_day' | 'losses_in_row' | 'daily_loss' | 'contracts' | 'max_loss' | 'reentry' | 'entry_window'
+export const RULE_KEYS: RuleKey[] = ['session', 'trades_per_day', 'losses_in_row', 'daily_loss', 'contracts', 'max_loss', 'reentry', 'entry_window']
 export const RULE_LABEL: Record<RuleKey, string> = {
   session: "In a session you don't trade",
   trades_per_day: 'Over your max trades a day',
   losses_in_row: 'After your max losses in a row',
   daily_loss: 'After your daily loss limit',
   contracts: 'Over your max contracts',
+  max_loss: 'Lost more than your max loss per trade',
+  reentry: 'New trade too soon after a loss',
+  entry_window: 'Outside your entry window',
 }
 
 // The Trades page "Rules" filter (also ?rule= in its URL).
@@ -72,22 +82,50 @@ const positiveInt = (v: unknown): number | null => {
   const n = Number(v)
   return v != null && v !== '' && Number.isInteger(n) && n > 0 ? n : null
 }
+const positiveMoney = (v: unknown): number | null => {
+  const n = Number(v)
+  return v != null && v !== '' && Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null
+}
+// '05:00', '05:00:00' → '05:00'; anything else → null.
+export const parseHHMM = (v: unknown): string | null => {
+  if (typeof v !== 'string') return null
+  const m = /^(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(v.trim())
+  return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? `${m[1]}:${m[2]}` : null
+}
+const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))
+// Is an ET clock time inside [start, end)? Wraps past midnight when end < start.
+export function inEntryWindow(time: string, start: string, end: string): boolean {
+  const x = minutesOf(time), a = minutesOf(start), b = minutesOf(end)
+  return a < b ? x >= a && x < b : x >= a || x < b
+}
+const fmt12 = (hhmm: string) => {
+  const h = Number(hhmm.slice(0, 2)), m = hhmm.slice(3, 5)
+  return `${h % 12 === 0 ? 12 : h % 12}:${m} ${h < 12 ? 'AM' : 'PM'}`
+}
+export const entryWindowLabel = (start: string, end: string) => `${fmt12(start)}–${fmt12(end)} ET`
 const SESSION_VALUES = new Set<string>(SESSIONS.map(s => s.value))
 
 // A trading_plan row (or anything shaped like one) → clean rules.
 export function parsePlanRules(row: Record<string, unknown> | null | undefined): PlanRules {
   const blocked = Array.isArray(row?.blocked_sessions) ? row.blocked_sessions : []
   const from = row?.rules_from
+  const start = parseHHMM(row?.entry_start), end = parseHHMM(row?.entry_end)
+  const window = start && end && start !== end // both, or neither
   return {
     blocked_sessions: [...new Set(blocked.filter((s): s is string => typeof s === 'string' && SESSION_VALUES.has(s)))],
     max_trades_per_day: positiveInt(row?.max_trades_per_day),
     max_losses_in_row: positiveInt(row?.max_losses_in_row),
     rules_from: typeof from === 'string' && isISODate(from) ? from : null,
+    max_loss_per_trade: positiveMoney(row?.max_loss_per_trade),
+    reentry_minutes: positiveInt(row?.reentry_minutes),
+    entry_start: window ? start : null,
+    entry_end: window ? end : null,
   }
 }
 
 export const hasPlanRules = (r: PlanRules | null | undefined): r is PlanRules =>
-  !!r && (r.blocked_sessions.length > 0 || r.max_trades_per_day != null || r.max_losses_in_row != null)
+  !!r && (r.blocked_sessions.length > 0 || r.max_trades_per_day != null || r.max_losses_in_row != null
+    || r.max_loss_per_trade != null || r.reentry_minutes != null || r.entry_start != null)
 
 export function limitsFor(accounts: { id: string; daily_loss_limit: number | null; max_contracts: number | null }[]): LimitsByAccount {
   return Object.fromEntries(accounts.map(a => [a.id, {
@@ -96,19 +134,22 @@ export function limitsFor(accounts: { id: string; daily_loss_limit: number | nul
   }]))
 }
 
+const money = (n: number) => `${n < 0 ? '−' : ''}$${Math.round(Math.abs(n)).toLocaleString('en-US')}`
+
 // The rules being checked, in a few words each (card footers, the coach).
 export function describeRules(rules: PlanRules | null, limits: LimitsByAccount): string[] {
   const out: string[] = []
   if (rules?.blocked_sessions.length) out.push(`no ${rules.blocked_sessions.map(sessionLabel).join(' / ')} session trades`)
   if (rules?.max_trades_per_day != null) out.push(`max ${rules.max_trades_per_day} trades a day`)
   if (rules?.max_losses_in_row != null) out.push(`stop after ${rules.max_losses_in_row} losses in a row`)
+  if (rules?.max_loss_per_trade != null) out.push(`max ${money(rules.max_loss_per_trade)} loss a trade`)
+  if (rules?.reentry_minutes != null) out.push(`wait ${rules.reentry_minutes} min after a loss`)
+  if (rules?.entry_start && rules.entry_end) out.push(`entries ${entryWindowLabel(rules.entry_start, rules.entry_end)} only`)
   const all = Object.values(limits)
   if (all.some(l => l.daily_loss_limit != null)) out.push('daily loss limit')
   if (all.some(l => l.max_contracts != null)) out.push('max contracts')
   return out
 }
-
-const money = (n: number) => `${n < 0 ? '−' : ''}$${Math.round(Math.abs(n)).toLocaleString('en-US')}`
 
 // Every closed trade that broke a rule → what it broke. Run it on ALL the loaded
 // trades (a day's trade count, loss streak and running P&L need the whole day), then
@@ -117,7 +158,7 @@ const money = (n: number) => `${n < 0 ? '−' : ''}$${Math.round(Math.abs(n)).to
 export function checkRules<T extends RuleTrade>(trades: T[], rules: PlanRules | null, limits: LimitsByAccount): Map<T, RuleBreak[]> {
   const out = new Map<T, RuleBreak[]>()
   const blocked = new Set(rules?.blocked_sessions ?? [])
-  walkSequence(trades, (t, { n, streak, dayPnl }) => {
+  walkSequence(trades, (t, { n, streak, lossGap, dayPnl }) => {
     const found: RuleBreak[] = []
     if (rules && (!rules.rules_from || tradingDate(t.date, t.time) >= rules.rules_from)) {
       const s = t.session || sessionFor(t.time)
@@ -127,6 +168,17 @@ export function checkRules<T extends RuleTrade>(trades: T[], rules: PlanRules | 
       }
       if (rules.max_losses_in_row != null && -streak >= rules.max_losses_in_row) {
         found.push({ key: 'losses_in_row', detail: `After ${-streak} losses in a row (stop at ${rules.max_losses_in_row})` })
+      }
+      if (rules.max_loss_per_trade != null && (t.net_pnl as number) < -rules.max_loss_per_trade) {
+        found.push({ key: 'max_loss', detail: `Lost ${money(-(t.net_pnl as number))} (max ${money(rules.max_loss_per_trade)})` })
+      }
+      if (rules.reentry_minutes != null && lossGap != null && lossGap < rules.reentry_minutes) {
+        const m = Math.floor(lossGap)
+        found.push({ key: 'reentry', detail: `Opened ${m < 1 ? 'under a minute' : `${m} min`} after a loss (wait ${rules.reentry_minutes})` })
+      }
+      const at = parseHHMM(t.time?.slice(0, 5))
+      if (rules.entry_start && rules.entry_end && at && !inEntryWindow(at, rules.entry_start, rules.entry_end)) {
+        found.push({ key: 'entry_window', detail: `Opened ${fmt12(at)} (window ${entryWindowLabel(rules.entry_start, rules.entry_end)})` })
       }
     }
     const limit = t.account_id ? limits[t.account_id] : undefined
@@ -184,25 +236,34 @@ export function summarizeBreaks<T extends RuleTrade>(trades: T[], breaks: Map<T,
 
 // Before the migration runs, selecting the new columns fails with "column … does not exist".
 export const isMissingPlanRuleColumns = (msg: string | null | undefined) =>
-  !!msg && /blocked_sessions|max_trades_per_day|max_losses_in_row|rules_from/.test(msg)
+  !!msg && /blocked_sessions|max_trades_per_day|max_losses_in_row|rules_from|max_loss_per_trade|reentry_minutes|entry_start|entry_end/.test(msg)
   && /column|schema cache|does not exist|42703|PGRST204/i.test(msg)
 
 export interface LoadedPlanRules {
   rules: PlanRules | null // null: none saved yet (or not available)
   unavailable: boolean    // the migration hasn't run
+  extrasUnavailable: boolean // the second migration (max loss, wait, window) hasn't run
   error: string | null
 }
 
 export async function loadPlanRules(supabase: SupabaseClient, userId: string): Promise<LoadedPlanRules> {
+  // '*' rather than a column list: before a migration runs its columns are simply
+  // absent from the row, so the rules that do exist keep working.
   const { data, error } = await supabase
     .from('trading_plan')
-    .select('blocked_sessions, max_trades_per_day, max_losses_in_row, rules_from')
+    .select('*')
     .eq('user_id', userId)
     .maybeSingle()
   if (error) {
     return isMissingPlanRuleColumns(error.message)
-      ? { rules: null, unavailable: true, error: null }
-      : { rules: null, unavailable: false, error: error.message }
+      ? { rules: null, unavailable: true, extrasUnavailable: true, error: null }
+      : { rules: null, unavailable: false, extrasUnavailable: false, error: error.message }
   }
-  return { rules: data ? parsePlanRules(data) : null, unavailable: false, error: null }
+  if (data && !('blocked_sessions' in data)) return { rules: null, unavailable: true, extrasUnavailable: true, error: null }
+  return {
+    rules: data ? parsePlanRules(data) : null,
+    unavailable: false,
+    extrasUnavailable: !!data && !('max_loss_per_trade' in data),
+    error: null,
+  }
 }

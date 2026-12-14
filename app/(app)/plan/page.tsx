@@ -45,7 +45,7 @@ export default async function PlanPage() {
           trades={trades ?? []}
           frequentCutoff={shiftDateISO(today, -(FREQUENT_WINDOW_DAYS - 1))}
         >
-          <PlanRulesCard userId={uid} initial={checked.rules} unavailable={checked.unavailable} loadError={checked.error}
+          <PlanRulesCard userId={uid} initial={checked.rules} unavailable={checked.unavailable} extrasUnavailable={checked.extrasUnavailable} loadError={checked.error}
             today={today} accounts={shown} />
         </PlanClient>
       </div>

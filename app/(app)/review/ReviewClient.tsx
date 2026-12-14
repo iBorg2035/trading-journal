@@ -23,7 +23,7 @@ function StatCard({ label, value, sub, color }: { label: string; value: string; 
   )
 }
 
-export default function ReviewClient({ trades: allTrades, journal: allJournal, month }: { trades: Trade[]; journal: JournalEntry[]; month: string }) {
+export default function ReviewClient({ trades: allTrades, journal: allJournal, month, children }: { trades: Trade[]; journal: JournalEntry[]; month: string; children?: React.ReactNode }) {
   const router = useRouter()
   const [yearStr, monStr] = month.split('-')
   const year = parseInt(yearStr, 10)
@@ -251,6 +251,9 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
             <StatCard label="Green Days" value={`${greenDays} / ${byDay.length}`} color="var(--green)" sub={bestDay ? `Best: ${fmt(bestDay.pnl)} on ${bestDay.date}` : undefined} />
             <StatCard label="Red Days" value={`${redDays} / ${byDay.length}`} color="var(--red)" sub={worstDay ? `Worst: ${fmt(worstDay.pnl)} on ${worstDay.date}` : undefined} />
           </div>
+
+          {/* Where the money went (whole month; rendered by the page) */}
+          {!activeWeek && children}
 
           {/* Daily breakdown */}
           <div className="rounded-xl overflow-hidden" style={cardStyle}>
