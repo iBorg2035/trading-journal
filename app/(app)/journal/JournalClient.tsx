@@ -27,11 +27,13 @@ interface Props {
   initialDate: string
   notes: NotebookEntry[]
   notesError: boolean
+  // Opened from the Calendar tab or the old /notebook link: start at the Notebook.
+  focusNotebook?: boolean
 }
 
 const MOODS = ['😣', '😔', '😐', '🙂', '😄']
 
-export default function JournalClient({ userId, entries, rules: initRules, ruleDays, trades, screenshots: initScreenshots, today, initialDate, notes: notebookNotes, notesError }: Props) {
+export default function JournalClient({ userId, entries, rules: initRules, ruleDays, trades, screenshots: initScreenshots, today, initialDate, notes: notebookNotes, notesError, focusNotebook = false }: Props) {
   const router = useRouter()
   const [selectedDate, setSelectedDate] = useState(initialDate)
   const [calYear, setCalYear] = useState(parseInt(initialDate.slice(0, 4)))
@@ -174,10 +176,11 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
   const dayNoteCount = noteCounts.get(selectedDate) ?? 0
   const scrollToNotebook = () => document.getElementById('notebook')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
-  // Deep link from the Calendar tab (/journal?date=…#notebook): open at the Notebook.
+  // Opened from a Calendar-tab day (?focus=notebook) or a #notebook link: start at
+  // the Notebook. The trades for the day stay in the left column.
   useEffect(() => {
-    if (window.location.hash === '#notebook') document.getElementById('notebook')?.scrollIntoView({ block: 'start' })
-  }, [])
+    if (focusNotebook || window.location.hash === '#notebook') document.getElementById('notebook')?.scrollIntoView({ block: 'start' })
+  }, [focusNotebook])
 
   const MAX_UPLOAD_BYTES = 10 * 1024 * 1024 // 10 MB
 

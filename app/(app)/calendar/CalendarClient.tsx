@@ -3,7 +3,6 @@
 import { negUsd, signedUsd } from '@/lib/format'
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { ChevronLeft, ChevronRight, NotebookPen } from 'lucide-react'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { tradingDate } from '@/lib/risk'
 import { holidayOn, newsEventsOn, holidayText, etTimeLabel, type MarketCalendar } from '@/lib/marketCalendar'
@@ -26,21 +25,15 @@ function weekIndex(iso: string) {
 
 const fmt = signedUsd
 
-// Link to the Journal's Notebook for a day that has notebook notes or screenshots.
-// stopPropagation: the cell's own click still opens that day's trades.
-function NotesLink({ date }: { date: string }) {
+// Marks a day that has notebook notes or screenshots (clicking the day opens them).
+function NotesMark() {
   return (
-    <Link prefetch={false} href={`/journal?date=${date}#notebook`} onClick={e => e.stopPropagation()}
-      title="Notes & screenshots for this day" aria-label={`Notes and screenshots for ${date}`}
-      className="p-1 rounded-md hover:opacity-80" style={{ color: 'var(--text-muted)' }}>
+    <span title="Has notes or screenshots" aria-label="Has notes or screenshots" className="p-1" style={{ color: 'var(--text-muted)' }}>
       <NotebookPen size={13} />
-    </Link>
+    </span>
   )
 }
 
-// Module scope, NOT inside CalendarClient — a component type recreated on every render
-// forces React to unmount/rebuild the whole grid on each click (and trips the
-// react-hooks/static-components build error).
 function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick, calendar, noteDays }: {
   y: number; m: number; mini?: boolean
   noteDays: Set<string>
@@ -80,13 +73,13 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick, calendar,
             const isWin = dayData && dayData.net > 0
             const isLoss = dayData && dayData.net < 0
             return (
-              <div key={cell.key} onClick={() => dayData && onDayClick(dateStr)}
+              <div key={cell.key} onClick={() => (dayData || noteDays.has(dateStr)) && onDayClick(dateStr)}
                 className="aspect-square flex items-center justify-center rounded-full text-xs"
                 style={{
                   background: isToday ? 'var(--green)' : isWin ? 'rgba(74,222,128,0.2)' : isLoss ? 'rgba(248,113,113,0.2)' : 'transparent',
                   color: isToday ? '#000' : 'var(--text)',
                   fontSize: 10,
-                  cursor: dayData ? 'pointer' : 'default',
+                  cursor: dayData || noteDays.has(dateStr) ? 'pointer' : 'default',
                 }}>
                 {cell.day}
               </div>
@@ -124,20 +117,20 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick, calendar,
               const isWin = dayData && dayData.net > 0
               const isLoss = dayData && dayData.net < 0
               return (
-                <div key={cell.key} onClick={() => dayData && onDayClick(dateStr)}
+                <div key={cell.key} onClick={() => (dayData || noteDays.has(dateStr)) && onDayClick(dateStr)}
                   className="min-h-24 p-2 flex flex-col transition-colors"
                   style={{
                     borderRight: '1px solid var(--border)',
                     borderBottom: '1px solid var(--border)',
                     background: isWin ? 'rgba(74,222,128,0.08)' : isLoss ? 'rgba(248,113,113,0.08)' : isToday ? 'rgba(74,222,128,0.05)' : 'transparent',
-                    cursor: dayData ? 'pointer' : 'default',
+                    cursor: dayData || noteDays.has(dateStr) ? 'pointer' : 'default',
                   }}>
                   <div className="flex items-start justify-between">
                     <span className="text-sm mb-1 w-7 h-7 flex items-center justify-center rounded-full"
                       style={{ color: isToday ? '#000' : 'var(--text)', background: isToday ? 'var(--green)' : 'transparent', fontWeight: isToday ? 600 : 400 }}>
                       {cell.day}
                     </span>
-                    {noteDays.has(dateStr) && <NotesLink date={dateStr} />}
+                    {noteDays.has(dateStr) && <NotesMark />}
                   </div>
                   <MarketBadges date={dateStr} calendar={calendar} />
                   {dayData && (
@@ -225,8 +218,10 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday,
     return map
   }, [trades])
 
+  // A day opens in the Journal: its trades on the left, its Notebook notes and
+  // screenshots (scrolled to) on the right.
   function goToDay(dateStr: string) {
-    router.push(`/trades?from=${dateStr}&to=${dateStr}`)
+    router.push(`/journal?date=${dateStr}&focus=notebook`)
   }
 
   function prevPeriod() {
@@ -412,14 +407,14 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday,
               const isWin = dayData && dayData.net > 0
               const isLoss = dayData && dayData.net < 0
               return (
-                <div key={i} onClick={() => dayData && goToDay(dateStr)}
+                <div key={i} onClick={() => (dayData || noteDays.has(dateStr)) && goToDay(dateStr)}
                   className="p-3 flex flex-col gap-2"
                   style={{
                     borderRight: i < 6 ? '1px solid var(--border)' : 'none',
-                    cursor: dayData ? 'pointer' : 'default',
+                    cursor: dayData || noteDays.has(dateStr) ? 'pointer' : 'default',
                     background: dayData ? (isWin ? 'rgba(74,222,128,0.05)' : isLoss ? 'rgba(248,113,113,0.05)' : 'transparent') : 'transparent',
                   }}>
-                  {noteDays.has(dateStr) && <div className="flex justify-end -mt-1 -mr-1"><NotesLink date={dateStr} /></div>}
+                  {noteDays.has(dateStr) && <div className="flex justify-end -mt-1 -mr-1"><NotesMark /></div>}
                   {dayData && (
                     <>
                       <p className="text-sm font-semibold" style={{ color: isWin ? 'var(--green)' : isLoss ? 'var(--red)' : 'var(--text)' }}>

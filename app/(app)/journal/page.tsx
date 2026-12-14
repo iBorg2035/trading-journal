@@ -5,7 +5,7 @@ import JournalClient from './JournalClient'
 import { loadRuleChecks } from '@/lib/ruleChecks'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 
-export default async function JournalPage({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
+export default async function JournalPage({ searchParams }: { searchParams: Promise<{ date?: string; focus?: string }> }) {
   const params = await searchParams
   const supabase = await getServerSupabase()
   const user = await getUser()
@@ -48,7 +48,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
       <Header title="Journal" />
       <div className="flex-1 overflow-hidden">
         <JournalClient
-          key={initialDate}
+          key={`${initialDate}-${params.focus ?? ''}`}
           userId={user!.id}
           entries={entries ?? []}
           rules={rules}
@@ -59,6 +59,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
           initialDate={initialDate}
           notes={notes ?? []}
           notesError={!!notesError}
+          focusNotebook={params.focus === 'notebook'}
         />
       </div>
     </>
