@@ -2,7 +2,8 @@
 
 import { negUsd, signedUsd } from '@/lib/format'
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, NotebookPen } from 'lucide-react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { tradingDate } from '@/lib/risk'
 import { holidayOn, newsEventsOn, holidayText, etTimeLabel, type MarketCalendar } from '@/lib/marketCalendar'
@@ -25,11 +26,24 @@ function weekIndex(iso: string) {
 
 const fmt = signedUsd
 
+// Link to the Journal's Notebook for a day that has notebook notes or screenshots.
+// stopPropagation: the cell's own click still opens that day's trades.
+function NotesLink({ date }: { date: string }) {
+  return (
+    <Link prefetch={false} href={`/journal?date=${date}#notebook`} onClick={e => e.stopPropagation()}
+      title="Notes & screenshots for this day" aria-label={`Notes and screenshots for ${date}`}
+      className="p-1 rounded-md hover:opacity-80" style={{ color: 'var(--text-muted)' }}>
+      <NotebookPen size={13} />
+    </Link>
+  )
+}
+
 // Module scope, NOT inside CalendarClient — a component type recreated on every render
 // forces React to unmount/rebuild the whole grid on each click (and trips the
 // react-hooks/static-components build error).
-function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick, calendar }: {
+function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick, calendar, noteDays }: {
   y: number; m: number; mini?: boolean
+  noteDays: Set<string>
   byDate: Record<string, { net: number; count: number }>
   todayStr: string
   onDayClick: (dateStr: string) => void
@@ -118,10 +132,13 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick, calendar 
                     background: isWin ? 'rgba(74,222,128,0.08)' : isLoss ? 'rgba(248,113,113,0.08)' : isToday ? 'rgba(74,222,128,0.05)' : 'transparent',
                     cursor: dayData ? 'pointer' : 'default',
                   }}>
-                  <span className="text-sm mb-1 w-7 h-7 flex items-center justify-center rounded-full"
-                    style={{ color: isToday ? '#000' : 'var(--text)', background: isToday ? 'var(--green)' : 'transparent', fontWeight: isToday ? 600 : 400 }}>
-                    {cell.day}
-                  </span>
+                  <div className="flex items-start justify-between">
+                    <span className="text-sm mb-1 w-7 h-7 flex items-center justify-center rounded-full"
+                      style={{ color: isToday ? '#000' : 'var(--text)', background: isToday ? 'var(--green)' : 'transparent', fontWeight: isToday ? 600 : 400 }}>
+                      {cell.day}
+                    </span>
+                    {noteDays.has(dateStr) && <NotesLink date={dateStr} />}
+                  </div>
                   <MarketBadges date={dateStr} calendar={calendar} />
                   {dayData && (
                     <div className="mt-auto">
@@ -173,8 +190,9 @@ function MarketBadges({ date, calendar }: { date: string; calendar: MarketCalend
   )
 }
 
-export default function CalendarClient({ trades: rawTrades, today: initialToday, calendar }: {
+export default function CalendarClient({ trades: rawTrades, today: initialToday, calendar, noteDays: noteDayList }: {
   trades: DayTrade[]; today: string
+  noteDays: string[] // days with notebook notes or journal screenshots
   calendar: MarketCalendar // FOMC / CPI / NFP days for the badges (loaded on the server)
 }) {
   // Bucket by TRADING day (18:00 ET rollover), like Dashboard/Trades/Analytics: a
@@ -195,6 +213,7 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday,
   const [month, setMonth] = useState(today.getMonth())
   const [view, setView] = useState<'year' | 'month' | 'week'>('month')
   const router = useRouter()
+  const noteDays = useMemo(() => new Set(noteDayList), [noteDayList])
 
   const byDate = useMemo(() => {
     const map: Record<string, { net: number; count: number }> = {}
@@ -345,7 +364,7 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday,
       </div>
 
       {/* Views */}
-      {view === 'month' && <MonthGrid y={year} m={month} byDate={byDate} todayStr={todayStr} onDayClick={goToDay} calendar={calendar} />}
+      {view === 'month' && <MonthGrid y={year} m={month} byDate={byDate} todayStr={todayStr} onDayClick={goToDay} calendar={calendar} noteDays={noteDays} />}
 
       {view === 'year' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -360,7 +379,7 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday,
                     <p className="text-xs font-semibold" style={{ color: mNet >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmt(mNet)}</p>
                   )}
                 </div>
-                <MonthGrid y={year} m={m} mini byDate={byDate} todayStr={todayStr} onDayClick={goToDay} calendar={calendar} />
+                <MonthGrid y={year} m={m} mini byDate={byDate} todayStr={todayStr} onDayClick={goToDay} calendar={calendar} noteDays={noteDays} />
               </div>
             )
           })}
@@ -400,6 +419,7 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday,
                     cursor: dayData ? 'pointer' : 'default',
                     background: dayData ? (isWin ? 'rgba(74,222,128,0.05)' : isLoss ? 'rgba(248,113,113,0.05)' : 'transparent') : 'transparent',
                   }}>
+                  {noteDays.has(dateStr) && <div className="flex justify-end -mt-1 -mr-1"><NotesLink date={dateStr} /></div>}
                   {dayData && (
                     <>
                       <p className="text-sm font-semibold" style={{ color: isWin ? 'var(--green)' : isLoss ? 'var(--red)' : 'var(--text)' }}>

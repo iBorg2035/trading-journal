@@ -12,6 +12,9 @@ import { isOpenTrade, type JournalEntry, type JournalScreenshot, type Rule, type
 import type { RuleCheckDay } from '@/lib/adherence'
 import { tradingDate } from '@/lib/risk'
 import { useLeaveGuard } from '@/lib/useLeaveGuard'
+import Notebook from '@/components/Notebook'
+import { noteDay } from '@/lib/notebook'
+import type { NotebookEntry } from '@/lib/types'
 
 interface Props {
   userId: string
@@ -22,11 +25,13 @@ interface Props {
   screenshots: JournalScreenshot[]
   today: string
   initialDate: string
+  notes: NotebookEntry[]
+  notesError: boolean
 }
 
 const MOODS = ['😣', '😔', '😐', '🙂', '😄']
 
-export default function JournalClient({ userId, entries, rules: initRules, ruleDays, trades, screenshots: initScreenshots, today, initialDate }: Props) {
+export default function JournalClient({ userId, entries, rules: initRules, ruleDays, trades, screenshots: initScreenshots, today, initialDate, notes: notebookNotes, notesError }: Props) {
   const router = useRouter()
   const [selectedDate, setSelectedDate] = useState(initialDate)
   const [calYear, setCalYear] = useState(parseInt(initialDate.slice(0, 4)))
@@ -156,7 +161,23 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
     }
     setSelectedDate(date)
     loadEntry(date)
+    // Picked from outside the mini calendar (the Notebook's day list): show its month.
+    setCalYear(parseInt(date.slice(0, 4)))
+    setCalMonth(parseInt(date.slice(5, 7)) - 1)
   }
+
+  // Days with notebook notes or screenshots — the mini calendar dots them too, so a
+  // date with notes can be found and clicked.
+  const [noteCounts, setNoteCounts] = useState(() => countNotesByDay(notebookNotes))
+  const onNotesChange = useCallback((list: NotebookEntry[]) => setNoteCounts(countNotesByDay(list)), [])
+  const shotDays = useMemo(() => new Set(localScreenshots.map(s => s.date)), [localScreenshots])
+  const dayNoteCount = noteCounts.get(selectedDate) ?? 0
+  const scrollToNotebook = () => document.getElementById('notebook')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+
+  // Deep link from the Calendar tab (/journal?date=…#notebook): open at the Notebook.
+  useEffect(() => {
+    if (window.location.hash === '#notebook') document.getElementById('notebook')?.scrollIntoView({ block: 'start' })
+  }, [])
 
   const MAX_UPLOAD_BYTES = 10 * 1024 * 1024 // 10 MB
 
@@ -345,7 +366,7 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
                 const dateStr = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
                 const isSelected = dateStr === selectedDate
                 const isToday = dateStr === today
-                const hasEntry = localEntries.some(e => e.date === dateStr)
+                const hasEntry = localEntries.some(e => e.date === dateStr) || noteCounts.has(dateStr) || shotDays.has(dateStr)
                 return (
                   <button key={d} onClick={() => selectDate(dateStr)}
                     className="aspect-square flex items-center justify-center text-xs rounded-full transition-colors relative"
@@ -427,6 +448,11 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
       {/* Right: journal form */}
       <div className="lg:flex-1 lg:overflow-y-auto p-4 lg:p-8 space-y-6">
         <h2 className="text-xl font-semibold">{fmtDate(selectedDate)}</h2>
+        {(dayNoteCount > 0 || dayScreenshots.length > 0) && (
+          <button onClick={scrollToNotebook} className="-mt-4 text-xs underline" style={{ color: 'var(--text-muted)' }}>
+            {[dayNoteCount > 0 && `${dayNoteCount} note${dayNoteCount > 1 ? 's' : ''}`, dayScreenshots.length > 0 && `${dayScreenshots.length} screenshot${dayScreenshots.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ')} on this day — jump to Notebook ↓
+          </button>
+        )}
 
         {/* Mood, Sleep, Market */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -601,6 +627,26 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
             {saving ? 'Saving...' : 'Save Entry'}
           </button>
         </div>
+
+        {/* Notebook — quick notes for the day picked on the calendar, with that day's
+            screenshots (trade and day-level) above them. */}
+        {notesError && (
+          <p className="text-sm" style={{ color: 'var(--red)' }}>Could not load your notebook notes. Reload the page to try again.</p>
+        )}
+        <Notebook userId={userId} initialEntries={notebookNotes} today={today} loadError={notesError}
+          day={selectedDate} onSelectDay={selectDate} onEntriesChange={onNotesChange}>
+          {dayScreenshots.length > 0 && (
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mb-3">
+              {dayScreenshots.map(ss => (
+                <ScreenshotThumb key={ss.id} screenshot={ss} onView={async () => {
+                  const url = await getSignedUrl(ss.storage_path)
+                  if (!url) { setUploadError('Could not load screenshot'); return }
+                  setViewImage(url)
+                }} />
+              ))}
+            </div>
+          )}
+        </Notebook>
       </div>
 
       {/* Trade modal — view/edit/close a trade straight from the journal */}
@@ -626,7 +672,15 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
   )
 }
 
-function ScreenshotThumb({ screenshot, onView, onDelete }: { screenshot: JournalScreenshot; onView: () => void; onDelete: () => void }) {
+// Notebook notes per ET calendar day.
+function countNotesByDay(list: NotebookEntry[]) {
+  const m = new Map<string, number>()
+  for (const n of list) { const d = noteDay(n.created_at); m.set(d, (m.get(d) ?? 0) + 1) }
+  return m
+}
+
+// onDelete omitted = read-only thumbnail (the Notebook's copy of the day's screenshots).
+function ScreenshotThumb({ screenshot, onView, onDelete }: { screenshot: JournalScreenshot; onView: () => void; onDelete?: () => void }) {
   const [url, setUrl] = useState<string | null>(null)
   const retried = useRef(false)
 
@@ -659,11 +713,11 @@ function ScreenshotThumb({ screenshot, onView, onDelete }: { screenshot: Journal
           <ImageIcon size={20} style={{ color: 'var(--text-muted)' }} />
         </div>
       )}
-      <button onClick={e => { e.stopPropagation(); onDelete() }} aria-label="Delete screenshot"
+      {onDelete && <button onClick={e => { e.stopPropagation(); onDelete() }} aria-label="Delete screenshot"
         className="absolute top-1 right-1 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity"
         style={{ background: 'rgba(0,0,0,0.7)' }}>
         <Trash2 size={12} style={{ color: 'var(--red)' }} />
-      </button>
+      </button>}
       <div className="absolute bottom-0 left-0 right-0 px-2 py-1 text-xs truncate opacity-0 group-hover:opacity-100 transition-opacity" style={{ background: 'rgba(0,0,0,0.7)', color: 'var(--text-muted)' }}>
         {screenshot.filename}
       </div>
