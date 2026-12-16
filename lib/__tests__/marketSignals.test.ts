@@ -3,7 +3,7 @@ import {
   dayStats, baselines, evaluate, overnightReady, inMorningWindow, buildInvite, buildEmail, base64Utf8, etToUtc, addDays,
   QUIET_RATIO, FULL_ON_BARS, FULL_RTH_BARS, type Bar, type DayStats,
 } from '@/supabase/functions/market-signals/signal'
-import { toSignalRow, showSignalBanner, bannerLines, signalSignature, etMinutesNow } from '@/lib/marketSignals'
+import { toSignalRow, bannerSignals, bannerLines, signalSignature, etMinutesNow } from '@/lib/marketSignals'
 
 const sec = (d: Date) => Math.floor(d.getTime() / 1000)
 
@@ -173,21 +173,29 @@ describe('web banner', () => {
     expect([r.value, r.baseline, r.ratio, r.detail.rthAvg]).toEqual([182.25, 350.5, 0.52, 384])
   })
 
-  it('shows only on the day itself, when it fired, until 16:00 ET', () => {
+  it('shows what fired, on the day itself, until 16:00 ET, in setup order', () => {
     const s = toSignalRow({ ...row, triggered: true })
-    expect(showSignalBanner(s, '2026-12-16', 9 * 60 + 41)).toBe(true)
-    expect(showSignalBanner(s, '2026-12-16', 16 * 60)).toBe(false)
-    expect(showSignalBanner(s, '2026-12-17', 10 * 60)).toBe(false)
-    expect(showSignalBanner({ ...s, triggered: false }, '2026-12-16', 10 * 60)).toBe(false)
-    expect(showSignalBanner(null, '2026-12-16', 10 * 60)).toBe(false)
+    const big = toSignalRow({ ...row, signal: 'big_day_smaller', triggered: true })
+    expect(s.signal).toBe('quiet_overnight') // rows from before the signal column mattered
+    expect(bannerSignals([s], '2026-12-16', 9 * 60 + 41)).toEqual([s])
+    expect(bannerSignals([s, big], '2026-12-16', 10 * 60).map(x => x.signal)).toEqual(['big_day_smaller', 'quiet_overnight'])
+    expect(bannerSignals([s], '2026-12-16', 16 * 60)).toEqual([])
+    expect(bannerSignals([s], '2026-12-17', 10 * 60)).toEqual([])
+    expect(bannerSignals([{ ...s, triggered: false }], '2026-12-16', 10 * 60)).toEqual([])
+    expect(bannerSignals([], '2026-12-16', 10 * 60)).toEqual([])
   })
 
   it('words the banner and signs it per day for dismissing', () => {
-    const b = bannerLines(row)
+    const b = bannerLines(toSignalRow({ ...row, triggered: true }))
     expect(b.summary).toContain('182 pts, 0.52× its 20-day average')
     expect(b.summary).toContain('78% of the time (83% in the last 12 months)')
     expect(b.summary).toContain('about 284 pts, against a 384 pt average')
-    expect(signalSignature(row)).toBe('quiet_overnight:2026-12-16')
+    const s = toSignalRow({ ...row, triggered: true })
+    expect(signalSignature([s])).toBe('2026-12-16:quiet_overnight')
+    // something else firing later that day changes the signature, so the banner comes back
+    expect(signalSignature([s, toSignalRow({ ...row, signal: 'trend_from_open', triggered: true })]))
+      .toBe('2026-12-16:quiet_overnight,trend_from_open')
+    expect(signalSignature([])).toBe('')
   })
 
   it('reads the New York clock', () => {

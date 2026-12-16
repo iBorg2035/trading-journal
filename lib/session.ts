@@ -1,7 +1,7 @@
 import { cache } from 'react'
 import { loadPlanRules, limitsFor } from './planRules'
 import { loadMarketCalendarShared } from './marketCalendarLoad'
-import { loadTodaySignalShared } from './marketSignals'
+import { loadTodaySignalsShared } from './marketSignals'
 import { createClient } from './supabase/server'
 import { sessionUser } from './supabase/sessionUser'
 import { accountContext, isCombined } from './accounts'
@@ -30,9 +30,9 @@ export const getPlanRules = cache(async (userId: string) => loadPlanRules(await 
 // across requests for 10 minutes (lib/marketCalendarLoad).
 export const getMarketCalendar = cache(async () => loadMarketCalendarShared(await getServerSupabase()))
 
-// Today's market signal (quiet overnight) for the layout's banner. Shared across
-// requests for 2 minutes (lib/marketSignals).
-export const getTodaySignal = cache(async () => loadTodaySignalShared(await getServerSupabase()))
+// Today's market signals (every setup the morning check decided) for the banner,
+// Stats and Settings. Shared across requests for 2 minutes (lib/marketSignals).
+export const getTodaySignals = cache(async () => loadTodaySignalsShared(await getServerSupabase()))
 
 // The plan rules plus the limits of the accounts in view (every account in the
 // combined views, whose trades span them all) — what checkRules needs.

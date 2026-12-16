@@ -194,7 +194,7 @@ export function dayLabel(ymd: string): string {
 }
 
 // The sentences shared by the email and the web banner.
-export function quietLines(row: SignalRow): { headline: string; facts: string[]; advice: string } {
+export function quietLines(row: SignalRow): AlertLines {
   const s = QUIET_STATS
   const facts = [
     `The overnight range (18:00–9:29 ET) was ${pts(row.value)}, ${row.ratio.toFixed(2)}× its 20-day average of ${pts(row.baseline)}.`,
@@ -212,22 +212,29 @@ export function quietLines(row: SignalRow): { headline: string; facts: string[];
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
+export interface AlertLines { headline: string; facts: string[]; advice: string }
+
 export function buildEmail(row: SignalRow, appUrl: string, test = false): { subject: string; text: string; html: string } {
-  const { headline, facts, advice } = quietLines(row)
+  return buildAlertEmail(quietLines(row), row.trading_day, appUrl, test)
+}
+
+// Any setup's alert email (setups.ts writes the lines).
+export function buildAlertEmail(lines: AlertLines, day: string, appUrl: string, test = false): { subject: string; text: string; html: string } {
+  const { headline, facts, advice } = lines
   const tag = test ? '[TEST] ' : ''
-  const subject = `${tag}${headline} (${dayLabel(row.trading_day)})`
+  const subject = `${tag}${headline} (${dayLabel(day)})`
   const footer = test
     ? 'This is a test you sent from the journal\'s Settings. The numbers are from the most recent quiet day.'
     : 'You get this because signal emails are on in the journal\'s Settings.'
   const text = [
-    `${tag}${headline}, ${dayLabel(row.trading_day)}`, '',
+    `${tag}${headline}, ${dayLabel(day)}`, '',
     ...facts.flatMap(f => [f, '']),
     `How to use it: ${advice}`, '',
     `Open the journal: ${appUrl}`, '',
     footer,
   ].join('\n')
   const html = `<div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;color:#111;max-width:560px">
-<h2 style="font-size:17px;margin:0 0 12px">${esc(tag + headline)}, ${esc(dayLabel(row.trading_day))}</h2>
+<h2 style="font-size:17px;margin:0 0 12px">${esc(tag + headline)}, ${esc(dayLabel(day))}</h2>
 ${facts.map(f => `<p style="margin:0 0 10px">${esc(f)}</p>`).join('\n')}
 <p style="margin:0 0 10px"><b>How to use it:</b> ${esc(advice)}</p>
 <p style="margin:16px 0"><a href="${esc(appUrl)}" style="color:#2563eb">Open the journal</a></p>
@@ -258,8 +265,20 @@ const icsUtc = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3
 export function buildInvite(opts: {
   row: SignalRow; organizer: string; attendee: string; appUrl: string; now: Date; test?: boolean
 }): string {
-  const { row, organizer, attendee, appUrl, now, test } = opts
-  const { facts, advice } = quietLines(row)
+  const { row, ...rest } = opts
+  return buildAlertInvite({
+    ...rest, uid: 'quiet-overnight', day: row.trading_day, lines: quietLines(row),
+    summary: 'MNQ quiet overnight: smaller day likely', start: [9, 30], end: [16, 0],
+  })
+}
+
+// Any setup's calendar invite, from `start` to `end` (ET wall clock) on `day`.
+export function buildAlertInvite(opts: {
+  uid: string; day: string; lines: AlertLines; summary: string; start: [number, number]; end: [number, number]
+  organizer: string; attendee: string; appUrl: string; now: Date; test?: boolean
+}): string {
+  const { uid, day, summary, start, end, organizer, attendee, appUrl, now, test } = opts
+  const { facts, advice } = opts.lines
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -267,11 +286,11 @@ export function buildInvite(opts: {
     'CALSCALE:GREGORIAN',
     'METHOD:REQUEST',
     'BEGIN:VEVENT',
-    `UID:quiet-overnight-${row.trading_day}${test ? `-test-${now.getTime()}` : ''}@trading-journal`,
+    `UID:${uid}-${day}${test ? `-test-${now.getTime()}` : ''}@trading-journal`,
     `DTSTAMP:${icsUtc(now)}`,
-    `DTSTART:${icsUtc(etToUtc(row.trading_day, 9, 30))}`,
-    `DTEND:${icsUtc(etToUtc(row.trading_day, 16, 0))}`,
-    `SUMMARY:${icsText(`${test ? '[TEST] ' : ''}MNQ quiet overnight: smaller day likely`)}`,
+    `DTSTART:${icsUtc(etToUtc(day, start[0], start[1]))}`,
+    `DTEND:${icsUtc(etToUtc(day, end[0], end[1]))}`,
+    `SUMMARY:${icsText(`${test ? '[TEST] ' : ''}${summary}`)}`,
     `DESCRIPTION:${icsText([...facts, `How to use it: ${advice}`, appUrl].join('\n\n'))}`,
     `URL:${appUrl}`,
     `ORGANIZER;CN=Trading Journal:mailto:${organizer}`,

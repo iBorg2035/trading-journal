@@ -6,8 +6,11 @@ import {
   MNQ_FINDINGS, filterFindings, sortFindings, knownLabel, WHEN_LABEL,
   type Basis, type When, type FindingSort, type Finding, type FindingPeriod,
 } from '@/lib/findings'
-import type { SignalStatus } from '@/lib/marketSignals'
+import type { SetupStatus } from '@/lib/marketSignals'
 import { Segmented } from './StatsClient'
+
+// Today's market-signal checks (lib/marketSignals), for the findings that are live alerts.
+export interface LiveSignals { summary: string; statuses: SetupStatus[] }
 
 const card = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
 const muted = { color: 'var(--text-muted)' }
@@ -83,7 +86,7 @@ function MiniPct({ label, p, hit }: { label: string; p: FindingPeriod; hit: bool
   )
 }
 
-function FindingCard({ f, live, open, onToggle }: { f: Finding; live: SignalStatus; open: boolean; onToggle: () => void }) {
+function FindingCard({ f, status, open, onToggle }: { f: Finding; status?: SetupStatus; open: boolean; onToggle: () => void }) {
   const hit = f.status === 'hit'
   return (
     <div className="rounded-xl" style={{ ...card, ...(hit ? { borderLeft: '3px solid var(--green)' } : {}) }}>
@@ -93,7 +96,7 @@ function FindingCard({ f, live, open, onToggle }: { f: Finding; live: SignalStat
           <div className="flex flex-wrap items-center gap-2 mb-1">
             {hit ? <Badge color="var(--green)" solid>Hit {f.hit}</Badge> : <Badge color="var(--text-muted)">Miss</Badge>}
             <span className="text-xs" style={muted}>{knownLabel(f.known)}</span>
-            {f.live && <Badge color={LIVE}><Radio size={11} className="inline -mt-0.5 mr-1" />Live alert</Badge>}
+            {status && <Badge color={LIVE} solid={status.state === 'fired'}><Radio size={11} className="inline -mt-0.5 mr-1" />{status.state === 'fired' ? 'Fired today' : 'Live alert'}</Badge>}
           </div>
           <p className="font-semibold">{f.title}</p>
         </div>
@@ -115,9 +118,9 @@ function FindingCard({ f, live, open, onToggle }: { f: Finding; live: SignalStat
           {hit && f.use && <p className="text-sm mt-3"><span className="font-semibold">How to use it:</span> {f.use}</p>}
           {!hit && f.reason && <p className="text-sm mt-3"><span className="font-semibold">Why it missed:</span> {f.reason}</p>}
           {f.caveat && <p className="text-xs mt-2" style={muted}>{f.caveat}</p>}
-          {f.live && (
+          {status && (
             <p className="text-xs mt-3 rounded-lg px-3 py-2" style={{ background: 'rgba(167,139,250,0.10)', color: 'var(--text)' }}>
-              {live.text}
+              <b>Live alert, checked {status.meta.when}.</b> {status.text}
             </p>
           )}
           {f.script && <p className="text-xs mt-3" style={muted}>Script: {f.script} (back testing MNQ project)</p>}
@@ -127,7 +130,7 @@ function FindingCard({ f, live, open, onToggle }: { f: Finding; live: SignalStat
   )
 }
 
-export default function FindingsView({ liveStatus }: { liveStatus: SignalStatus }) {
+export default function FindingsView({ live }: { live: LiveSignals }) {
   const data = MNQ_FINDINGS
   const [minPct, setMinPct] = useState<(typeof MIN_OPTIONS)[number]>('75')
   const [basis, setBasis] = useState<Basis>('both')
@@ -155,8 +158,7 @@ export default function FindingsView({ liveStatus }: { liveStatus: SignalStatus 
         <div className="flex items-start gap-2 text-xs mt-3 rounded-lg px-3 py-2" style={{ background: 'rgba(167,139,250,0.10)' }}>
           <Radio size={14} style={{ color: LIVE }} className="shrink-0 mt-0.5" />
           <span>
-            <span className="font-semibold">Live alert:</span> Hit 1 (quiet overnight) is checked every weekday at about 9:40 ET.
-            {' '}{liveStatus.text}
+            <span className="font-semibold">Live alerts:</span> the {live.statuses.length} hits that can be known by 11:00 ET are watched for every morning. {live.summary}
           </span>
         </div>
       </div>
@@ -193,7 +195,7 @@ export default function FindingsView({ liveStatus }: { liveStatus: SignalStatus 
 
       {shown.length === 0
         ? <p className="text-sm rounded-xl p-6" style={{ ...card, ...muted }}>Nothing at this win rate. Lower the filter or include misses.</p>
-        : shown.map(f => <FindingCard key={f.id} f={f} live={liveStatus} open={openIds.has(f.id)} onToggle={() => toggle(f.id)} />)}
+        : shown.map(f => <FindingCard key={f.id} f={f} status={live.statuses.find(s => s.meta.findingId === f.id)} open={openIds.has(f.id)} onToggle={() => toggle(f.id)} />)}
 
       <div className="text-xs space-y-1" style={muted}>
         <p className="font-semibold">How these are counted</p>

@@ -9,7 +9,7 @@ import MarketSignalAlert from '@/components/MarketSignalAlert'
 import StaleJournalAlert from '@/components/StaleJournalAlert'
 import InactiveAccountAlert from '@/components/InactiveAccountAlert'
 import { isCombined } from '@/lib/accounts'
-import { getServerSupabase, getUser, getAccountContext, getRiskInputs, getPlanRules, getMarketCalendar, getTodaySignal } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getRiskInputs, getPlanRules, getMarketCalendar, getTodaySignals } from '@/lib/session'
 
 // Only the auth check is awaited here, so the redirect stays a real HTTP redirect and
 // the shell (sidebar frame + loading.tsx placeholder) is sent right after it. The
@@ -53,13 +53,13 @@ async function AppAlerts({ userId }: { userId: string }) {
   // Doesn't depend on accounts — start it now so it overlaps the account/risk loads.
   const marketCapture = loadMarketCapture(supabase)
   const calendarP = getMarketCalendar()
-  const signalP = getTodaySignal()
+  const signalP = getTodaySignals()
   const { accounts, selection } = await getAccountContext(userId)
   // Risk warnings cover EVERY active account, whichever one is selected — a limit
   // about to break on the eval matters even while you're looking at the PA.
   const active = accounts.filter(a => a.status === 'active')
   const risk = await Promise.all(active.map(a => getRiskInputs(a.id)))
-  const [{ calendar, health }, signal] = await Promise.all([calendarP, signalP])
+  const [{ calendar, health }, signals] = await Promise.all([calendarP, signalP])
   const viewing = isCombined(selection) ? null : accounts.find(a => a.id === selection)
   return (
     <>
@@ -70,7 +70,7 @@ async function AppAlerts({ userId }: { userId: string }) {
       <MarketDataAlert status={marketCapture} />
       <ExpiryAlert accounts={accounts} />
       <RiskAlert accounts={risk} showNames={active.length > 1} />
-      <MarketSignalAlert signal={signal} />
+      <MarketSignalAlert signals={signals} />
       <MarketCalendarAlert calendar={calendar} health={health} />
       {/* Reuses the risk inputs already loaded above — no extra queries. */}
       <StaleJournalAlert accounts={risk.map(r => ({ id: r.account.id, name: r.account.name, trades: r.trades }))} />
