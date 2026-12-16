@@ -19,16 +19,18 @@ export const SIGNAL_COOKIE = 'tj_signal_ok'
 
 export interface TodaySignal extends SignalRow {
   triggered: boolean
+  checkedAt?: string // when the morning check saved it (ISO)
 }
 
 const num = (v: unknown) => (typeof v === 'number' ? v : Number(v))
 
 // Postgres numerics come back as strings or numbers depending on the driver path.
-export function toSignalRow(r: { trading_day: string; triggered: boolean; value: unknown; baseline: unknown; ratio: unknown; detail: unknown }): TodaySignal {
+export function toSignalRow(r: { trading_day: string; triggered: boolean; value: unknown; baseline: unknown; ratio: unknown; detail: unknown; created_at?: string }): TodaySignal {
   const d = (r.detail ?? {}) as { rthAvg?: unknown; typicalRange?: unknown }
   return {
     trading_day: r.trading_day,
     triggered: r.triggered,
+    ...(r.created_at ? { checkedAt: r.created_at } : {}),
     value: num(r.value),
     baseline: num(r.baseline),
     ratio: num(r.ratio),
@@ -43,7 +45,7 @@ export function toSignalRow(r: { trading_day: string; triggered: boolean; value:
 // migration runs).
 export async function loadTodaySignal(supabase: SupabaseClient): Promise<TodaySignal | null> {
   const { data, error } = await supabase.from('market_signals')
-    .select('trading_day, triggered, value, baseline, ratio, detail')
+    .select('trading_day, triggered, value, baseline, ratio, detail, created_at')
     .eq('signal', 'quiet_overnight').eq('trading_day', etCalendarDate()).maybeSingle()
   if (error || !data) return null
   return toSignalRow(data)
@@ -89,4 +91,31 @@ export function bannerLines(s: SignalRow): { headline: string; summary: string; 
     summary: `The overnight range was ${Math.round(s.value)} pts, ${s.ratio.toFixed(2)}× its 20-day average. On days like this the session stayed under its average range ${Math.round(st.allPct)}% of the time (${Math.round(st.recentPct)}% in the last 12 months).${typical}`,
     advice: quietLines(s).advice,
   }
+}
+
+export interface SignalStatus {
+  tone: 'quiet' | 'normal' | 'waiting' | 'none'
+  text: string
+}
+
+const etClock = (iso: string) =>
+  new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })
+
+// What today's morning check decided, in words, for the Stats and Settings pages. The
+// banner only shows on quiet days, so this is where a normal day's result is visible.
+export function signalStatus(s: TodaySignal | null, now: Date = new Date()): SignalStatus {
+  const today = etCalendarDate(now)
+  const mins = etMinutesNow(now)
+  const dow = new Date(`${today}T12:00:00Z`).getUTCDay()
+  if (s && s.trading_day === today) {
+    const at = s.checkedAt ? ` at ${etClock(s.checkedAt)} ET` : ''
+    if (s.triggered) {
+      return { tone: 'quiet', text: `Today's check${at}: quiet overnight, ${Math.round(s.value)} pts = ${s.ratio.toFixed(2)}× its 20-day average. The banner is up until 16:00 and opted-in emails went out.` }
+    }
+    return { tone: 'normal', text: `Today's check${at}: normal overnight, ${Math.round(s.value)} pts = ${s.ratio.toFixed(2)}× its 20-day average (quiet needs ${QUIET_RATIO}× or less). No banner or email today.` }
+  }
+  if (dow === 0 || dow === 6) return { tone: 'none', text: 'No check on weekends. The next one is Monday at about 9:40 ET.' }
+  if (mins < 9 * 60 + 40) return { tone: 'waiting', text: "Today's check runs at about 9:40 ET, once the overnight range up to 9:29 is in." }
+  if (mins <= 10 * 60 + 30) return { tone: 'waiting', text: "Today's check is running (9:40–10:30 ET), waiting for the 9:29 bar." }
+  return { tone: 'none', text: 'No check recorded today (market holiday or missing data).' }
 }

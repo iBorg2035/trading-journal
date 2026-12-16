@@ -9,10 +9,11 @@ const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--borde
 
 // Market signal emails (supabase/functions/market-signals). Off until switched on here;
 // the email carries a calendar invite, so the day also lands in your calendar app.
-export default function SignalAlertSettings({ userId, email, initialOn, ready }: {
+export default function SignalAlertSettings({ userId, email, initialOn, ready, today }: {
   userId: string
   email: string
   initialOn: boolean
+  today: string // what today's check decided (lib/marketSignals signalStatus)
   ready: boolean // false until the market_signals migration has run
 }) {
   const supabase = createClient()
@@ -59,6 +60,7 @@ export default function SignalAlertSettings({ userId, email, initialOn, ready }:
         {' '}{Math.round(QUIET_STATS.allPct)}% of the time ({Math.round(QUIET_STATS.recentPct)}% in the last 12 months).
         When it fires, a banner shows here until the close and the day is marked <i>Quiet</i> on the Calendar.
       </p>
+      <p className="text-xs mb-4 rounded-lg px-3 py-2" style={{ background: 'rgba(167,139,250,0.10)', color: 'var(--text)' }}>{today}</p>
       {!ready ? (
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Signal alerts need the market-signals database update first.</p>
       ) : (

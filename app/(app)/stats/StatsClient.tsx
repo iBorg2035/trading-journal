@@ -63,7 +63,7 @@ function Tile({ label, value, sub, tone }: { label: string; value: string; sub: 
   )
 }
 
-function Segmented<T extends string>({ value, options, onChange, label }: {
+export function Segmented<T extends string>({ value, options, onChange, label }: {
   value: T; options: { id: T; label: string }[]; onChange: (v: T) => void; label: string
 }) {
   return (
