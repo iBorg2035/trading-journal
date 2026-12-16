@@ -224,7 +224,7 @@ export function buildAlertEmail(lines: AlertLines, day: string, appUrl: string, 
   const tag = test ? '[TEST] ' : ''
   const subject = `${tag}${headline} (${dayLabel(day)})`
   const footer = test
-    ? 'This is a test you sent from the journal\'s Settings. The numbers are from the most recent quiet day.'
+    ? 'This is a test you sent from the journal\'s Settings. The numbers are from the most recent signal that fired.'
     : 'You get this because signal emails are on in the journal\'s Settings.'
   const text = [
     `${tag}${headline}, ${dayLabel(day)}`, '',
