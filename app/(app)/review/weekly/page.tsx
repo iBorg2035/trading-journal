@@ -3,7 +3,7 @@ import { newsOnly } from '@/lib/marketCalendar'
 import { checkRules, summarizeBreaks, describeRules } from '@/lib/planRules'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
-import { collapseCopies } from '@/lib/copies'
+import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { serverCurrentTradingDate, shiftDateISO, tradingDate } from '@/lib/risk'
 import { isISODate, mondayOf } from '@/lib/weekly'
@@ -71,8 +71,9 @@ export default async function WeeklyReviewPage({ searchParams }: { searchParams:
     ...('sequence_key' in t ? { sequence_key: (t as { sequence_key: string }).sequence_key } : {}),
   })
   const inRange = (t: Trade, from: string, to: string) => { const d = tradingDate(t.date, t.time); return d >= from && d <= to }
-  // 'lead' view: copy-traded fills on other accounts counted once (lib/copies).
-  const trades = (selection === 'lead' ? collapseCopies((raw ?? []) as Trade[]) : (raw ?? []) as Trade[])
+  // Split fills joined into positions; in the 'lead' view copy-traded fills on other
+  // accounts counted once (lib/splitFills statsTrades).
+  const trades = statsTrades((raw ?? []) as Trade[], selection)
   const thisWeek = trades.filter(t => inRange(t, week, weekEnd))
   // Rule checks need whole trading days, which every week here is made of.
   const rulesText = describeRules(ruleCheck.rules, ruleCheck.limits)

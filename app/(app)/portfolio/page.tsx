@@ -2,6 +2,7 @@ import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import PortfolioClient from './PortfolioClient'
+import { combineSplitFills } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function PortfolioPage() {
@@ -27,7 +28,7 @@ export default async function PortfolioPage() {
     <>
       <Header title="Portfolio" />
       <div className="flex-1 overflow-y-auto p-4 lg:p-8">
-        <PortfolioClient trades={trades ?? []} />
+        <PortfolioClient trades={combineSplitFills(trades ?? [])} />
       </div>
     </>
   )

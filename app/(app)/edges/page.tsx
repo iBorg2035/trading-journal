@@ -2,7 +2,7 @@ import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import EdgesClient from './EdgesClient'
-import { collapseCopies } from '@/lib/copies'
+import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 
 // What each edge has actually done for you, from the trades you tagged. The
@@ -19,7 +19,7 @@ export default async function EdgesPage() {
   // cap trims old history, with 'id' as the unique tiebreaker paging needs.
   const { data: trades, error } = await fetchAll((from, to) => supabase
     .from('trades')
-    .select('edges, net_pnl, date, time, symbol, side, entry_price, account_id')
+    .select('edges, net_pnl, date, time, symbol, side, entry_price, account_id, created_at')
     .eq('user_id', user!.id).match(accountMatch(selection))
     .not('net_pnl', 'is', null)
     .order('date', { ascending: false })
@@ -35,7 +35,7 @@ export default async function EdgesPage() {
             Could not load your trades: {error.message}
           </div>
         )}
-        <EdgesClient trades={selection === 'lead' ? collapseCopies(trades) : trades} />
+        <EdgesClient trades={statsTrades(trades, selection)} />
       </div>
     </>
   )

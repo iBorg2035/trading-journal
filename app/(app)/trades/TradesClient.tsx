@@ -16,7 +16,8 @@ import { MISTAKES, mistakeLabel, isReviewed, REVIEW_MIGRATION, SUGGESTION_REASON
 import { suggestMistakes } from '@/lib/behavior'
 import { createClient } from '@/lib/supabase/client'
 import RuleBreaksCard from '@/components/RuleBreaksCard'
-import { RULE_KEYS, RULE_LABEL, checkRules, summarizeBreaks, describeRules, matchesRuleFilter, parseRuleFilter, type RuleCheck, type RuleFilter } from '@/lib/planRules'
+import { RULE_KEYS, RULE_LABEL, checkRules, summarizeBreaks, describeRules, matchesRuleFilter, parseRuleFilter, type RuleBreak, type RuleCheck, type RuleFilter } from '@/lib/planRules'
+import { indexSplitFills, spreadToFills } from '@/lib/splitFills'
 
 export default function TradesClient({ trades, initialFrom = '', initialTo = '', accountNames, ruleCheck, initialRule = '' }: {
   trades: Trade[], initialFrom?: string, initialTo?: string, accountNames?: Record<string, string>
@@ -59,9 +60,21 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
   const anyFilter = period !== null || symbol !== '' || assetType !== 'All' || side !== 'All' || fromDate !== '' || toDate !== ''
     || strategy !== '' || tag !== '' || session !== '' || search !== '' || mistake !== '' || review !== '' || rating !== '' || rule !== ''
 
+  // Split fills (lib/splitFills): the list shows every saved row, but rule checks and
+  // suggestions count a position saved as several rows once, then show the result on
+  // each of its rows.
+  const { positions, positionOf } = useMemo(() => indexSplitFills(trades), [trades])
   // Rule checks run on EVERY loaded trade (a day's count, loss streak and running
   // P&L don't depend on filters); the card and the Rules filter read the result.
-  const breaks = useMemo(() => checkRules(trades, ruleCheck?.rules ?? null, ruleCheck?.limits ?? {}), [trades, ruleCheck])
+  const positionBreaks = useMemo(() => checkRules(positions, ruleCheck?.rules ?? null, ruleCheck?.limits ?? {}), [positions, ruleCheck])
+  const breaks = useMemo(() => {
+    const byRow = new Map<Trade, RuleBreak[]>()
+    for (const t of trades) {
+      const found = positionBreaks.get(positionOf.get(t)!)
+      if (found) byRow.set(t, found)
+    }
+    return byRow
+  }, [trades, positionOf, positionBreaks])
   const rulesText = useMemo(() => (ruleCheck ? describeRules(ruleCheck.rules, ruleCheck.limits) : []), [ruleCheck])
 
   // Every filter but Rules — the rule-breaks card summarizes this, so it stays put
@@ -85,11 +98,15 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
     () => (rule ? unruled.filter(t => matchesRuleFilter(breaks.get(t), t.net_pnl != null, rule)) : unruled),
     [unruled, rule, breaks],
   )
-  const ruleSummary = useMemo(() => summarizeBreaks(unruled, breaks), [unruled, breaks])
+  // Counted per position, like the rule checks: a split fill's rows are one trade.
+  const ruleSummary = useMemo(
+    () => summarizeBreaks([...new Set(unruled.map(t => positionOf.get(t)!))], positionBreaks),
+    [unruled, positionOf, positionBreaks],
+  )
 
   // Suggestions use EVERY loaded trade (a day's sequence doesn't depend on filters);
   // the bulk action only touches the trades shown that haven't been reviewed yet.
-  const suggestions = useMemo(() => suggestMistakes(trades), [trades])
+  const suggestions = useMemo(() => spreadToFills(suggestMistakes(positions), positions), [positions])
   // The review columns come from a migration; select('*') rows lack them until it runs.
   const reviewColumns = trades.length === 0 || 'mistakes' in trades[0]
   const autoTagTargets = useMemo(
@@ -480,12 +497,17 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
                 const win = pnl > 0
                 const be = pnl === 0
                 const broke = breaks.get(t)
+                const pieces = (positionOf.get(t)?.fill_ids.length ?? 0) + 1
                 return (
                   <tr key={t.id} style={{ borderBottom: '1px solid var(--border)', cursor: 'pointer' }} className="hover:opacity-80" onClick={() => setEditTrade(t)}>
                     <td className="px-4 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>{t.date}</td>
                     {accountNames && <td className="px-4 py-3 text-xs whitespace-nowrap" style={{ color: t.account_id ? 'var(--text-muted)' : '#facc15' }}>{t.account_id ? accountNames[t.account_id] ?? '—' : 'unassigned'}</td>}
                     <td className="px-4 py-3 text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
                       {t.time ? `${t.time.slice(0, 5)}${t.exit_time ? `→${t.exit_time.slice(0, 5)}` : ''}` : '—'}
+                      {pieces > 1 && (
+                        <span className="ml-1 whitespace-nowrap" style={{ color: '#60a5fa' }}
+                          title={`One position saved as ${pieces} trades (split fills). Stats and rule checks count it once.`}>· split</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 font-semibold">{t.symbol}</td>
                     <td className="px-4 py-3 capitalize text-xs" style={{ color: 'var(--text-muted)' }}>{t.asset_type}</td>

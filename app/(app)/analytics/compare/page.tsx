@@ -1,7 +1,7 @@
 import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
-import { collapseCopies } from '@/lib/copies'
+import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { serverCurrentTradingDate } from '@/lib/risk'
 import CompareClient, { type CompareRow } from './CompareClient'
@@ -15,7 +15,7 @@ export default async function ComparePage() {
 
   const { data } = await fetchAll((from, to) => supabase
     .from('trades')
-    .select('date, time, net_pnl, gross_pnl, fees, side, symbol, session, account_id, entry_price')
+    .select('date, time, net_pnl, gross_pnl, fees, side, symbol, session, account_id, entry_price, created_at')
     .eq('user_id', user!.id).match(accountMatch(selection))
     .not('net_pnl', 'is', null)
     .order('date', { ascending: false })
@@ -24,7 +24,7 @@ export default async function ComparePage() {
     .order('id')
     .range(from, to), 5000)
   const rows = (data ?? []) as CompareRow[]
-  const trades = selection === 'lead' ? collapseCopies(rows) : rows
+  const trades = statsTrades(rows, selection)
 
   return (
     <>

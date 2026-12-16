@@ -3,7 +3,7 @@ import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import { tradingDate, shiftDateISO } from '@/lib/risk'
 import ReviewClient from './ReviewClient'
-import { collapseCopies } from '@/lib/copies'
+import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { leakReport, leakTrend, type LeakOptions, type LeakTrade } from '@/lib/leaks'
 import MoneyLeaks from '@/components/MoneyLeaks'
@@ -60,7 +60,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     // leaks and the month-by-month trend. Newest first so the cap trims old history.
     fetchAll((rFrom, rTo) => supabase
       .from('trades')
-      .select('id, date, time, exit_time, net_pnl, account_id, session, symbol, side, entry_price')
+      .select('id, date, time, exit_time, net_pnl, account_id, session, symbol, side, entry_price, created_at')
       .eq('user_id', user!.id).match(accountMatch(selection))
       .not('net_pnl', 'is', null)
       .order('date', { ascending: false })
@@ -68,14 +68,15 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       .range(rFrom, rTo), 20000),
   ])
 
-  // 'lead' view: copy-traded fills on other accounts counted once (lib/copies).
-  const trades = (selection === 'lead' ? collapseCopies(rawTrades ?? []) : rawTrades ?? [])
+  // Split fills joined into positions; in the 'lead' view copy-traded fills on other
+  // accounts counted once (lib/splitFills statsTrades).
+  const trades = statsTrades(rawTrades ?? [], selection)
     .map(t => ({ ...t, date: tradingDate(t.date, t.time) }))
     .filter(t => t.date >= from && t.date <= to)
 
   // Where the money went: on the ORIGINAL dates (the habits are worked out per
   // trading day from date + time, so they must not see the re-dated copies above).
-  const leakTrades: LeakTrade[] = (selection === 'lead' ? collapseCopies(history ?? []) : history ?? [])
+  const leakTrades: LeakTrade[] = statsTrades(history ?? [], selection)
     .map(t => ({ ...t, net_pnl: Number(t.net_pnl) }))
   const leakOpts: LeakOptions = {
     limits: ruleCheck.limits,
