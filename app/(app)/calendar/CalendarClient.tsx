@@ -34,9 +34,10 @@ function NotesMark() {
   )
 }
 
-function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick, calendar, noteDays }: {
+function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick, calendar, noteDays, quietDays }: {
   y: number; m: number; mini?: boolean
   noteDays: Set<string>
+  quietDays: Set<string>
   byDate: Record<string, { net: number; count: number }>
   todayStr: string
   onDayClick: (dateStr: string) => void
@@ -132,7 +133,7 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick, calendar,
                     </span>
                     {noteDays.has(dateStr) && <NotesMark />}
                   </div>
-                  <MarketBadges date={dateStr} calendar={calendar} />
+                  <MarketBadges date={dateStr} calendar={calendar} quiet={quietDays.has(dateStr)} />
                   {dayData && (
                     <div className="mt-auto">
                       <p className="text-xs font-semibold" style={{ color: isWin ? 'var(--green)' : isLoss ? 'var(--red)' : 'var(--text)' }}>{fmt(dayData.net)}</p>
@@ -159,11 +160,12 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick, calendar,
   )
 }
 
-// CME holiday / early close and FOMC-CPI-NFP markers for one day (lib/marketCalendar).
-function MarketBadges({ date, calendar }: { date: string; calendar: MarketCalendar }) {
+// CME holiday / early close and FOMC-CPI-NFP markers for one day (lib/marketCalendar),
+// plus "Quiet" on days the quiet-overnight signal fired (lib/marketSignals).
+function MarketBadges({ date, calendar, quiet }: { date: string; calendar: MarketCalendar; quiet: boolean }) {
   const holiday = holidayOn(date)
   const events = newsEventsOn(calendar, date)
-  if (!holiday && events.length === 0) return null
+  if (!holiday && events.length === 0 && !quiet) return null
   const badge = { fontSize: 10, lineHeight: '14px' }
   return (
     <div className="flex flex-wrap gap-1 mb-1">
@@ -179,13 +181,20 @@ function MarketBadges({ date, calendar }: { date: string; calendar: MarketCalend
           {e.kind}
         </span>
       ))}
+      {quiet && (
+        <span className="px-1.5 rounded" title="Quiet overnight: the overnight range was at most 0.6× its 20-day average, so a smaller day was likely"
+          style={{ ...badge, background: 'rgba(167,139,250,0.15)', color: '#a78bfa' }}>
+          Quiet
+        </span>
+      )}
     </div>
   )
 }
 
-export default function CalendarClient({ trades: rawTrades, today: initialToday, calendar, noteDays: noteDayList }: {
+export default function CalendarClient({ trades: rawTrades, today: initialToday, calendar, noteDays: noteDayList, quietDays: quietDayList }: {
   trades: DayTrade[]; today: string
   noteDays: string[] // days with notebook notes or journal screenshots
+  quietDays: string[] // days the quiet-overnight signal fired (lib/marketSignals)
   calendar: MarketCalendar // FOMC / CPI / NFP days for the badges (loaded on the server)
 }) {
   // Bucket by TRADING day (18:00 ET rollover), like Dashboard/Trades/Analytics: a
@@ -207,6 +216,7 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday,
   const [view, setView] = useState<'year' | 'month' | 'week'>('month')
   const router = useRouter()
   const noteDays = useMemo(() => new Set(noteDayList), [noteDayList])
+  const quietDays = useMemo(() => new Set(quietDayList), [quietDayList])
 
   const byDate = useMemo(() => {
     const map: Record<string, { net: number; count: number }> = {}
@@ -359,7 +369,7 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday,
       </div>
 
       {/* Views */}
-      {view === 'month' && <MonthGrid y={year} m={month} byDate={byDate} todayStr={todayStr} onDayClick={goToDay} calendar={calendar} noteDays={noteDays} />}
+      {view === 'month' && <MonthGrid y={year} m={month} byDate={byDate} todayStr={todayStr} onDayClick={goToDay} calendar={calendar} noteDays={noteDays} quietDays={quietDays} />}
 
       {view === 'year' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -374,7 +384,7 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday,
                     <p className="text-xs font-semibold" style={{ color: mNet >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmt(mNet)}</p>
                   )}
                 </div>
-                <MonthGrid y={year} m={m} mini byDate={byDate} todayStr={todayStr} onDayClick={goToDay} calendar={calendar} noteDays={noteDays} />
+                <MonthGrid y={year} m={m} mini byDate={byDate} todayStr={todayStr} onDayClick={goToDay} calendar={calendar} noteDays={noteDays} quietDays={quietDays} />
               </div>
             )
           })}
