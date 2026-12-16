@@ -42,7 +42,7 @@ describe('formatting', () => {
 describe('MNQ stats data', () => {
   it('has both periods and every range hour', () => {
     expect(MNQ_STATS.periods.map(p => p.id)).toEqual(['12m', 'all'])
-    for (const p of MNQ_STATS.periods) expect(p.ranges.map(r => r.id)).toEqual(['0400', '0500', '0600', '0700', '0900', '0930'])
+    for (const p of MNQ_STATS.periods) expect(p.ranges.map(r => r.id)).toEqual(['0400', '0500', '0600', '0700', '0800', '0900', '0930'])
   })
   it('every claim points at a range that exists', () => {
     expect(MNQ_STATS.claims.length).toBeGreaterThan(0)
