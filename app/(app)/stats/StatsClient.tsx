@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import {
-  MNQ_STATS, closestCutoff, withinCI, byNextHour, clock, beforeOpen, pct, pts, perContract,
+  MNQ_STATS, checkClaim, byNextHour, clock, beforeOpen, pct, pts, perContract,
   type PeriodStats, type RangeStats,
 } from '@/lib/marketStats'
 
@@ -175,10 +175,7 @@ function Overview({ p, selected, onSelect }: { p: PeriodStats; selected: string;
 
 function RangeDetail({ r, pointValue, instrument }: { r: RangeStats; pointValue: number; instrument: string }) {
   const c = r.orb.counts
-  const claim = MNQ_STATS.claim
-  const showClaim = r.id === claim.rangeId
-  const near = closestCutoff(r.cutoffs, claim.value)
-  const holds = withinCI(r.orb.onlyOneCI, claim.value)
+  const claims = MNQ_STATS.claims.filter(x => x.rangeId === r.id)
   const h = r.hour
   const e = r.extension
   const byMonth = r.breakdown.by === 'month'
@@ -199,15 +196,19 @@ function RangeDetail({ r, pointValue, instrument }: { r: RangeStats; pointValue:
           <Tile label="Neither" value={pct(r.orb.neither)} sub={`${c.neither} days`} tone={TONE.neither} />
           <Tile label="At least one" value={pct(r.orb.atLeastOne)} sub={`${(r.days - c.neither).toLocaleString('en-US')} of ${r.days.toLocaleString('en-US')} days`} />
         </div>
-        {showClaim && (
-          <div className="rounded-xl p-4 text-sm" style={{ ...card, borderLeft: `3px solid ${holds ? 'var(--green)' : 'var(--red)'}` }}>
-            <p className="font-semibold">The “{claim.text} {claim.value}%” stat {holds ? 'holds up' : 'doesn’t hold through the close'}</p>
-            <p className="mt-1" style={muted}>
-              Through 16:00, only one side broke on {pct(r.orb.onlyOne)} of days (95% range {range(...r.orb.onlyOneCI)}%).
-              {!holds && ` The closest match is counting only until ${clock(near.time)}: ${pct(near.onlyOne)}.`}
-            </p>
-          </div>
-        )}
+        {claims.map(claim => {
+          const { measured, ci, holds, near } = checkClaim(r, claim)
+          const what = claim.measure === 'both' ? 'both sides' : 'only one side'
+          return (
+            <div key={claim.text} className="rounded-xl p-4 text-sm" style={{ ...card, borderLeft: `3px solid ${holds ? 'var(--green)' : 'var(--red)'}` }}>
+              <p className="font-semibold">The “{claim.text} {claim.value}%” stat {holds ? 'holds up' : 'doesn’t hold through the close'}</p>
+              <p className="mt-1" style={muted}>
+                Through 16:00, {what} broke on {pct(measured)} of days (95% range {range(...ci)}%).
+                {!holds && ` The closest match is counting only until ${clock(near.time)}: ${pct(near[claim.measure])}.`}
+              </p>
+            </div>
+          )
+        })}
         <div className="rounded-xl overflow-hidden" style={card}>
           <div className="px-6 pt-5 pb-3 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
             <h3 className="text-sm font-semibold">When you stop counting</h3>
@@ -304,7 +305,7 @@ function RangeDetail({ r, pointValue, instrument }: { r: RangeStats; pointValue:
 export default function StatsClient() {
   const s = MNQ_STATS
   const [periodId, setPeriodId] = useState(s.periods[0].id)
-  const [rangeId, setRangeId] = useState(s.claim.rangeId)
+  const [rangeId, setRangeId] = useState('0900')
   const p = s.periods.find(x => x.id === periodId) ?? s.periods[0]
   const r = p.ranges.find(x => x.id === rangeId) ?? p.ranges[p.ranges.length - 1]
 

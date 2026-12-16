@@ -9,11 +9,20 @@
     "window": "from the end of the hour to 16:00 ET",
     "days": "Weekdays with a full range hour, next hour and session. Holidays and half-days are left out."
   },
-  "claim": {
-    "value": 81.6,
-    "text": "one side broke",
-    "rangeId": "0900"
-  },
+  "claims": [
+    {
+      "rangeId": "0900",
+      "value": 81.6,
+      "text": "one side broke",
+      "measure": "onlyOne"
+    },
+    {
+      "rangeId": "0930",
+      "value": 2.4,
+      "text": "both sides broke",
+      "measure": "both"
+    }
+  ],
   "periods": [
     {
       "id": "12m",
@@ -45,6 +54,10 @@
             "onlyOneCI": [
               20.4,
               31.3
+            ],
+            "bothCI": [
+              68.7,
+              79.6
             ]
           },
           "cutoffs": [
@@ -324,6 +337,10 @@
             "onlyOneCI": [
               14.8,
               24.7
+            ],
+            "bothCI": [
+              75.3,
+              85.2
             ]
           },
           "cutoffs": [
@@ -603,6 +620,10 @@
             "onlyOneCI": [
               17.4,
               27.8
+            ],
+            "bothCI": [
+              72.2,
+              82.6
             ]
           },
           "cutoffs": [
@@ -882,6 +903,10 @@
             "onlyOneCI": [
               23.8,
               35.1
+            ],
+            "bothCI": [
+              64.5,
+              75.9
             ]
           },
           "cutoffs": [
@@ -1161,6 +1186,10 @@
             "onlyOneCI": [
               61.9,
               73.6
+            ],
+            "bothCI": [
+              24.1,
+              35.5
             ]
           },
           "cutoffs": [
@@ -1429,6 +1458,303 @@
               }
             ]
           }
+        },
+        {
+          "id": "0930",
+          "label": "9:30\u201310:30am",
+          "start": "09:30",
+          "end": "10:30",
+          "nextLabel": "10:30\u201311:30am",
+          "nextEnd": "11:30",
+          "days": 248,
+          "first": "2025-12-15",
+          "last": "2026-12-14",
+          "orb": {
+            "counts": {
+              "highOnly": 108,
+              "lowOnly": 88,
+              "both": 33,
+              "neither": 19
+            },
+            "onlyOne": 79.0,
+            "both": 13.3,
+            "neither": 7.7,
+            "atLeastOne": 92.3,
+            "onlyOneCI": [
+              74.0,
+              84.1
+            ],
+            "bothCI": [
+              9.1,
+              17.5
+            ]
+          },
+          "cutoffs": [
+            {
+              "time": "10:45",
+              "onlyOne": 44.0,
+              "both": 0.0,
+              "neither": 56.0,
+              "atLeastOne": 44.0
+            },
+            {
+              "time": "11:00",
+              "onlyOne": 58.5,
+              "both": 0.4,
+              "neither": 41.1,
+              "atLeastOne": 58.9
+            },
+            {
+              "time": "11:30",
+              "onlyOne": 71.8,
+              "both": 2.4,
+              "neither": 25.8,
+              "atLeastOne": 74.2
+            },
+            {
+              "time": "12:00",
+              "onlyOne": 76.2,
+              "both": 3.6,
+              "neither": 20.2,
+              "atLeastOne": 79.8
+            },
+            {
+              "time": "13:00",
+              "onlyOne": 78.6,
+              "both": 5.2,
+              "neither": 16.1,
+              "atLeastOne": 83.9
+            },
+            {
+              "time": "14:00",
+              "onlyOne": 80.2,
+              "both": 8.9,
+              "neither": 10.9,
+              "atLeastOne": 89.1
+            },
+            {
+              "time": "15:00",
+              "onlyOne": 80.6,
+              "both": 10.5,
+              "neither": 8.9,
+              "atLeastOne": 91.1
+            },
+            {
+              "time": "16:00",
+              "onlyOne": 79.0,
+              "both": 13.3,
+              "neither": 7.7,
+              "atLeastOne": 92.3
+            }
+          ],
+          "firstBreak": {
+            "days": 229,
+            "high": 55.0,
+            "low": 45.0,
+            "medianTime": "10:46",
+            "within15": 47.6,
+            "within30": 63.8,
+            "within60": 80.3
+          },
+          "secondSide": {
+            "days": 33,
+            "medianTime": "13:20",
+            "afterOpen": 100.0,
+            "after1300": 60.6
+          },
+          "hour": {
+            "avgPrice": 27784,
+            "net": {
+              "mean": 91.2,
+              "median": 76.2,
+              "p25": 32.7,
+              "p75": 119.4
+            },
+            "range": {
+              "mean": 183.1,
+              "median": 164.0,
+              "p25": 118.8,
+              "p75": 224.2
+            },
+            "orRange": {
+              "mean": 265.4,
+              "median": 223.8,
+              "p25": 181.4,
+              "p75": 318.8
+            },
+            "upPct": 57.7,
+            "signedMean": 6.6,
+            "rangeRatio": 0.67
+          },
+          "extension": {
+            "days": 178,
+            "mean": 81.1,
+            "median": 57.6,
+            "p25": 26.2,
+            "p75": 104.4,
+            "reach": [
+              {
+                "pts": 25,
+                "pct": 76.4
+              },
+              {
+                "pts": 50,
+                "pct": 56.7
+              },
+              {
+                "pts": 75,
+                "pct": 35.4
+              },
+              {
+                "pts": 100,
+                "pct": 28.1
+              }
+            ],
+            "high": {
+              "days": 101,
+              "mean": 64.1
+            },
+            "low": {
+              "days": 77,
+              "mean": 103.3
+            },
+            "rangeMultiple": 0.26
+          },
+          "breakdown": {
+            "by": "month",
+            "rows": [
+              {
+                "label": "2025-12",
+                "days": 11,
+                "onlyOne": 54.5,
+                "both": 18.2,
+                "neither": 27.3,
+                "rangeAvg": 178.7,
+                "netAvg": 66.1,
+                "nextRangeAvg": 128.0
+              },
+              {
+                "label": "2026-01",
+                "days": 20,
+                "onlyOne": 85.0,
+                "both": 5.0,
+                "neither": 10.0,
+                "rangeAvg": 205.9,
+                "netAvg": 49.0,
+                "nextRangeAvg": 128.8
+              },
+              {
+                "label": "2026-02",
+                "days": 19,
+                "onlyOne": 84.2,
+                "both": 10.5,
+                "neither": 5.3,
+                "rangeAvg": 311.3,
+                "netAvg": 93.1,
+                "nextRangeAvg": 188.8
+              },
+              {
+                "label": "2026-03",
+                "days": 21,
+                "onlyOne": 85.7,
+                "both": 14.3,
+                "neither": 0.0,
+                "rangeAvg": 219.7,
+                "netAvg": 79.4,
+                "nextRangeAvg": 172.8
+              },
+              {
+                "label": "2026-04",
+                "days": 21,
+                "onlyOne": 81.0,
+                "both": 19.0,
+                "neither": 0.0,
+                "rangeAvg": 180.8,
+                "netAvg": 75.1,
+                "nextRangeAvg": 147.7
+              },
+              {
+                "label": "2026-05",
+                "days": 20,
+                "onlyOne": 85.0,
+                "both": 15.0,
+                "neither": 0.0,
+                "rangeAvg": 233.0,
+                "netAvg": 85.9,
+                "nextRangeAvg": 161.3
+              },
+              {
+                "label": "2026-06",
+                "days": 21,
+                "onlyOne": 76.2,
+                "both": 14.3,
+                "neither": 9.5,
+                "rangeAvg": 355.4,
+                "netAvg": 144.6,
+                "nextRangeAvg": 261.8
+              },
+              {
+                "label": "2026-07",
+                "days": 22,
+                "onlyOne": 68.2,
+                "both": 27.3,
+                "neither": 4.5,
+                "rangeAvg": 330.2,
+                "netAvg": 111.0,
+                "nextRangeAvg": 228.2
+              },
+              {
+                "label": "2026-08",
+                "days": 21,
+                "onlyOne": 76.2,
+                "both": 9.5,
+                "neither": 14.3,
+                "rangeAvg": 237.3,
+                "netAvg": 70.7,
+                "nextRangeAvg": 133.5
+              },
+              {
+                "label": "2026-09",
+                "days": 21,
+                "onlyOne": 66.7,
+                "both": 23.8,
+                "neither": 9.5,
+                "rangeAvg": 194.8,
+                "netAvg": 68.7,
+                "nextRangeAvg": 137.3
+              },
+              {
+                "label": "2026-10",
+                "days": 22,
+                "onlyOne": 86.4,
+                "both": 4.5,
+                "neither": 9.1,
+                "rangeAvg": 223.4,
+                "netAvg": 89.1,
+                "nextRangeAvg": 170.1
+              },
+              {
+                "label": "2026-11",
+                "days": 19,
+                "onlyOne": 84.2,
+                "both": 5.3,
+                "neither": 10.5,
+                "rangeAvg": 451.9,
+                "netAvg": 130.3,
+                "nextRangeAvg": 301.5
+              },
+              {
+                "label": "2026-12",
+                "days": 10,
+                "onlyOne": 90.0,
+                "both": 0.0,
+                "neither": 10.0,
+                "rangeAvg": 344.4,
+                "netAvg": 134.6,
+                "nextRangeAvg": 221.0
+              }
+            ]
+          }
         }
       ]
     },
@@ -1462,6 +1788,10 @@
             "onlyOneCI": [
               20.8,
               25.2
+            ],
+            "bothCI": [
+              74.8,
+              79.2
             ]
           },
           "cutoffs": [
@@ -1671,6 +2001,10 @@
             "onlyOneCI": [
               15.7,
               19.7
+            ],
+            "bothCI": [
+              80.3,
+              84.3
             ]
           },
           "cutoffs": [
@@ -1880,6 +2214,10 @@
             "onlyOneCI": [
               17.6,
               21.7
+            ],
+            "bothCI": [
+              78.3,
+              82.4
             ]
           },
           "cutoffs": [
@@ -2089,6 +2427,10 @@
             "onlyOneCI": [
               21.1,
               25.5
+            ],
+            "bothCI": [
+              74.4,
+              78.9
             ]
           },
           "cutoffs": [
@@ -2298,6 +2640,10 @@
             "onlyOneCI": [
               62.5,
               67.5
+            ],
+            "bothCI": [
+              31.7,
+              36.7
             ]
           },
           "cutoffs": [
@@ -2493,6 +2839,233 @@
                 "rangeAvg": 223.7,
                 "netAvg": 115.0,
                 "nextRangeAvg": 220.1
+              }
+            ]
+          }
+        },
+        {
+          "id": "0930",
+          "label": "9:30\u201310:30am",
+          "start": "09:30",
+          "end": "10:30",
+          "nextLabel": "10:30\u201311:30am",
+          "nextEnd": "11:30",
+          "days": 1395,
+          "first": "2021-05-10",
+          "last": "2026-12-14",
+          "orb": {
+            "counts": {
+              "highOnly": 567,
+              "lowOnly": 497,
+              "both": 278,
+              "neither": 53
+            },
+            "onlyOne": 76.3,
+            "both": 19.9,
+            "neither": 3.8,
+            "atLeastOne": 96.2,
+            "onlyOneCI": [
+              74.0,
+              78.5
+            ],
+            "bothCI": [
+              17.8,
+              22.0
+            ]
+          },
+          "cutoffs": [
+            {
+              "time": "10:45",
+              "onlyOne": 49.2,
+              "both": 0.0,
+              "neither": 50.8,
+              "atLeastOne": 49.2
+            },
+            {
+              "time": "11:00",
+              "onlyOne": 62.1,
+              "both": 0.3,
+              "neither": 37.6,
+              "atLeastOne": 62.4
+            },
+            {
+              "time": "11:30",
+              "onlyOne": 73.8,
+              "both": 2.2,
+              "neither": 24.0,
+              "atLeastOne": 76.0
+            },
+            {
+              "time": "12:00",
+              "onlyOne": 79.1,
+              "both": 3.9,
+              "neither": 17.0,
+              "atLeastOne": 83.0
+            },
+            {
+              "time": "13:00",
+              "onlyOne": 81.1,
+              "both": 7.2,
+              "neither": 11.7,
+              "atLeastOne": 88.3
+            },
+            {
+              "time": "14:00",
+              "onlyOne": 80.8,
+              "both": 11.5,
+              "neither": 7.7,
+              "atLeastOne": 92.3
+            },
+            {
+              "time": "15:00",
+              "onlyOne": 78.0,
+              "both": 16.4,
+              "neither": 5.6,
+              "atLeastOne": 94.4
+            },
+            {
+              "time": "16:00",
+              "onlyOne": 76.3,
+              "both": 19.9,
+              "neither": 3.8,
+              "atLeastOne": 96.2
+            }
+          ],
+          "firstBreak": {
+            "days": 1342,
+            "high": 52.1,
+            "low": 47.9,
+            "medianTime": "10:43",
+            "within15": 51.1,
+            "within30": 64.8,
+            "within60": 79.0
+          },
+          "secondSide": {
+            "days": 278,
+            "medianTime": "13:33",
+            "afterOpen": 100.0,
+            "after1300": 64.0
+          },
+          "hour": {
+            "avgPrice": 18778,
+            "net": {
+              "mean": 58.7,
+              "median": 41.8,
+              "p25": 18.8,
+              "p75": 81.0
+            },
+            "range": {
+              "mean": 118.2,
+              "median": 99.8,
+              "p25": 70.2,
+              "p75": 145.0
+            },
+            "orRange": {
+              "mean": 168.2,
+              "median": 145.2,
+              "p25": 105.1,
+              "p75": 201.5
+            },
+            "upPct": 51.3,
+            "signedMean": -0.6,
+            "rangeRatio": 0.7
+          },
+          "extension": {
+            "days": 1029,
+            "mean": 51.4,
+            "median": 35.8,
+            "p25": 17.5,
+            "p75": 65.5,
+            "reach": [
+              {
+                "pts": 25,
+                "pct": 63.1
+              },
+              {
+                "pts": 50,
+                "pct": 36.8
+              },
+              {
+                "pts": 75,
+                "pct": 21.1
+              },
+              {
+                "pts": 100,
+                "pct": 13.0
+              }
+            ],
+            "high": {
+              "days": 542,
+              "mean": 43.7
+            },
+            "low": {
+              "days": 487,
+              "mean": 59.9
+            },
+            "rangeMultiple": 0.26
+          },
+          "breakdown": {
+            "by": "year",
+            "rows": [
+              {
+                "label": "2021",
+                "days": 164,
+                "onlyOne": 80.5,
+                "both": 15.2,
+                "neither": 4.3,
+                "rangeAvg": 110.7,
+                "netAvg": 38.2,
+                "nextRangeAvg": 76.4
+              },
+              {
+                "label": "2022",
+                "days": 250,
+                "onlyOne": 73.2,
+                "both": 23.6,
+                "neither": 3.2,
+                "rangeAvg": 171.4,
+                "netAvg": 64.0,
+                "nextRangeAvg": 123.0
+              },
+              {
+                "label": "2023",
+                "days": 248,
+                "onlyOne": 74.2,
+                "both": 22.2,
+                "neither": 3.6,
+                "rangeAvg": 113.5,
+                "netAvg": 43.9,
+                "nextRangeAvg": 83.6
+              },
+              {
+                "label": "2024",
+                "days": 249,
+                "onlyOne": 77.1,
+                "both": 21.3,
+                "neither": 1.6,
+                "rangeAvg": 140.3,
+                "netAvg": 46.7,
+                "nextRangeAvg": 100.4
+              },
+              {
+                "label": "2025",
+                "days": 247,
+                "onlyOne": 74.1,
+                "both": 22.3,
+                "neither": 3.6,
+                "rangeAvg": 189.1,
+                "netAvg": 61.8,
+                "nextRangeAvg": 129.0
+              },
+              {
+                "label": "2026",
+                "days": 237,
+                "onlyOne": 80.2,
+                "both": 13.1,
+                "neither": 6.8,
+                "rangeAvg": 269.4,
+                "netAvg": 92.4,
+                "nextRangeAvg": 185.7
               }
             ]
           }

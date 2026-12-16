@@ -1,13 +1,17 @@
 import { describe, it, expect } from 'vitest'
-import { MNQ_STATS, closestCutoff, withinCI, perContract, clock, beforeOpen, byNextHour } from '../marketStats'
+import { MNQ_STATS, closestCutoff, checkClaim, withinCI, perContract, clock, beforeOpen, byNextHour } from '../marketStats'
 
-const cut = (time: string, onlyOne: number) => ({ time, onlyOne, both: 0, neither: 0, atLeastOne: 0 })
+const cut = (time: string, onlyOne: number, both = 0) => ({ time, onlyOne, both, neither: 0, atLeastOne: 0 })
 
 describe('closestCutoff', () => {
   it('picks the window whose share is nearest the quoted one', () => {
     const rows = [cut('10:30', 74.2), cut('11:00', 80.2), cut('11:30', 79.4), cut('16:00', 67.7)]
     expect(closestCutoff(rows, 81.6).time).toBe('11:00')
     expect(closestCutoff(rows, 66).time).toBe('16:00')
+  })
+  it('can match on the both-sides share', () => {
+    const rows = [cut('11:00', 58.5, 0.4), cut('11:30', 71.8, 2.4), cut('16:00', 79, 13.3)]
+    expect(closestCutoff(rows, 2.4, 'both').time).toBe('11:30')
   })
 })
 
@@ -38,10 +42,21 @@ describe('formatting', () => {
 describe('MNQ stats data', () => {
   it('has both periods and every range hour', () => {
     expect(MNQ_STATS.periods.map(p => p.id)).toEqual(['12m', 'all'])
-    for (const p of MNQ_STATS.periods) expect(p.ranges.map(r => r.id)).toEqual(['0400', '0500', '0600', '0700', '0900'])
+    for (const p of MNQ_STATS.periods) expect(p.ranges.map(r => r.id)).toEqual(['0400', '0500', '0600', '0700', '0900', '0930'])
   })
-  it('the claim points at a range that exists', () => {
-    for (const p of MNQ_STATS.periods) expect(p.ranges.some(r => r.id === MNQ_STATS.claim.rangeId)).toBe(true)
+  it('every claim points at a range that exists', () => {
+    expect(MNQ_STATS.claims.length).toBeGreaterThan(0)
+    for (const p of MNQ_STATS.periods) for (const c of MNQ_STATS.claims) expect(p.ranges.some(r => r.id === c.rangeId)).toBe(true)
+  })
+  it('checks a claim against the matching share and its 95% range', () => {
+    const p = MNQ_STATS.periods[0]
+    for (const c of MNQ_STATS.claims) {
+      const r = p.ranges.find(x => x.id === c.rangeId)!
+      const res = checkClaim(r, c)
+      expect(res.measured).toBe(r.orb[c.measure])
+      expect(res.ci[0]).toBeLessThanOrEqual(res.measured)
+      expect(res.ci[1]).toBeGreaterThanOrEqual(res.measured)
+    }
   })
   for (const p of MNQ_STATS.periods) {
     for (const r of p.ranges) {
