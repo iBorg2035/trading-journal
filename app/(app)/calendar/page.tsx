@@ -1,5 +1,6 @@
 import { getServerSupabase, getUser, getAccountContext, getMarketCalendar } from '@/lib/session'
 import { newsOnly } from '@/lib/marketCalendar'
+import { loadQuietDaysShared } from '@/lib/marketSignals'
 import UpcomingMarketEvents from '@/components/UpcomingMarketEvents'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
@@ -11,7 +12,7 @@ import { noteDay } from '@/lib/notebook'
 export default async function CalendarPage() {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const [{ selection }, { calendar, health }] = await Promise.all([getAccountContext(user!.id), getMarketCalendar()])
+  const [{ selection }, { calendar, health }, quietDays] = await Promise.all([getAccountContext(user!.id), getMarketCalendar(), loadQuietDaysShared(supabase)])
 
   // Ordered newest-first: an UNORDERED limit lets Postgres return an arbitrary 5000
   // rows once the account outgrows the cap — random days would show wrong totals
@@ -45,7 +46,7 @@ export default async function CalendarPage() {
     <>
       <Header title="Calendar" />
       <div className="flex-1 overflow-y-auto p-4 lg:p-8">
-        <CalendarClient trades={selection === 'lead' ? collapseCopies(trades ?? []) : trades ?? []} today={today} calendar={newsOnly(calendar)} noteDays={noteDays} />
+        <CalendarClient trades={selection === 'lead' ? collapseCopies(trades ?? []) : trades ?? []} today={today} calendar={newsOnly(calendar)} noteDays={noteDays} quietDays={quietDays} />
         {/* High-impact releases and holidays ahead (below the P&L calendar). */}
         <div className="mt-6">
           <UpcomingMarketEvents calendar={calendar} health={health} today={today} />
