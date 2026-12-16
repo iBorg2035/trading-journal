@@ -1,15 +1,17 @@
 import { isCombined } from '@/lib/accounts'
 import Header from '@/components/Header'
-import { getUser, getAccountContext, getServerSupabase } from '@/lib/session'
+import { getUser, getAccountContext, getServerSupabase, getTodaySignal } from '@/lib/session'
+import { signalStatus } from '@/lib/marketSignals'
 import AccountsSettings, { isRetired } from './AccountsSettings'
 import SignalAlertSettings from './SignalAlertSettings'
 
 export default async function SettingsPage() {
   const user = await getUser()
   const supabase = await getServerSupabase()
-  const [{ accounts, selection }, pref] = await Promise.all([
+  const [{ accounts, selection }, pref, signal] = await Promise.all([
     getAccountContext(user!.id),
     supabase.from('signal_alert_prefs').select('email').eq('user_id', user!.id).maybeSingle(),
+    getTodaySignal(),
   ])
 
   return (
@@ -23,7 +25,7 @@ export default async function SettingsPage() {
           initialId={isCombined(selection) ? ((accounts.find(a => !isRetired(a.status)) ?? accounts[0])?.id ?? null) : selection}
         />
         <SignalAlertSettings userId={user!.id} email={user?.email ?? ''}
-          initialOn={pref.data?.email ?? false} ready={!pref.error} />
+          initialOn={pref.data?.email ?? false} ready={!pref.error} today={signalStatus(signal).text} />
       </div>
     </>
   )
