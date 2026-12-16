@@ -1,16 +1,16 @@
-// Morning check for market signals (first one: quiet overnight; the logic is in
-// ./signal.ts). pg_cron calls this every 5 minutes on weekday mornings
-// (supabase/migrations/20261216000000_market_signals.sql); outside 9:40-10:30 ET it
-// returns at once. Inside the window it decides today's signal once — as soon as
-// Yahoo's 10-minute-delayed bars reach 9:29 — saves it to market_signals (the web
-// banner and Calendar badges read that), and if it fired, emails everyone who turned
-// signal emails on in Settings (signal_alert_prefs), each with a calendar invite.
-// Each person is emailed once a day (signal_alert_sends), so later runs only pick up
-// someone who switched emails on after the first send.
+// Morning check for market signals: the stat hunt's hits that can be known by 11:00 ET
+// (./setups.ts; the quiet-overnight rules are in ./signal.ts). pg_cron calls this every
+// 15 minutes on weekdays (supabase/migrations/20261216000200_market_signals_all_setups.sql);
+// outside 5:00-11:00 ET it returns at once. Each run reads today's bars so far from
+// Yahoo (10 minutes behind) and the days before from market_days, then decides every
+// setup that can be decided by now and hasn't been. A decision (fired or not) is saved
+// once to market_signals: the web banner, Calendar badges and Stats read that. When
+// one fires, everyone who turned signal emails on in Settings (signal_alert_prefs) gets
+// an email with a calendar invite, once per setup per day (signal_alert_sends).
 //
 // Other ways in:
-//   POST {"date":"YYYY-MM-DD"} - recompute a past day from stored bars; returns the
-//                                numbers, writes and sends nothing.
+//   POST {"date":"YYYY-MM-DD"} - recompute a past day from stored bars as of 11:00 ET;
+//                                returns every setup's result, writes and sends nothing.
 //   POST {"test":true}         - signed-in users only (Settings' "Send a test email"):
 //                                emails the caller a sample alert. Once per 2 minutes.
 //
@@ -20,20 +20,19 @@
 //   APP_URL            optional; the journal's address for links
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { addDays, base64Utf8, buildAlertEmail, buildAlertInvite, etDate, etToUtc, type Bar } from './signal.ts'
 import {
-  addDays, baselines, base64Utf8, buildEmail, buildInvite, dayStats, etDate, etToUtc, evaluate,
-  inMorningWindow, overnightReady, type Bar, type SignalRow,
-} from './signal.ts'
+  dayDetail, evaluateSetups, inScanWindow, inviteSummary, notFiredText, setupLines, setupMeta, SETUP_IDS,
+  type SetupId, type SetupRow,
+} from './setups.ts'
 
 const SYMBOL = 'MNQ'
 const TICKER = 'MNQ=F'
-const SIGNAL = 'quiet_overnight'
 const APP_URL = Deno.env.get('APP_URL') ?? 'https://trading-journal-kappa-taupe.vercel.app'
+const ROW = 'trading_day, signal, triggered, value, baseline, ratio, detail'
 
-// Today's overnight session so far: 18:00 ET yesterday -> 9:30 ET today.
-async function fetchOvernight(day: string): Promise<Bar[]> {
-  const from = etToUtc(addDays(day, -1), 18, 0)
-  const to = etToUtc(day, 9, 30)
+// Yahoo's 1-minute bars from `from` to `to`.
+async function fetchBars(from: Date, to: Date): Promise<Bar[]> {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(TICKER)}` +
     `?interval=1m&period1=${Math.floor(from.getTime() / 1000)}&period2=${Math.floor(to.getTime() / 1000)}`
   const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } })
@@ -52,12 +51,25 @@ async function fetchOvernight(day: string): Promise<Bar[]> {
   return [...bars.values()].sort((a, b) => a[0] - b[0])
 }
 
-async function sendAlert(row: SignalRow, to: string, test: boolean): Promise<void> {
+// The weekday before `day` (holidays aren't known here; the setups use the last day
+// that actually had a session, so a holiday with no bars is passed over).
+function prevWeekday(day: string): string {
+  let d = addDays(day, -1)
+  while ([0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay())) d = addDays(d, -1)
+  return d
+}
+
+async function sendAlert(row: SetupRow, to: string, test: boolean): Promise<void> {
   const key = Deno.env.get('AGENTMAIL_API_KEY')
   const inbox = Deno.env.get('AGENTMAIL_INBOX')
   if (!key || !inbox) throw new Error('email is not set up (AGENTMAIL_API_KEY / AGENTMAIL_INBOX secrets)')
-  const { subject, text, html } = buildEmail(row, APP_URL, test)
-  const ics = buildInvite({ row, organizer: inbox, attendee: to, appUrl: APP_URL, now: new Date(), test })
+  const meta = setupMeta(row.signal)!
+  const lines = setupLines(row)
+  const { subject, text, html } = buildAlertEmail(lines, row.trading_day, APP_URL, test)
+  const ics = buildAlertInvite({
+    uid: row.signal.replace(/_/g, '-'), day: row.trading_day, lines, summary: inviteSummary(row),
+    start: meta.event[0], end: meta.event[1], organizer: inbox, attendee: to, appUrl: APP_URL, now: new Date(), test,
+  })
   const res = await fetch(`https://api.agentmail.to/v0/inboxes/${encodeURIComponent(inbox)}/messages/send`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
@@ -69,11 +81,11 @@ async function sendAlert(row: SignalRow, to: string, test: boolean): Promise<voi
   if (!res.ok) throw new Error(`AgentMail ${res.status}: ${(await res.text()).slice(0, 200)}`)
 }
 
-// Email today's fired signal to everyone opted in who hasn't had it yet.
-async function emailOptedIn(supabase: SupabaseClient, row: SignalRow) {
+// Email one fired signal to everyone opted in who hasn't had it yet today.
+async function emailOptedIn(supabase: SupabaseClient, row: SetupRow) {
   const [{ data: prefs, error: pe }, { data: sent, error: se }] = await Promise.all([
     supabase.from('signal_alert_prefs').select('user_id').eq('email', true),
-    supabase.from('signal_alert_sends').select('user_id').eq('trading_day', row.trading_day).eq('signal', SIGNAL),
+    supabase.from('signal_alert_sends').select('user_id').eq('trading_day', row.trading_day).eq('signal', row.signal),
   ])
   if (pe || se) throw new Error((pe ?? se)!.message)
   const done = new Set((sent ?? []).map(s => s.user_id as string))
@@ -86,7 +98,7 @@ async function emailOptedIn(supabase: SupabaseClient, row: SignalRow) {
       const email = data?.user?.email
       if (error || !email) throw new Error(error?.message ?? 'user has no email')
       await sendAlert(row, email, false)
-      await supabase.from('signal_alert_sends').insert({ trading_day: row.trading_day, signal: SIGNAL, user_id })
+      await supabase.from('signal_alert_sends').insert({ trading_day: row.trading_day, signal: row.signal, user_id })
       emailed++
     } catch (e) {
       errors.push(e instanceof Error ? e.message : String(e))
@@ -95,12 +107,18 @@ async function emailOptedIn(supabase: SupabaseClient, row: SignalRow) {
   return { emailed, errors }
 }
 
+const num = (v: unknown) => (typeof v === 'number' ? v : Number(v))
+const toRow = (r: Record<string, unknown>): SetupRow => ({
+  trading_day: r.trading_day as string, signal: r.signal as SetupId,
+  value: num(r.value), baseline: num(r.baseline), ratio: num(r.ratio), detail: (r.detail ?? {}) as SetupRow['detail'],
+})
+
 Deno.serve(async (req: Request) => {
   const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
-  const log = (day: string, status: 'ok' | 'skipped' | 'error' | 'test', detail: string) =>
-    supabase.from('market_signal_runs').insert({ trading_day: day, signal: SIGNAL, status, detail: detail.slice(0, 500) })
+  const log = (day: string, signal: string, status: 'ok' | 'skipped' | 'error' | 'test', detail: string) =>
+    supabase.from('market_signal_runs').insert({ trading_day: day, signal, status, detail: detail.slice(0, 500) })
   let body: { date?: string; test?: boolean } = {}
   try { body = await req.json() } catch { /* cron sends {} */ }
   const now = new Date()
@@ -114,75 +132,99 @@ Deno.serve(async (req: Request) => {
     const { data: recent } = await supabase.from('market_signal_runs').select('ran_at')
       .eq('status', 'test').eq('detail', `test to ${user.id}`).gte('ran_at', new Date(now.getTime() - 2 * 60_000).toISOString()).limit(1)
     if (recent?.length) return json({ error: 'a test was sent less than 2 minutes ago' }, 429)
-    const { data: last } = await supabase.from('market_signals').select('trading_day, value, baseline, ratio, detail')
-      .eq('signal', SIGNAL).eq('triggered', true).order('trading_day', { ascending: false }).limit(1).maybeSingle()
-    const row: SignalRow = last ?? { trading_day: etDate(now), value: 150, baseline: 300, ratio: 0.5, detail: { rthAvg: 380, typicalRange: 281 } }
+    const { data: last } = await supabase.from('market_signals').select(ROW)
+      .eq('triggered', true).order('trading_day', { ascending: false }).order('created_at', { ascending: false }).limit(1).maybeSingle()
+    const row: SetupRow = last ? toRow(last)
+      : { trading_day: etDate(now), signal: 'quiet_overnight', value: 150, baseline: 300, ratio: 0.5, detail: { rthAvg: 380, typicalRange: 281 } }
     try {
       await sendAlert({ ...row, trading_day: etDate(now) }, user.email, true)
-      await log(etDate(now), 'test', `test to ${user.id}`)
-      return json({ status: 'sent', to: user.email })
+      await log(etDate(now), row.signal, 'test', `test to ${user.id}`)
+      return json({ status: 'sent', to: user.email, signal: row.signal })
     } catch (e) {
       const detail = e instanceof Error ? e.message : String(e)
-      await log(etDate(now), 'error', `test: ${detail}`)
+      await log(etDate(now), row.signal, 'error', `test: ${detail}`)
       return json({ error: detail }, 502)
     }
   }
 
-  // ---- A past day, recomputed from stored bars (read-only) ----
   const past = body.date
   if (past !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(past)) return json({ error: 'date must be YYYY-MM-DD' }, 400)
   const day = past ?? etDate(now)
-  if (!past && !inMorningWindow(now)) return json({ status: 'outside the 9:40-10:30 ET weekday window' })
+  if (!past && !inScanWindow(now)) return json({ status: 'outside the 5:00-11:00 ET weekday window' })
 
   try {
-    let { data: row } = await supabase.from('market_signals').select('trading_day, triggered, value, baseline, ratio, detail')
-      .eq('trading_day', day).eq('signal', SIGNAL).maybeSingle()
+    // Today's decisions so far.
+    const { data: savedRows, error: se } = await supabase.from('market_signals').select(ROW).eq('trading_day', day)
+    if (se) throw new Error(se.message)
+    const saved = new Map((savedRows ?? []).map(r => [r.signal as string, r]))
+    const open = SETUP_IDS.filter(id => !saved.has(id))
 
-    if (!row || past) {
+    const results: Record<string, string> = {}
+    if (open.length || past) {
       const { data: hist, error } = await supabase.from('market_days').select('trading_day, bars')
         .eq('symbol', SYMBOL).lt('trading_day', day).gte('trading_day', addDays(day, -45)).order('trading_day')
       if (error) throw new Error(error.message)
-      const base = baselines((hist ?? []).map(h => dayStats(h.trading_day as string, h.bars as Bar[])))
-      let bars: Bar[]
+      const history = (hist ?? []).map(h => dayDetail(h.trading_day as string, h.bars as Bar[]))
+      let todayBars: Bar[]
+      let asOf = now
       if (past) {
         const { data } = await supabase.from('market_days').select('bars').eq('symbol', SYMBOL).eq('trading_day', day).maybeSingle()
-        bars = (data?.bars as Bar[] | undefined) ?? []
+        todayBars = (data?.bars as Bar[] | undefined) ?? []
+        asOf = etToUtc(day, 11, 0)
       } else {
-        bars = await fetchOvernight(day)
+        // Fetch yesterday too when the nightly capture doesn't have it.
+        const pw = prevWeekday(day)
+        const haveYesterday = history.some(h => h.day === pw)
+        const from = etToUtc(addDays(haveYesterday ? day : pw, -1), 18, 0)
+        const to = new Date(Math.min(now.getTime(), etToUtc(day, 16, 0).getTime()))
+        todayBars = await fetchBars(from, to)
+        if (!haveYesterday) {
+          const y = dayDetail(pw, todayBars)
+          if (y.rthBars > 0) history.push(y)
+        }
       }
-      const today = dayStats(day, bars)
-      if (!past && !overnightReady(today, day, now)) {
-        return json({ status: 'waiting for the 9:29 bar', last_bar: today.onLast && new Date(today.onLast * 1000).toISOString() })
-      }
-      const ev = evaluate(today, base)
-      if (past) return json({ day, evaluation: ev, baselines: base, overnight_bars: today.onBars })
-      if (!ev.ok) {
-        const { data: seen } = await supabase.from('market_signal_runs').select('id').eq('trading_day', day).eq('status', 'skipped').limit(1)
-        if (!seen?.length) await log(day, 'skipped', ev.reason)
-        return json({ status: 'skipped', reason: ev.reason })
-      }
-      const { data: saved, error: insErr } = await supabase.from('market_signals').upsert({
-        trading_day: day, signal: SIGNAL, triggered: ev.triggered,
-        value: ev.onRange, baseline: ev.onAvg, ratio: ev.ratio,
-        detail: { rthAvg: ev.rthAvg, typicalRange: ev.typicalRange, onBars: ev.onBars, window: [base.from, base.to], source: 'live' },
-      }, { onConflict: 'trading_day,signal', ignoreDuplicates: true }).select('trading_day, triggered, value, baseline, ratio, detail').maybeSingle()
-      if (insErr) throw new Error(insErr.message)
-      if (!saved) { // another run saved it first
-        ({ data: row } = await supabase.from('market_signals').select('trading_day, triggered, value, baseline, ratio, detail')
-          .eq('trading_day', day).eq('signal', SIGNAL).single())
-      } else {
-        row = saved
-        await log(day, 'ok', `${ev.triggered ? 'QUIET' : 'normal'}: overnight ${Math.round(ev.onRange)} pts = ${ev.ratio.toFixed(2)}x its 20-day average ${Math.round(ev.onAvg)}`)
+      const outcomes = evaluateSetups(day, dayDetail(day, todayBars), history, asOf)
+      if (past) return json({ day, as_of: asOf.toISOString(), outcomes })
+
+      const { data: loggedSkips } = await supabase.from('market_signal_runs').select('signal')
+        .eq('trading_day', day).eq('status', 'skipped')
+      const skippedBefore = new Set((loggedSkips ?? []).map(r => r.signal as string))
+      for (const o of outcomes) {
+        if (!open.includes(o.id)) continue
+        if (o.state === 'pending') { results[o.id] = 'pending'; continue }
+        if (o.state === 'skipped') {
+          results[o.id] = `skipped: ${o.reason}`
+          if (!skippedBefore.has(o.id)) await log(day, o.id, 'skipped', o.reason)
+          continue
+        }
+        const { data: ins, error: insErr } = await supabase.from('market_signals').upsert({
+          trading_day: day, signal: o.id, triggered: o.triggered,
+          value: o.value, baseline: o.baseline, ratio: o.ratio, detail: { ...o.detail, source: 'live' },
+        }, { onConflict: 'trading_day,signal', ignoreDuplicates: true }).select(ROW).maybeSingle()
+        if (insErr) throw new Error(insErr.message)
+        if (ins) { // null when an overlapping run saved it first
+          saved.set(o.id, ins)
+          const row = toRow(ins)
+          await log(day, o.id, 'ok', o.triggered ? `FIRED: ${setupLines(row).facts[0]}` : `not today: ${notFiredText(row)}`)
+          results[o.id] = o.triggered ? 'fired' : 'not today'
+        }
       }
     }
 
-    if (!row!.triggered) return json({ status: 'decided', triggered: false, ratio: row!.ratio })
-    const { emailed, errors } = await emailOptedIn(supabase, row as SignalRow)
-    if (errors.length) await log(day, 'error', `email: ${errors.join('; ')}`)
-    return json({ status: 'decided', triggered: true, ratio: row!.ratio, emailed, errors })
+    // Email every signal that fired today to anyone opted in who hasn't had it.
+    let emailed = 0
+    const errors: string[] = []
+    for (const r of saved.values()) {
+      if (!r.triggered) continue
+      const res = await emailOptedIn(supabase, toRow(r))
+      emailed += res.emailed
+      errors.push(...res.errors)
+    }
+    if (errors.length) await log(day, 'email', 'error', `email: ${errors.join('; ')}`)
+    return json({ status: 'ok', day, results, fired: [...saved.values()].filter(r => r.triggered).map(r => r.signal), emailed, errors })
   } catch (e) {
     const detail = e instanceof Error ? e.message : String(e)
-    await log(day, 'error', detail)
+    await log(day, 'all', 'error', detail)
     return json({ status: 'error', detail }, 500)
   }
 })

@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest'
 import {
   MNQ_FINDINGS, winPct, lift, knownMinutes, whenGroup, filterFindings, sortFindings,
 } from '../findings'
-import { signalStatus, type TodaySignal } from '../marketSignals'
 
 const all = MNQ_FINDINGS.findings
 const byId = (id: string) => all.find(f => f.id === id)!
@@ -25,8 +24,11 @@ describe('findings data', () => {
     expect(new Set(all.map(f => f.id)).size).toBe(all.length)
   })
 
-  it('marks only the quiet overnight hit as the live alert', () => {
-    expect(all.filter(f => f.live).map(f => f.id)).toEqual(['quiet-overnight'])
+  it('marks every hit known by 11:00 ET as a live alert (all but quiet lunch)', () => {
+    const live = all.filter(f => f.live)
+    expect(live.every(f => f.status === 'hit')).toBe(true)
+    expect(live).toHaveLength(7)
+    expect(all.find(f => f.id === 'quiet-lunch')!.live).toBe(false)
   })
 })
 
@@ -77,37 +79,3 @@ describe('win rate and filters', () => {
     expect(sortFindings(hits, 'win')).not.toBe(hits) // a copy
   })
 })
-
-describe('signalStatus', () => {
-  const sig = (over: Partial<TodaySignal>): TodaySignal => ({
-    trading_day: '2026-12-16', triggered: false, value: 613.25, baseline: 583.4, ratio: 1.0512, detail: null,
-    checkedAt: '2026-12-16T14:40:04Z', ...over,
-  } as TodaySignal)
-  const at = (iso: string) => new Date(iso)
-
-  it('reports a normal day with the time it was checked', () => {
-    const s = signalStatus(sig({}), at('2026-12-16T16:00:00Z'))
-    expect(s.tone).toBe('normal')
-    expect(s.text).toContain('9:40 AM ET')
-    expect(s.text).toContain('613 pts = 1.05×')
-    expect(s.text).toContain('No banner or email today')
-  })
-
-  it('reports a quiet day', () => {
-    const s = signalStatus(sig({ triggered: true, value: 300, ratio: 0.51 }), at('2026-12-16T16:00:00Z'))
-    expect(s.tone).toBe('quiet')
-    expect(s.text).toContain('0.51×')
-  })
-
-  it('waits before 9:40 and while the window is open', () => {
-    expect(signalStatus(null, at('2026-12-16T14:00:00Z')).text).toContain('runs at about 9:40')
-    expect(signalStatus(null, at('2026-12-16T15:00:00Z')).tone).toBe('waiting')
-    expect(signalStatus(sig({ trading_day: '2026-12-15' }), at('2026-12-16T14:00:00Z')).tone).toBe('waiting')
-  })
-
-  it('says why there is no check later in the day or at weekends', () => {
-    expect(signalStatus(null, at('2026-12-16T17:00:00Z')).text).toContain('No check recorded today')
-    expect(signalStatus(null, at('2026-12-19T15:00:00Z')).text).toContain('weekends') // Saturday
-  })
-})
-

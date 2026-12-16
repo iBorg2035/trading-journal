@@ -1,23 +1,25 @@
-// Market signals (supabase/functions/market-signals): what the weekday-morning check
-// decided today, for the banner, and the days a signal fired, for the Calendar's badges.
-// The first signal is "quiet overnight": the overnight range is at most 0.6x its
-// 20-day average, so a smaller-than-average day is likely.
+// Market signals (supabase/functions/market-signals): the stat hunt's hits that the
+// weekday-morning check watches for from 5:00 to 11:00 ET (setups.ts there). What it
+// decided today feeds the banner, Stats and Settings; the days each one fired feed the
+// Calendar's badges.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAll } from './supabase/fetchAll'
 import { sharedCache } from './sharedCache'
 import { etCalendarDate } from './risk'
+import { QUIET_RATIO, QUIET_STATS, quietLines } from '@/supabase/functions/market-signals/signal'
 import {
-  QUIET_RATIO, QUIET_STATS, quietLines, type SignalRow,
-} from '@/supabase/functions/market-signals/signal'
+  SETUPS, SETUP_IDS, setupMeta, setupLines, notFiredText, SCAN_START, SCAN_END,
+  type SetupId, type SetupMeta, type SetupRow,
+} from '@/supabase/functions/market-signals/setups'
 
-export { QUIET_RATIO, QUIET_STATS, quietLines }
-export type { SignalRow }
+export { QUIET_RATIO, QUIET_STATS, quietLines, SETUPS, SETUP_IDS, setupMeta, setupLines }
+export type { SetupId, SetupMeta, SetupRow }
 
-export const MARKET_SIGNALS_MIGRATION = 'supabase/migrations/20261216000000_market_signals.sql'
+export const MARKET_SIGNALS_MIGRATION = 'supabase/migrations/20261216000200_market_signals_all_setups.sql'
 export const SIGNAL_COOKIE = 'tj_signal_ok'
 
-export interface TodaySignal extends SignalRow {
+export interface TodaySignal extends SetupRow {
   triggered: boolean
   checkedAt?: string // when the morning check saved it (ISO)
 }
@@ -25,53 +27,50 @@ export interface TodaySignal extends SignalRow {
 const num = (v: unknown) => (typeof v === 'number' ? v : Number(v))
 
 // Postgres numerics come back as strings or numbers depending on the driver path.
-export function toSignalRow(r: { trading_day: string; triggered: boolean; value: unknown; baseline: unknown; ratio: unknown; detail: unknown; created_at?: string }): TodaySignal {
-  const d = (r.detail ?? {}) as { rthAvg?: unknown; typicalRange?: unknown }
+export function toSignalRow(r: {
+  trading_day: string; signal?: string; triggered: boolean; value: unknown; baseline: unknown; ratio: unknown; detail: unknown; created_at?: string
+}): TodaySignal {
+  const detail = { ...((r.detail ?? {}) as TodaySignal['detail']) }
+  for (const k of ['rthAvg', 'typicalRange'] as const) if (detail[k] != null) detail[k] = num(detail[k])
   return {
     trading_day: r.trading_day,
+    signal: (r.signal ?? 'quiet_overnight') as SetupId,
     triggered: r.triggered,
     ...(r.created_at ? { checkedAt: r.created_at } : {}),
     value: num(r.value),
     baseline: num(r.baseline),
     ratio: num(r.ratio),
-    detail: {
-      rthAvg: d.rthAvg == null ? undefined : num(d.rthAvg),
-      typicalRange: d.typicalRange == null ? undefined : num(d.typicalRange),
-    },
+    detail,
   }
 }
 
-// Today's quiet-overnight result (null before ~9:40 ET, on holidays, or before the
-// migration runs).
-export async function loadTodaySignal(supabase: SupabaseClient): Promise<TodaySignal | null> {
+// Today's decisions so far, one per setup at most (empty before 5:00 ET, on holidays,
+// or before the migration runs).
+export async function loadTodaySignals(supabase: SupabaseClient): Promise<TodaySignal[]> {
   const { data, error } = await supabase.from('market_signals')
-    .select('trading_day, triggered, value, baseline, ratio, detail, created_at')
-    .eq('signal', 'quiet_overnight').eq('trading_day', etCalendarDate()).maybeSingle()
-  if (error || !data) return null
-  return toSignalRow(data)
+    .select('trading_day, signal, triggered, value, baseline, ratio, detail, created_at')
+    .eq('trading_day', etCalendarDate())
+  if (error || !data) return []
+  return data.map(toSignalRow)
 }
 
 // Shared by every request for 2 minutes (lib/sharedCache): the same for every
-// signed-in user and written once a morning. Nothing user-specific goes through here.
-export const loadTodaySignalShared = sharedCache(2 * 60_000, loadTodaySignal)
+// signed-in user. Nothing user-specific goes through here.
+export const loadTodaySignalsShared = sharedCache(2 * 60_000, loadTodaySignals)
 
-// Every day the quiet-overnight signal fired (live and backfilled from the backtest).
-export async function loadQuietDays(supabase: SupabaseClient): Promise<string[]> {
-  const { data, error } = await fetchAll<{ trading_day: string }>((from, to) => supabase.from('market_signals')
-    .select('trading_day').eq('signal', 'quiet_overnight').eq('triggered', true)
-    .order('trading_day').range(from, to), 20000)
-  if (error) return []
-  return data.map(r => r.trading_day)
+// The days each setup fired (live, plus the quiet overnight's backtest backfill), for
+// the Calendar: { 'YYYY-MM-DD': ['quiet_overnight', ...] }.
+export async function loadSignalDays(supabase: SupabaseClient): Promise<Record<string, SetupId[]>> {
+  const { data, error } = await fetchAll<{ trading_day: string; signal: string }>((from, to) => supabase.from('market_signals')
+    .select('trading_day, signal').eq('triggered', true)
+    .order('trading_day').order('signal').range(from, to), 20000)
+  if (error) return {}
+  const out: Record<string, SetupId[]> = {}
+  for (const r of data) (out[r.trading_day] ??= []).push(r.signal as SetupId)
+  return out
 }
 
-export const loadQuietDaysShared = sharedCache(10 * 60_000, loadQuietDays)
-
-// The banner shows on the day itself until the 16:00 ET close.
-export function showSignalBanner(s: TodaySignal | null, today: string, etMinutesNow: number): s is TodaySignal {
-  return !!s && s.triggered && s.trading_day === today && etMinutesNow < 16 * 60
-}
-
-export const signalSignature = (s: SignalRow) => `quiet_overnight:${s.trading_day}`
+export const loadSignalDaysShared = sharedCache(10 * 60_000, loadSignalDays)
 
 // Minutes after midnight in New York (the server clock is UTC).
 export function etMinutesNow(now: Date = new Date()): number {
@@ -80,42 +79,79 @@ export function etMinutesNow(now: Date = new Date()): number {
   return +p.hour * 60 + +p.minute
 }
 
-// The banner's shorter wording (the email has the full version, quietLines).
-export function bannerLines(s: SignalRow): { headline: string; summary: string; advice: string } {
-  const st = QUIET_STATS
-  const typical = s.detail.typicalRange && s.detail.rthAvg
-    ? ` A day like this usually reaches about ${Math.round(s.detail.typicalRange)} pts, against a ${Math.round(s.detail.rthAvg)} pt average.`
-    : ''
-  return {
-    headline: 'Quiet overnight on MNQ: a smaller day is likely.',
-    summary: `The overnight range was ${Math.round(s.value)} pts, ${s.ratio.toFixed(2)}× its 20-day average. On days like this the session stayed under its average range ${Math.round(st.allPct)}% of the time (${Math.round(st.recentPct)}% in the last 12 months).${typical}`,
-    advice: quietLines(s).advice,
-  }
+const order = (a: TodaySignal, b: TodaySignal) => SETUP_IDS.indexOf(a.signal) - SETUP_IDS.indexOf(b.signal)
+
+// The banner shows what fired today, on the day itself, until the 16:00 ET close.
+export function bannerSignals(rows: TodaySignal[], today: string, etMinutes: number): TodaySignal[] {
+  if (etMinutes >= 16 * 60) return []
+  return rows.filter(s => s.triggered && s.trading_day === today).sort(order)
 }
 
-export interface SignalStatus {
-  tone: 'quiet' | 'normal' | 'waiting' | 'none'
+// Dismissing hides the banner until something else fires that day.
+export const signalSignature = (rows: TodaySignal[]) =>
+  rows.length ? `${rows[0].trading_day}:${rows.map(r => r.signal).sort().join(',')}` : ''
+
+// The banner's wording for one signal (the email has the full version, setupLines).
+export function bannerLines(s: TodaySignal): { headline: string; summary: string; advice: string } {
+  if (s.signal === 'quiet_overnight') {
+    const st = QUIET_STATS
+    const typical = s.detail.typicalRange && s.detail.rthAvg
+      ? ` A day like this usually reaches about ${Math.round(s.detail.typicalRange)} pts, against a ${Math.round(s.detail.rthAvg)} pt average.`
+      : ''
+    return {
+      headline: 'Quiet overnight on MNQ: a smaller day is likely.',
+      summary: `The overnight range was ${Math.round(s.value)} pts, ${s.ratio.toFixed(2)}× its 20-day average. On days like this the session stayed under its average range ${Math.round(st.allPct)}% of the time (${Math.round(st.recentPct)}% in the last 12 months).${typical}`,
+      advice: quietLines(s).advice,
+    }
+  }
+  const l = setupLines(s)
+  return { headline: `${l.headline}.`, summary: l.facts.join(' '), advice: l.advice }
+}
+
+export interface SetupStatus {
+  id: SetupId
+  meta: SetupMeta
+  state: 'fired' | 'not' | 'waiting' | 'none'
   text: string
 }
 
 const etClock = (iso: string) =>
   new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })
 
-// What today's morning check decided, in words, for the Stats and Settings pages. The
-// banner only shows on quiet days, so this is where a normal day's result is visible.
-export function signalStatus(s: TodaySignal | null, now: Date = new Date()): SignalStatus {
+// Each setup's state today, in words, for Stats and Settings. The banner only shows
+// what fired, so this is where "checked, not today" is visible.
+export function setupStatuses(rows: TodaySignal[], now: Date = new Date()): SetupStatus[] {
   const today = etCalendarDate(now)
   const mins = etMinutesNow(now)
   const dow = new Date(`${today}T12:00:00Z`).getUTCDay()
-  if (s && s.trading_day === today) {
-    const at = s.checkedAt ? ` at ${etClock(s.checkedAt)} ET` : ''
-    if (s.triggered) {
-      return { tone: 'quiet', text: `Today's check${at}: quiet overnight, ${Math.round(s.value)} pts = ${s.ratio.toFixed(2)}× its 20-day average. The banner is up until 16:00 and opted-in emails went out.` }
-    }
-    return { tone: 'normal', text: `Today's check${at}: normal overnight, ${Math.round(s.value)} pts = ${s.ratio.toFixed(2)}× its 20-day average (quiet needs ${QUIET_RATIO}× or less). No banner or email today.` }
-  }
-  if (dow === 0 || dow === 6) return { tone: 'none', text: 'No check on weekends. The next one is Monday at about 9:40 ET.' }
-  if (mins < 9 * 60 + 40) return { tone: 'waiting', text: "Today's check runs at about 9:40 ET, once the overnight range up to 9:29 is in." }
-  if (mins <= 10 * 60 + 30) return { tone: 'waiting', text: "Today's check is running (9:40–10:30 ET), waiting for the 9:29 bar." }
-  return { tone: 'none', text: 'No check recorded today (market holiday or missing data).' }
+  return SETUPS.map(meta => {
+    const s = rows.find(r => r.signal === meta.id && r.trading_day === today)
+    const at = s?.checkedAt ? ` at ${etClock(s.checkedAt)} ET` : ''
+    if (s?.triggered) return { id: meta.id, meta, state: 'fired', text: `Fired today${at}. ${setupLines(s).facts[0]}` }
+    if (s) return { id: meta.id, meta, state: 'not', text: `Checked today${at}: not today (${notFiredText(s)}).` }
+    if (dow === 0 || dow === 6) return { id: meta.id, meta, state: 'none', text: 'No checks on weekends.' }
+    if (mins <= SCAN_END + 15) return { id: meta.id, meta, state: 'waiting', text: `Not decided yet: checked ${meta.when}.` }
+    return { id: meta.id, meta, state: 'none', text: 'No check recorded today (market holiday or missing data).' }
+  })
 }
+
+// One line for the whole morning check.
+export function signalsSummary(rows: TodaySignal[], now: Date = new Date()): string {
+  const st = setupStatuses(rows, now)
+  const fired = st.filter(s => s.state === 'fired')
+  const decided = st.filter(s => s.state === 'fired' || s.state === 'not').length
+  const dow = new Date(`${etCalendarDate(now)}T12:00:00Z`).getUTCDay()
+  const when = `Checked every 15 minutes, ${fmtMin(SCAN_START)}–${fmtMin(SCAN_END)} ET on weekdays.`
+  if (dow === 0 || dow === 6) return `${when} No checks on weekends.`
+  const list = fired.map(s => {
+    const r = rows.find(x => x.signal === s.id)
+    return `${s.meta.badge}${r?.checkedAt ? ` (${etClock(r.checkedAt)})` : ''}`
+  }).join(', ')
+  if (fired.length) return `Fired today: ${list}. ${decided} of ${st.length} decided so far. ${when}`
+  if (decided) return `Nothing has fired today; ${decided} of ${st.length} decided so far. ${when}`
+  if (etMinutesNow(now) < SCAN_START) return `Today's checks start at 5:00 ET. ${when}`
+  if (etMinutesNow(now) <= SCAN_END + 15) return `Nothing decided yet today. ${when}`
+  return `No checks recorded today (market holiday or missing data). ${when}`
+}
+
+const fmtMin = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`

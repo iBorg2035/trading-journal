@@ -1,19 +1,21 @@
 'use client'
 
 import { useState } from 'react'
-import { MoonStar } from 'lucide-react'
+import { Radio } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { QUIET_RATIO, QUIET_STATS } from '@/supabase/functions/market-signals/signal'
+import type { SetupStatus } from '@/lib/marketSignals'
 
 const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
 
-// Market signal emails (supabase/functions/market-signals). Off until switched on here;
-// the email carries a calendar invite, so the day also lands in your calendar app.
-export default function SignalAlertSettings({ userId, email, initialOn, ready, today }: {
+// Market signal alerts (supabase/functions/market-signals): today's state of each setup,
+// and the email switch. Emails are off until switched on here; each carries a calendar
+// invite, so the alert also lands in your calendar app.
+export default function SignalAlertSettings({ userId, email, initialOn, ready, summary, statuses }: {
   userId: string
   email: string
   initialOn: boolean
-  today: string // what today's check decided (lib/marketSignals signalStatus)
+  summary: string // the morning check in one line (lib/marketSignals signalsSummary)
+  statuses: SetupStatus[] // each setup today (setupStatuses)
   ready: boolean // false until the market_signals migration has run
 }) {
   const supabase = createClient()
@@ -52,15 +54,23 @@ export default function SignalAlertSettings({ userId, email, initialOn, ready, t
   return (
     <div className="rounded-xl p-6 mt-6" style={cardStyle}>
       <h3 className="font-semibold mb-1 flex items-center gap-2">
-        <MoonStar size={16} style={{ color: '#a78bfa' }} /> Market signal alerts
+        <Radio size={16} style={{ color: '#a78bfa' }} /> Market signal alerts
       </h3>
-      <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>
-        <b>Quiet overnight:</b> each weekday at about 9:40 ET the journal checks whether the overnight range (18:00–9:29) was
-        {' '}{QUIET_RATIO}× its 20-day average or less. On those days the session stayed under its average range
-        {' '}{Math.round(QUIET_STATS.allPct)}% of the time ({Math.round(QUIET_STATS.recentPct)}% in the last 12 months).
-        When it fires, a banner shows here until the close and the day is marked <i>Quiet</i> on the Calendar.
+      <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
+        The journal watches for the stat hunt&apos;s hits that can be known by 11:00 ET (see Stats → Findings). When one fires,
+        a banner shows until the close and the day gets a badge on the Calendar.
       </p>
-      <p className="text-xs mb-4 rounded-lg px-3 py-2" style={{ background: 'rgba(167,139,250,0.10)', color: 'var(--text)' }}>{today}</p>
+      <p className="text-xs mb-2 rounded-lg px-3 py-2" style={{ background: 'rgba(167,139,250,0.10)', color: 'var(--text)' }}>{summary}</p>
+      <ul className="text-xs mb-4 space-y-1.5">
+        {statuses.map(s => (
+          <li key={s.id} className="flex gap-2">
+            <span className="shrink-0 w-14 font-semibold" style={{ color: s.state === 'fired' ? '#a78bfa' : 'var(--text-muted)' }}>
+              {s.state === 'fired' ? 'Fired' : s.state === 'not' ? 'Not today' : s.state === 'waiting' ? 'Waiting' : '—'}
+            </span>
+            <span><b>Hit {s.meta.hit}. {s.meta.title}.</b> <span style={{ color: 'var(--text-muted)' }}>{s.text}</span></span>
+          </li>
+        ))}
+      </ul>
       {!ready ? (
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Signal alerts need the market-signals database update first.</p>
       ) : (
@@ -70,7 +80,7 @@ export default function SignalAlertSettings({ userId, email, initialOn, ready, t
             <span>
               Email me when a signal fires
               <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
-                To {email}, with a calendar invite for the session so it shows in your calendar too.
+                To {email}, one email per signal, with a calendar invite so it shows in your calendar too.
               </span>
             </span>
           </label>
