@@ -5,7 +5,7 @@ import { sessionUser } from '@/lib/supabase/sessionUser'
 import { accountContext, accountMatch, isCombined } from '@/lib/accounts'
 import { loadPlanRules, limitsFor, checkRules, summarizeBreaks, describeRules } from '@/lib/planRules'
 import { loadMarketCalendarShared } from '@/lib/marketCalendarLoad'
-import { collapseCopies } from '@/lib/copies'
+import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { shiftDateISO } from '@/lib/risk'
 import { parseCoachRange, buildCoachInput, inTradingRange, MIN_COACH_TRADES } from '@/lib/coachInput'
@@ -31,7 +31,7 @@ When planRuleBreaks is present, it counts the trades that broke the trader's own
 Use only numbers that appear in the data, and never invent trades or figures. If the sample is too small to conclude anything, say so plainly instead. Plain text in short paragraphs, at most 120 words, no headings, lists or tables.`
 
 // Base columns exist everywhere; review and rating columns come from later migrations.
-const BASE = 'date, time, exit_time, net_pnl, gross_pnl, fees, side, symbol, session, playbook, emotion, account_id, entry_price, entry_qty, exit_qty'
+const BASE = 'date, time, exit_time, net_pnl, gross_pnl, fees, side, symbol, session, playbook, emotion, account_id, entry_price, entry_qty, exit_qty, created_at'
 
 export async function POST(request: NextRequest) {
   const supabase = await createClient()
@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
 
   // A select built from a variable string can't be typed by supabase-js.
   const rows = ((res.data ?? []) as unknown as (InsightTrade & { entry_price: number; entry_qty: number | null; exit_qty: number | null })[]).reverse()
-  const all = selection === 'lead' ? collapseCopies(rows) : rows
+  const all = statsTrades(rows, selection)
   const trades = inTradingRange(all, range.from, range.to)
   if (trades.length < MIN_COACH_TRADES) return NextResponse.json({ text: null, reason: 'not_enough_trades' })
   const prev = range.prevFrom && range.prevTo ? inTradingRange(all, range.prevFrom, range.prevTo) : null

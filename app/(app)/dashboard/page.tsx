@@ -4,7 +4,7 @@ import { newsOnly } from '@/lib/marketCalendar'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import DashboardClient from './DashboardClient'
-import { collapseCopies } from '@/lib/copies'
+import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { serverCurrentTradingDate } from '@/lib/risk'
 import { goalsByPeriod, isMissingGoalsTable } from '@/lib/goals'
@@ -54,7 +54,7 @@ export default async function DashboardPage() {
           <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>Showing your most recent 5,000 trades.</p>
         )}
         <DashboardClient
-          trades={selection === 'lead' ? collapseCopies(trades) : trades}
+          trades={statsTrades(trades, selection)}
           userId={user!.id}
           goals={{
             scope: selection,

@@ -5,7 +5,7 @@ import UpcomingMarketEvents from '@/components/UpcomingMarketEvents'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import CalendarClient from './CalendarClient'
-import { collapseCopies } from '@/lib/copies'
+import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { noteDay } from '@/lib/notebook'
 
@@ -21,7 +21,7 @@ export default async function CalendarPage() {
   // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
   const [{ data: trades }, { data: notes }, { data: shots }] = await Promise.all([fetchAll((from, to) => supabase
     .from('trades')
-    .select('date, time, net_pnl, gross_pnl, fees, symbol, side, entry_price, account_id')
+    .select('date, time, net_pnl, gross_pnl, fees, symbol, side, entry_price, account_id, created_at')
     .eq('user_id', user!.id).match(accountMatch(selection))
     .not('net_pnl', 'is', null)
     .order('date', { ascending: false })
@@ -46,7 +46,7 @@ export default async function CalendarPage() {
     <>
       <Header title="Calendar" />
       <div className="flex-1 overflow-y-auto p-4 lg:p-8">
-        <CalendarClient trades={selection === 'lead' ? collapseCopies(trades ?? []) : trades ?? []} today={today} calendar={newsOnly(calendar)} noteDays={noteDays} quietDays={quietDays} />
+        <CalendarClient trades={statsTrades(trades ?? [], selection)} today={today} calendar={newsOnly(calendar)} noteDays={noteDays} quietDays={quietDays} />
         {/* High-impact releases and holidays ahead (below the P&L calendar). */}
         <div className="mt-6">
           <UpcomingMarketEvents calendar={calendar} health={health} today={today} />

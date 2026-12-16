@@ -2,7 +2,7 @@ import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import IctClient from './IctClient'
-import { collapseCopies } from '@/lib/copies'
+import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 
 // ICT study notes with the trader's own results per concept. The explanations are
@@ -17,7 +17,7 @@ export default async function IctPage() {
   // 1,000 rows; 'id' is the unique tiebreaker paging needs.
   const [{ data: trades, error }, { data: backtests, error: btError }] = await Promise.all([
     fetchAll((from, to) => supabase.from('trades')
-      .select('date, time, net_pnl, setup_tags, strategy, playbook, edges, symbol, side, entry_price, account_id')
+      .select('date, time, net_pnl, setup_tags, strategy, playbook, edges, symbol, side, entry_price, account_id, created_at')
       .eq('user_id', user!.id).match(accountMatch(selection))
       .not('net_pnl', 'is', null)
       .order('date', { ascending: false }).order('id')
@@ -40,7 +40,7 @@ export default async function IctPage() {
           </div>
         )}
         <IctClient
-          trades={selection === 'lead' ? collapseCopies(trades ?? []) : trades ?? []}
+          trades={statsTrades(trades ?? [], selection)}
           backtests={backtests ?? []}
         />
       </div>
