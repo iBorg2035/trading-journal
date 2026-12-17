@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Radio } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import type { SetupStatus } from '@/lib/marketSignals'
+import { setupLabel } from '@/supabase/functions/market-signals/setups'
 
 const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
 
@@ -57,7 +58,7 @@ export default function SignalAlertSettings({ userId, email, initialOn, ready, s
         <Radio size={16} style={{ color: '#a78bfa' }} /> Market signal alerts
       </h3>
       <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
-        The journal watches for the stat hunt&apos;s hits that can be known by 11:00 ET (see Stats → Findings). When one fires,
+        The journal watches for the stat hunt&apos;s hits that can be known by 11:00 ET, plus your picks (see Stats → Findings). When one fires,
         a banner shows until the close and the day gets a badge on the Calendar.
       </p>
       <p className="text-xs mb-2 rounded-lg px-3 py-2" style={{ background: 'rgba(167,139,250,0.10)', color: 'var(--text)' }}>{summary}</p>
@@ -67,7 +68,7 @@ export default function SignalAlertSettings({ userId, email, initialOn, ready, s
             <span className="shrink-0 w-14 font-semibold" style={{ color: s.state === 'fired' ? '#a78bfa' : 'var(--text-muted)' }}>
               {s.state === 'fired' ? 'Fired' : s.state === 'not' ? 'Not today' : s.state === 'waiting' ? 'Waiting' : '—'}
             </span>
-            <span><b>Hit {s.meta.hit}. {s.meta.title}.</b> <span style={{ color: 'var(--text-muted)' }}>{s.text}</span></span>
+            <span><b>{setupLabel(s.meta)}. {s.meta.title}.</b> <span style={{ color: 'var(--text-muted)' }}>{s.text}</span></span>
           </li>
         ))}
       </ul>

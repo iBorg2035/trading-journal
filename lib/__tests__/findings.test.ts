@@ -7,9 +7,9 @@ const all = MNQ_FINDINGS.findings
 const byId = (id: string) => all.find(f => f.id === id)!
 
 describe('findings data', () => {
-  it('has the 8 hits, numbered 1-8, each meeting the bar', () => {
+  it('has the 9 hits, numbered 1-9, each meeting the bar', () => {
     const hits = all.filter(f => f.status === 'hit')
-    expect(hits.map(f => f.hit).sort((a, b) => a! - b!)).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+    expect(hits.map(f => f.hit).sort((a, b) => a! - b!)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
     for (const f of hits) {
       expect(f.recent.pct).toBeGreaterThanOrEqual(75)
       expect(f.all.pct).toBeGreaterThanOrEqual(75)
@@ -24,10 +24,16 @@ describe('findings data', () => {
     expect(new Set(all.map(f => f.id)).size).toBe(all.length)
   })
 
-  it('marks every hit known by 11:00 ET as a live alert (all but quiet lunch)', () => {
+  it('has the user\'s pick, under the bar and marked as such', () => {
+    const picks = all.filter(f => f.status === 'pick')
+    expect(picks.map(f => f.id)).toEqual(['open-above-pdh-close-above'])
+    expect(picks[0]).toMatchObject({ hit: 1, live: true, recent: { pct: 74.1 }, all: { pct: 70.5 } })
+  })
+
+  it('marks every hit known by 11:00 ET, and the pick, as a live alert (all but quiet lunch)', () => {
     const live = all.filter(f => f.live)
-    expect(live.every(f => f.status === 'hit')).toBe(true)
-    expect(live).toHaveLength(7)
+    expect(live.every(f => f.status !== 'miss')).toBe(true)
+    expect(live).toHaveLength(9)
     expect(all.find(f => f.id === 'quiet-lunch')!.live).toBe(false)
   })
 })
@@ -50,6 +56,13 @@ describe('win rate and filters', () => {
     expect(filterFindings(all, { minPct: 0, basis: 'both', hitsOnly: false, when: 'any' })).toHaveLength(all.length)
   })
 
+  it('keeps picks when misses are hidden', () => {
+    const shown = filterFindings(all, { minPct: 70, basis: 'both', hitsOnly: true, when: 'any' })
+    expect(shown.map(f => f.id)).toContain('open-above-pdh-close-above')
+    expect(shown.some(f => f.status === 'miss')).toBe(false)
+    expect(sortFindings(shown, 'win').at(-1)!.status).toBe('pick')
+  })
+
   it('can include misses with high win rates', () => {
     const withMisses = filterFindings(all, { minPct: 75, basis: 'both', hitsOnly: false, when: 'any' })
     expect(withMisses.some(f => f.status === 'miss')).toBe(true)
@@ -58,6 +71,7 @@ describe('win rate and filters', () => {
 
   it('groups by when the setup is known', () => {
     expect(knownMinutes('Prior close')).toBe(-1)
+    expect(knownMinutes('9:30–10:45')).toBe(570)
     expect(knownMinutes('10:30')).toBe(630)
     expect(whenGroup('Prior close')).toBe('before')
     expect(whenGroup('9:30')).toBe('before')

@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-16",
+ "generatedAt": "2026-12-17",
  "instrument": "MNQ",
  "source": "Databento GLBX.MDP3 1-minute bars (front month), back testing MNQ project",
  "start": "2021-05-11",
@@ -277,6 +277,74 @@
     "basePct": 39.6,
     "baseN": 1011,
     "z": 13.0
+   }
+  },
+  {
+   "id": "pdh-pdl-other-side-holds",
+   "hit": 9,
+   "status": "hit",
+   "title": "Yesterday's high or low taken → the other side holds",
+   "setup": "9:30–16:00 trades above yesterday's high or below its low before 10:45 (an open beyond the level counts)",
+   "outcome": "The other level isn't traded through by 16:00",
+   "known": "9:30–10:45",
+   "baseline": "a given level (yesterday's high or low) holding all day, on any day",
+   "use": "Once one side of yesterday's range goes, treat the other as out of reach for the day: don't target it, and don't fade the break expecting a swing all the way across.",
+   "caveat": "Low taken first is stronger (92% / 91%) than high first (87% / 87%). Holds every year (87–91%) and for any cut-off from 10:00 to the close.",
+   "reason": null,
+   "live": true,
+   "script": "scripts/random_stats/10_pdh_pdl_levels.py",
+   "found": "2026-12-17",
+   "recent": {
+    "pct": 89.3,
+    "lo": 85.0,
+    "hi": 93.6,
+    "n": 197,
+    "basePct": 49.6,
+    "baseN": 480,
+    "z": 9.6
+   },
+   "all": {
+    "pct": 88.6,
+    "lo": 86.6,
+    "hi": 90.5,
+    "n": 1025,
+    "basePct": 50.5,
+    "baseN": 2678,
+    "z": 21.3
+   }
+  },
+  {
+   "id": "open-above-pdh-close-above",
+   "hit": 1,
+   "status": "pick",
+   "title": "Open above yesterday's high → close above it",
+   "setup": "9:30 open above yesterday's 9:30–16:00 high",
+   "outcome": "16:00 close above yesterday's high",
+   "known": "9:30",
+   "baseline": "days that open inside yesterday's range and trade above its high later",
+   "use": "On a gap above yesterday's high, lean on the high as support: a close back under it happens about 3 days in 10.",
+   "caveat": "Under the 75% bar, tracked because you asked for it. 2025 was 63%. The low side is weaker (71% / 64%).",
+   "reason": null,
+   "live": true,
+   "script": "scripts/random_stats/10_pdh_pdl_levels.py",
+   "found": "2026-12-17",
+   "recent": {
+    "pct": 74.1,
+    "lo": 62.4,
+    "hi": 85.8,
+    "n": 54,
+    "basePct": 58.3,
+    "baseN": 72,
+    "z": 1.8
+   },
+   "all": {
+    "pct": 70.5,
+    "lo": 65.4,
+    "hi": 75.5,
+    "n": 308,
+    "basePct": 60.1,
+    "baseN": 396,
+    "z": 2.9
    }
   },
   {

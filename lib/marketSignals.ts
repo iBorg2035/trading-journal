@@ -1,4 +1,4 @@
-// Market signals (supabase/functions/market-signals): the stat hunt's hits that the
+// Market signals (supabase/functions/market-signals): the stat hunt's hits (and picks) that the
 // weekday-morning check watches for from 5:00 to 11:00 ET (setups.ts there). What it
 // decided today feeds the banner, Stats and Settings; the days each one fired feed the
 // Calendar's badges.
@@ -9,14 +9,14 @@ import { sharedCache } from './sharedCache'
 import { etCalendarDate } from './risk'
 import { QUIET_RATIO, QUIET_STATS, quietLines } from '@/supabase/functions/market-signals/signal'
 import {
-  SETUPS, SETUP_IDS, setupMeta, setupLines, notFiredText, SCAN_START, SCAN_END,
+  SETUPS, SETUP_IDS, setupMeta, setupLabel, setupLines, notFiredText, SCAN_START, SCAN_END,
   type SetupId, type SetupMeta, type SetupRow,
 } from '@/supabase/functions/market-signals/setups'
 
-export { QUIET_RATIO, QUIET_STATS, quietLines, SETUPS, SETUP_IDS, setupMeta, setupLines }
+export { QUIET_RATIO, QUIET_STATS, quietLines, SETUPS, SETUP_IDS, setupMeta, setupLabel, setupLines }
 export type { SetupId, SetupMeta, SetupRow }
 
-export const MARKET_SIGNALS_MIGRATION = 'supabase/migrations/20261216000200_market_signals_all_setups.sql'
+export const MARKET_SIGNALS_MIGRATION = 'supabase/migrations/20261217000100_market_signals_pdh_pdl.sql'
 export const SIGNAL_COOKIE = 'tj_signal_ok'
 
 export interface TodaySignal extends SetupRow {

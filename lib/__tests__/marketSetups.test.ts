@@ -68,20 +68,20 @@ describe('setups', () => {
   it('match the Findings numbers on the Stats tab', () => {
     for (const s of SETUPS) {
       const f = findings.findings.find(x => x.id === s.findingId)!
-      expect(f.status).toBe('hit')
+      expect(f.status).toBe(s.pick ? 'pick' : 'hit')
       expect(f.hit).toBe(s.hit)
       expect(f.live).toBe(true)
       expect([s.stats.recentPct, s.stats.recentN, s.stats.allPct, s.stats.allN, s.stats.basePct])
         .toEqual([f.recent.pct, f.recent.n, f.all.pct, f.all.n, f.all.basePct])
     }
-    expect(SETUP_IDS).toHaveLength(7) // every hit but quiet lunch (known at 13:00)
+    expect(SETUP_IDS).toHaveLength(9) // every hit but quiet lunch (known at 13:00), plus pick 1
   })
 
   it('decides yesterday-based setups at 5:00 and waits on the rest', () => {
     const outs = run({ until: [4, 50] }, { rth: [19675, 20325] }, at(5, 0)) // yesterday 650 = 1.625x
     expect(get(outs, 'big_day_smaller')).toMatchObject({ state: 'decided', triggered: true, value: 650, baseline: 400 })
     expect(get(outs, 'quiet_day_bigger')).toMatchObject({ state: 'decided', triggered: false })
-    for (const id of ['overnight_took_high', 'quiet_overnight', 'open_outside_range', 'quiet_first_hour', 'trend_from_open']) {
+    for (const id of ['overnight_took_high', 'quiet_overnight', 'open_outside_range', 'open_above_pdh', 'other_side_holds', 'quiet_first_hour', 'trend_from_open']) {
       expect(get(outs, id).state).toBe('pending')
     }
     expect(outs.map(o => o.id)).toEqual(SETUP_IDS)
@@ -114,6 +114,41 @@ describe('setups', () => {
     expect(get(outs, 'quiet_first_hour').state).toBe('pending')
   })
 
+  it('decides "open above yesterday\'s high" from the open', () => {
+    const above = run({ open: 20250, fh: [20225, 20300], until: [9, 35] }, {}, at(9, 45))
+    expect(get(above, 'open_above_pdh')).toMatchObject({ state: 'decided', triggered: true, value: 20250, baseline: 20200 })
+    for (const open of [20100, 20200, 19700]) {
+      const outs = run({ open, fh: [Math.min(open, 19925), Math.max(open, 20075)], until: [9, 35] }, {}, at(9, 45))
+      expect(get(outs, 'open_above_pdh')).toMatchObject({ state: 'decided', triggered: false })
+    }
+  })
+
+  it('fires "the other side holds" on the first break of yesterday\'s high or low before 10:45', () => {
+    // yesterday 19800-20200; the 9:30 bar's range is `fh`, the 10:30 bar's is `rth`
+    const up = run({ fh: [19925, 20250], until: [9, 35] }, {}, at(9, 45))
+    expect(get(up, 'other_side_holds')).toMatchObject({ state: 'decided', triggered: true, value: 20200, baseline: 19800 })
+    expect(get(up, 'other_side_holds')).toMatchObject({ detail: { side: 'up', openedBeyond: 'no', breakAt: sec(at(9, 30)) } })
+    const gap = run({ open: 20250, fh: [20225, 20300], until: [9, 35] }, {}, at(9, 45))
+    expect(get(gap, 'other_side_holds')).toMatchObject({ triggered: true, detail: { side: 'up', openedBeyond: 'yes' } })
+    const down = run({ fh: [19750, 20050], until: [9, 35] }, {}, at(9, 45))
+    expect(get(down, 'other_side_holds')).toMatchObject({ triggered: true, value: 19800, baseline: 20200, detail: { side: 'down' } })
+    const later = run({ rth: [19850, 20300], until: [10, 35] }, {}, at(10, 45))
+    expect(get(later, 'other_side_holds')).toMatchObject({ triggered: true, detail: { side: 'up', breakAt: sec(at(10, 30)) } })
+    const both = run({ fh: [19750, 20250], until: [9, 35] }, {}, at(9, 45)) // both in the first minute
+    expect(get(both, 'other_side_holds')).toMatchObject({ state: 'decided', triggered: false, detail: { side: 'both' } })
+  })
+
+  it('waits for "the other side holds" until 10:45, then rules it out', () => {
+    expect(get(run({ until: [9, 35] }, {}, at(9, 45)), 'other_side_holds').state).toBe('pending')
+    expect(get(run({ until: [10, 50] }, {}, at(11, 0)), 'other_side_holds')).toMatchObject({ state: 'decided', triggered: false, detail: { side: 'none' } })
+    expect(get(run({ until: [10, 42] }, {}, at(10, 45)), 'other_side_holds').state).toBe('pending')
+    expect(get(run({ until: [10, 42] }, {}, at(11, 0)), 'other_side_holds').state).toBe('decided') // one missing bar tolerated
+    // a break at 10:50 is after the cut
+    const late = session(DAY, {}).map((b): Bar => (b[0] >= sec(at(10, 50)) ? [b[0], b[1], 20300, b[3], b[4], b[5]] : b))
+    const outs = evaluateSetups(DAY, dayDetail(DAY, late), history(), at(11, 0))
+    expect(get(outs, 'other_side_holds')).toMatchObject({ state: 'decided', triggered: false, detail: { side: 'none' } })
+  })
+
   it('decides the first-hour setups at about 10:45', () => {
     const quiet = run({ fh: [19960, 20050], p1030: 20040, until: [10, 35] }, {}, at(10, 45)) // 90 = 0.6x
     expect(get(quiet, 'quiet_first_hour')).toMatchObject({ state: 'decided', triggered: true, value: 90, baseline: 150 })
@@ -134,7 +169,7 @@ describe('setups', () => {
 
   it('skips setups built on yesterday when it was short or is missing', () => {
     const short = run({ until: [4, 50] }, { rthBars: 210 }, at(5, 0))
-    for (const id of ['big_day_smaller', 'quiet_day_bigger', 'overnight_took_high', 'open_outside_range']) {
+    for (const id of ['big_day_smaller', 'quiet_day_bigger', 'overnight_took_high', 'open_outside_range', 'open_above_pdh', 'other_side_holds']) {
       expect(get(short, id)).toMatchObject({ state: 'skipped' })
       expect((get(short, id) as { reason: string }).reason).toContain('short session')
     }
@@ -166,10 +201,21 @@ describe('setup wording', () => {
     const trend = setupLines(row('trend_from_open', -250, 400, 0.625, { open: 20000, p1030: 19750 }))
     expect(trend.headline).toContain('250 pts down from the open')
     expect(trend.headline).toContain('stays below the open')
+    const side = setupLines(row('other_side_holds', 19800, 20200, 1, { side: 'down', breakAt: sec(at(10, 5)), openedBeyond: 'no' }))
+    expect(side.headline).toBe('MNQ took out yesterday\'s low: yesterday\'s high likely holds today')
+    expect(side.facts[0]).toContain('below yesterday\'s low of 19,800 at 10:05 ET. Yesterday\'s high is 20,200, 400 pts away.')
+    expect(side.facts[1]).toContain('89% of the time (1025 days since 2021)')
+    const gap = setupLines(row('other_side_holds', 20200, 19800, 1, { side: 'up', breakAt: sec(at(9, 30)), openedBeyond: 'yes' }))
+    expect(gap.facts[0]).toContain('above yesterday\'s high of 20,200 from the open')
+    const pick = setupLines(row('open_above_pdh', 20250, 20200, 0.1))
+    expect(pick.headline).toContain('opened above yesterday\'s high')
+    expect(pick.facts[1]).toContain('71% of the time (308 days since 2021), and 74% in the last 12 months')
+    expect(pick.facts[2]).toContain('under the journal\'s 75% bar')
+    expect(notFiredText(row('other_side_holds', 0, 0, 0, { side: 'both' }))).toContain('both of yesterday\'s levels')
     for (const s of SETUPS) {
       const l = setupLines(row(s.id, 100, 200, 0.5, { side: 'above', open: 1, p1030: 2, prevClose: 3, prevLow: 0, prevHigh: 5 }))
       expect(l.headline.length).toBeGreaterThan(10)
-      expect(l.facts).toHaveLength(2)
+      expect(l.facts.length).toBeGreaterThanOrEqual(2)
       expect(notFiredText(row(s.id, 100, 200, 0.5, { prevLow: 1, prevHigh: 2 })).length).toBeGreaterThan(10)
     }
   })
@@ -195,7 +241,7 @@ describe('setup statuses (Stats and Settings)', () => {
 
   it('says what each setup did today', () => {
     const st = setupStatuses(rows, now)
-    expect(st).toHaveLength(7)
+    expect(st).toHaveLength(9)
     expect(st.find(s => s.id === 'big_day_smaller')).toMatchObject({ state: 'fired' })
     expect(st.find(s => s.id === 'big_day_smaller')!.text).toContain('Fired today at 5:00 AM ET')
     expect(st.find(s => s.id === 'quiet_overnight')!.text).toContain('not today (overnight 613 pts = 1.05× its average')
@@ -205,8 +251,8 @@ describe('setup statuses (Stats and Settings)', () => {
   })
 
   it('sums the morning up in one line', () => {
-    expect(signalsSummary(rows, now)).toMatch(/^Fired today: Big day → smaller \(5:00 AM\)\. 2 of 7 decided so far\./)
-    expect(signalsSummary([rows[1]], now)).toContain('Nothing has fired today; 1 of 7 decided')
+    expect(signalsSummary(rows, now)).toMatch(/^Fired today: Big day → smaller \(5:00 AM\)\. 2 of 9 decided so far\./)
+    expect(signalsSummary([rows[1]], now)).toContain('Nothing has fired today; 1 of 9 decided')
     expect(signalsSummary([], new Date('2026-12-16T09:00:00Z'))).toContain('start at 5:00 ET') // 4:00 ET
     expect(signalsSummary([], new Date('2026-12-19T15:00:00Z'))).toContain('No checks on weekends')
   })
