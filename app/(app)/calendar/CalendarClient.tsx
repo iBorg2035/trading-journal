@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight, NotebookPen } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { tradingDate } from '@/lib/risk'
 import { holidayOn, newsEventsOn, holidayText, etTimeLabel, type MarketCalendar } from '@/lib/marketCalendar'
-import { setupMeta, type SetupId } from '@/supabase/functions/market-signals/setups'
+import { setupLabel, setupMeta, type SetupId } from '@/supabase/functions/market-signals/setups'
 
 interface DayTrade { date: string; time: string | null; net_pnl: number; gross_pnl: number; fees: number }
 
@@ -185,7 +185,7 @@ function MarketBadges({ date, calendar, signals }: { date: string; calendar: Mar
       {signals.map(id => {
         const meta = setupMeta(id)
         return meta && (
-          <span key={id} className="px-1.5 rounded" title={`Hit ${meta.hit}: ${meta.title}`}
+          <span key={id} className="px-1.5 rounded" title={`${setupLabel(meta)}: ${meta.title}`}
             style={{ ...badge, background: 'rgba(167,139,250,0.15)', color: '#a78bfa' }}>
             {meta.badge}
           </span>

@@ -15,6 +15,7 @@ export interface LiveSignals { summary: string; statuses: SetupStatus[] }
 const card = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
 const muted = { color: 'var(--text-muted)' }
 const LIVE = '#a78bfa'
+const PICK = '#f59e0b' // a stat you asked to track that misses the 75% bar
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 // Formatted by hand, not with toLocaleDateString, so server and browser agree.
 const day = (iso: string) => {
@@ -88,13 +89,16 @@ function MiniPct({ label, p, hit }: { label: string; p: FindingPeriod; hit: bool
 
 function FindingCard({ f, status, open, onToggle }: { f: Finding; status?: SetupStatus; open: boolean; onToggle: () => void }) {
   const hit = f.status === 'hit'
+  const pick = f.status === 'pick'
   return (
-    <div className="rounded-xl" style={{ ...card, ...(hit ? { borderLeft: '3px solid var(--green)' } : {}) }}>
+    <div className="rounded-xl" style={{ ...card, ...(hit ? { borderLeft: '3px solid var(--green)' } : pick ? { borderLeft: `3px solid ${PICK}` } : {}) }}>
       <button onClick={onToggle} aria-expanded={open}
         className="w-full text-left px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2 mb-1">
-            {hit ? <Badge color="var(--green)" solid>Hit {f.hit}</Badge> : <Badge color="var(--text-muted)">Miss</Badge>}
+            {hit ? <Badge color="var(--green)" solid>Hit {f.hit}</Badge>
+              : pick ? <Badge color={PICK} solid>Your pick</Badge>
+              : <Badge color="var(--text-muted)">Miss</Badge>}
             <span className="text-xs" style={muted}>{knownLabel(f.known)}</span>
             {status && <Badge color={LIVE} solid={status.state === 'fired'}><Radio size={11} className="inline -mt-0.5 mr-1" />{status.state === 'fired' ? 'Fired today' : 'Live alert'}</Badge>}
           </div>
@@ -115,8 +119,8 @@ function FindingCard({ f, status, open, onToggle }: { f: Finding; status?: Setup
             <PeriodStat label="All history" p={f.all} hit={hit} />
           </div>
           <p className="text-xs mt-2" style={muted}>Baseline (tick on the bar): {f.baseline}.</p>
-          {hit && f.use && <p className="text-sm mt-3"><span className="font-semibold">How to use it:</span> {f.use}</p>}
-          {!hit && f.reason && <p className="text-sm mt-3"><span className="font-semibold">Why it missed:</span> {f.reason}</p>}
+          {(hit || pick) && f.use && <p className="text-sm mt-3"><span className="font-semibold">How to use it:</span> {f.use}</p>}
+          {!hit && !pick && f.reason && <p className="text-sm mt-3"><span className="font-semibold">Why it missed:</span> {f.reason}</p>}
           {f.caveat && <p className="text-xs mt-2" style={muted}>{f.caveat}</p>}
           {status && (
             <p className="text-xs mt-3 rounded-lg px-3 py-2" style={{ background: 'rgba(167,139,250,0.10)', color: 'var(--text)' }}>
@@ -132,7 +136,8 @@ function FindingCard({ f, status, open, onToggle }: { f: Finding; status?: Setup
 
 export default function FindingsView({ live }: { live: LiveSignals }) {
   const data = MNQ_FINDINGS
-  const [minPct, setMinPct] = useState<(typeof MIN_OPTIONS)[number]>('75')
+  // 70% by default so your picks show; with misses hidden, the rest are hits (75%+).
+  const [minPct, setMinPct] = useState<(typeof MIN_OPTIONS)[number]>('70')
   const [basis, setBasis] = useState<Basis>('both')
   const [hitsOnly, setHitsOnly] = useState(true)
   const [when, setWhen] = useState<When>('any')
@@ -141,6 +146,7 @@ export default function FindingsView({ live }: { live: LiveSignals }) {
   const toggle = (id: string) => setOpenIds(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
 
   const hits = data.findings.filter(f => f.status === 'hit').length
+  const picks = data.findings.filter(f => f.status === 'pick').length
   const shown = useMemo(
     () => sortFindings(filterFindings(data.findings, { minPct: Number(minPct), basis, hitsOnly, when }), sort, basis),
     [data.findings, minPct, basis, hitsOnly, when, sort],
@@ -150,7 +156,7 @@ export default function FindingsView({ live }: { live: LiveSignals }) {
     <div className="space-y-5 max-w-5xl">
       <div className="rounded-xl p-5" style={card}>
         <p className="text-sm">
-          {data.instrument} setups from the stat hunt: {data.findings.length} ideas tested, {hits} hits.
+          {data.instrument} setups from the stat hunt: {data.findings.length} ideas tested, {hits} hits{picks ? `, and ${picks} ${picks === 1 ? 'pick' : 'picks'} you asked to track under the 75% bar` : ''}.
         </p>
         <p className="text-xs mt-1" style={muted}>
           {day(data.start)} – {day(data.end)} · last 12 months from {day(data.recentFrom)} · updated {day(data.generatedAt)}
@@ -158,7 +164,7 @@ export default function FindingsView({ live }: { live: LiveSignals }) {
         <div className="flex items-start gap-2 text-xs mt-3 rounded-lg px-3 py-2" style={{ background: 'rgba(167,139,250,0.10)' }}>
           <Radio size={14} style={{ color: LIVE }} className="shrink-0 mt-0.5" />
           <span>
-            <span className="font-semibold">Live alerts:</span> the {live.statuses.length} hits that can be known by 11:00 ET are watched for every morning. {live.summary}
+            <span className="font-semibold">Live alerts:</span> the {live.statuses.length} setups that can be known by 11:00 ET (hits and your picks) are watched for every morning. {live.summary}
           </span>
         </div>
       </div>
@@ -183,7 +189,7 @@ export default function FindingsView({ live }: { live: LiveSignals }) {
           <Segmented label="Sort" value={sort} onChange={setSort} options={SORTS} />
           <label className="flex items-center gap-2 text-xs cursor-pointer sm:ml-auto">
             <input type="checkbox" checked={hitsOnly} onChange={e => setHitsOnly(e.target.checked)} />
-            Hits only
+            Hide misses
           </label>
         </div>
         <p className="text-xs" style={muted}>

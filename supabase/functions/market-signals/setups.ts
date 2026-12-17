@@ -1,5 +1,5 @@
-// The stat hunt's hits that can be known by 11:00 ET, checked live by the
-// market-signals Edge Function every 15 minutes from 5:00 to 11:00 ET on weekdays.
+// The stat hunt's hits that can be known by 11:00 ET (plus the user's picks), checked
+// live by the market-signals Edge Function every 15 minutes from 5:00 to 11:00 ET on weekdays.
 // Pure logic (no Deno or network APIs): vitest tests it and the web app imports the
 // setups' wording and numbers from here.
 //
@@ -8,7 +8,8 @@
 // 20-day averages are over the 20 trading days before the day in question, counting
 // only full sessions (380+ of 390 minutes) and needing 15 of them; "yesterday" is the
 // last day before today that had regular-hours bars. Hit 6 (quiet lunch) is known at
-// 13:00, after the window, so it isn't checked.
+// 13:00, after the window, so it isn't checked. Picks are stats the user asked to track
+// that miss the 75% bar (findings/random-stats.md, "Picks").
 
 import {
   addDays, baselines, etMinutes, etToUtc, evaluate, overnightReady, quietLines,
@@ -18,7 +19,7 @@ import {
 
 export type SetupId =
   | 'big_day_smaller' | 'quiet_day_bigger' | 'overnight_took_high' | 'quiet_overnight'
-  | 'open_outside_range' | 'quiet_first_hour' | 'trend_from_open'
+  | 'open_outside_range' | 'open_above_pdh' | 'other_side_holds' | 'quiet_first_hour' | 'trend_from_open'
 
 export interface SetupStats {
   recentPct: number; recentN: number // last 12 months: how often, on how many setup days
@@ -28,7 +29,8 @@ export interface SetupStats {
 
 export interface SetupMeta {
   id: SetupId
-  hit: number // number in findings/random-stats.md
+  hit: number // number in findings/random-stats.md (Hit N, or Pick N when `pick`)
+  pick?: boolean // asked for by the user, under the 75% bar
   findingId: string // id on the Stats tab's Findings view (lib/data/mnqFindings.json)
   badge: string // short label for the Calendar
   title: string
@@ -76,6 +78,20 @@ export const SETUPS: SetupMeta[] = [
     advice: 'Lean with the gap side for the day; don\'t count on a round trip back through yesterday\'s close.',
   },
   {
+    id: 'open_above_pdh', hit: 1, pick: true, findingId: 'open-above-pdh-close-above', badge: 'Open > PDH',
+    title: 'Open above yesterday\'s high → close above it', when: 'at about 9:45 ET, from the 9:30 open',
+    event: [[9, 30], [16, 0]],
+    stats: { recentPct: 74.1, recentN: 54, allPct: 70.5, allN: 308, basePct: 60.1 },
+    advice: 'Lean on yesterday\'s high as support for the day: a close back under it happens about 3 days in 10. This one is under the 75% bar; it\'s tracked because you asked for it.',
+  },
+  {
+    id: 'other_side_holds', hit: 9, findingId: 'pdh-pdl-other-side-holds', badge: 'Other side holds',
+    title: 'Yesterday\'s high or low taken → the other side holds', when: 'as soon as 9:30–16:00 trades beyond yesterday\'s high or low (until 10:45)',
+    event: [[9, 30], [16, 0]],
+    stats: { recentPct: 89.3, recentN: 197, allPct: 88.6, allN: 1025, basePct: 50.5 },
+    advice: 'Treat the other side of yesterday\'s range as out of reach today: don\'t target it, and don\'t fade the break expecting a swing all the way across.',
+  },
+  {
     id: 'quiet_first_hour', hit: 3, findingId: 'quiet-first-hour', badge: 'Quiet 1st hour',
     title: 'Quiet first hour → below-average day', when: 'at about 10:45 ET, once the 9:30-10:30 hour is in',
     event: [[10, 30], [16, 0]],
@@ -92,6 +108,7 @@ export const SETUPS: SetupMeta[] = [
 ]
 export const SETUP_IDS = SETUPS.map(s => s.id)
 export const setupMeta = (id: string): SetupMeta | undefined => SETUPS.find(s => s.id === id)
+export const setupLabel = (m: SetupMeta) => `${m.pick ? 'Pick' : 'Hit'} ${m.hit}`
 
 export const BIG_DAY_RATIO = 1.5
 export const QUIET_DAY_RATIO = 0.7
@@ -111,6 +128,8 @@ export interface DayDetail extends DayStats {
   fhRange: number | null // 9:30-10:29
   fhLast: number | null // time of the last bar before 10:30
   p1030: number | null // close of the last bar before 10:30
+  rth: [number, number, number][] // regular-hours bars before 10:45 as [time, high, low], in time order
+  rthLast: number | null // time of the last regular-hours bar
 }
 
 export function dayDetail(day: string, bars: Bar[]): DayDetail {
@@ -123,6 +142,8 @@ export function dayDetail(day: string, bars: Bar[]): DayDetail {
   let o: number | null = null, oT: number | null = null, c: number | null = null, cT = -Infinity
   let rh = -Infinity, rl = Infinity, fh = -Infinity, fl = Infinity
   let fhLast: number | null = null, p1030: number | null = null
+  const h1045 = etToUtc(day, 10, 45).getTime() / 1000
+  const rth: [number, number, number][] = []
   for (const [t, bo, h, l, bc] of bars) {
     if (t >= start && t < open) {
       if (h > oh) oh = h
@@ -132,6 +153,7 @@ export function dayDetail(day: string, bars: Bar[]): DayDetail {
       if (t > cT) { cT = t; c = bc }
       if (h > rh) rh = h
       if (l < rl) rl = l
+      if (t < h1045) rth.push([t, h, l])
       if (t < h1030) {
         if (h > fh) fh = h
         if (l < fl) fl = l
@@ -145,6 +167,7 @@ export function dayDetail(day: string, bars: Bar[]): DayDetail {
     open: o, openT: oT,
     high: base.rthBars ? rh : null, low: base.rthBars ? rl : null, close: c,
     fhRange: fhLast !== null ? fh - fl : null, fhLast, p1030,
+    rth: rth.sort((a, b) => a[0] - b[0]), rthLast: base.rthBars ? cT : null,
   }
 }
 
@@ -251,6 +274,50 @@ export function evaluateSetups(day: string, today: DayDetail, history: DayDetail
     }
   }
 
+  // Pick 1: the 9:30 open above yesterday's high.
+  {
+    const id = 'open_above_pdh'
+    if (prevProblem) out.push({ id, state: 'skipped', reason: prevProblem })
+    else if (today.openT === null || today.open === null) out.push({ id, state: 'pending', reason: 'waiting for the 9:30 open' })
+    else if (today.openT > hhmm(day, 9, 34)) out.push({ id, state: 'skipped', reason: 'the 9:30 bar is missing' })
+    else {
+      decided(id, today.open > prev!.high!, today.open, prev!.high!, rthAvg ? (today.open - prev!.high!) / rthAvg : 0,
+        { prevDay: prev!.day, prevClose: prev!.close })
+    }
+  }
+
+  // Hit 9: the first of yesterday's high and low to be traded through before 10:45 (an
+  // open beyond it counts). The check sees bars in order, so the first break it sees is
+  // the first of the day; if the other level has also gone by then, it doesn't fire.
+  {
+    const id = 'other_side_holds'
+    if (prevProblem) out.push({ id, state: 'skipped', reason: prevProblem })
+    else if (today.openT === null) out.push({ id, state: 'pending', reason: 'waiting for the 9:30 open' })
+    else if (today.openT > hhmm(day, 9, 34)) out.push({ id, state: 'skipped', reason: 'the 9:30 bar is missing' })
+    else {
+      const ph = prev!.high!, pl = prev!.low!
+      let tUp: number | null = null, tDn: number | null = null
+      for (const [t, h, l] of today.rth) {
+        if (tUp === null && h > ph) tUp = t
+        if (tDn === null && l < pl) tDn = t
+      }
+      const range = rthAvg ? (ph - pl) / rthAvg : 0
+      if (tUp !== null || tDn !== null) {
+        const up = tUp !== null && (tDn === null || tUp < tDn)
+        const both = tUp !== null && tDn !== null
+        decided(id, !both, up ? ph : pl, up ? pl : ph, range, {
+          side: both ? 'both' : up ? 'up' : 'down', breakAt: up ? tUp : tDn, prevDay: prev!.day,
+          openedBeyond: (up ? tUp : tDn) === today.openT && (up ? today.open! > ph : today.open! < pl) ? 'yes' : 'no',
+        })
+      } else if (today.rthLast !== null && (today.rthLast >= hhmm(day, 10, 44) ||
+        (etMinutes(now) >= 10 * 60 + 55 && today.rthLast >= hhmm(day, 10, 40)))) {
+        decided(id, false, today.high ?? 0, ph, range, { side: 'none', prevDay: prev!.day, prevHigh: ph, prevLow: pl })
+      } else {
+        out.push({ id, state: 'pending', reason: `watching for a trade beyond yesterday's high (${ph}) or low (${pl}) until 10:45` })
+      }
+    }
+  }
+
   // Hits 3 and 4: from the first hour (9:30-10:29).
   {
     const ready = firstHourReady(today, day, now)
@@ -295,6 +362,11 @@ export interface SetupRow extends SignalRow {
 const pts = (x: number) => `${Math.round(x).toLocaleString('en-US')} pts`
 const pct = (x: number) => `${Math.round(x)}%`
 const price = (x: unknown) => (typeof x === 'number' ? x.toLocaleString('en-US', { maximumFractionDigits: 2 }) : String(x))
+const clock = (t: unknown) => {
+  if (typeof t !== 'number') return ''
+  const m = etMinutes(new Date(t * 1000))
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} ET`
+}
 const record = (s: SetupStats, what: string, other = 'On other days it\'s') =>
   `${what} ${pct(s.allPct)} of the time (${s.allN} days since 2021), and ${pct(s.recentPct)} in the last 12 months (${s.recentN} days). ${other} about ${pct(s.basePct)}.`
 
@@ -343,6 +415,27 @@ export function setupLines(row: SetupRow): AlertLines {
         advice: meta.advice,
       }
     }
+    case 'open_above_pdh':
+      return {
+        headline: 'MNQ opened above yesterday\'s high: the close likely stays above it',
+        facts: [
+          `9:30 open ${price(row.value)}, above yesterday's 9:30–16:00 high of ${price(row.baseline)}.`,
+          record(s, 'On days like this, the 16:00 close stayed above yesterday\'s high', 'On days that break the high later it\'s'),
+          'This one is under the journal\'s 75% bar: it\'s a pick you asked to track.',
+        ],
+        advice: meta.advice,
+      }
+    case 'other_side_holds': {
+      const up = d.side === 'up'
+      return {
+        headline: `MNQ took out yesterday's ${up ? 'high' : 'low'}: yesterday's ${up ? 'low' : 'high'} likely holds today`,
+        facts: [
+          `9:30–16:00 traded ${up ? 'above' : 'below'} yesterday's ${up ? 'high' : 'low'} of ${price(row.value)}${d.openedBeyond === 'yes' ? ' from the open' : ` at ${clock(d.breakAt)}`}. Yesterday's ${up ? 'low' : 'high'} is ${price(row.baseline)}, ${pts(Math.abs(row.value - row.baseline))} away.`,
+          record(s, 'Once one side of yesterday\'s range went, the other side held all day', 'On any day, a given level holds'),
+        ],
+        advice: meta.advice,
+      }
+    }
     case 'quiet_first_hour':
       return {
         headline: 'Quiet first hour on MNQ: a below-average day is likely',
@@ -375,6 +468,10 @@ export function notFiredText(row: SetupRow): string {
     case 'quiet_day_bigger': return `yesterday ${row.ratio.toFixed(2)}× its average (needs ${QUIET_DAY_RATIO}× or less)`
     case 'overnight_took_high': return `the overnight stayed below yesterday's high of ${price(row.baseline)}`
     case 'open_outside_range': return `opened inside yesterday's range (${price(d.prevLow)}–${price(d.prevHigh)})`
+    case 'open_above_pdh': return `opened at or below yesterday's high of ${price(row.baseline)}`
+    case 'other_side_holds': return d.side === 'both'
+      ? 'both of yesterday\'s levels went before the check saw the first one'
+      : `no trade beyond yesterday's high (${price(d.prevHigh)}) or low (${price(d.prevLow)}) before 10:45`
     case 'quiet_first_hour': return `first hour ${pts(row.value)} = ${row.ratio.toFixed(2)}× its average (needs ${QUIET_FIRST_HOUR_RATIO}× or less)`
     case 'trend_from_open': return `${pts(Math.abs(row.value))} from the open = ${row.ratio.toFixed(2)}× an average day (needs ${TREND_RATIO}× or more)`
   }

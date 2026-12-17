@@ -18,7 +18,7 @@ export interface FindingPeriod {
 export interface Finding {
   id: string
   hit: number | null
-  status: 'hit' | 'miss'
+  status: 'hit' | 'pick' | 'miss' // pick: asked for by the user, under the bar
   title: string
   setup: string
   outcome: string
@@ -66,9 +66,10 @@ export function lift(f: Finding, basis: Basis = 'both'): number {
   return basis === 'recent' ? r : basis === 'all' ? a : Math.min(r, a)
 }
 
-// Minutes after midnight ET when the setup is known; 'Prior close' sorts first (-1).
+// Minutes after midnight ET when the setup is known (the start of a range such as
+// '9:30–10:45'); 'Prior close' sorts first (-1).
 export function knownMinutes(known: string): number {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(known)
+  const m = /^(\d{1,2}):(\d{2})(?:–\d{1,2}:\d{2})?$/.exec(known)
   return m ? Number(m[1]) * 60 + Number(m[2]) : -1
 }
 
@@ -85,17 +86,20 @@ export const WHEN_LABEL: Record<When, string> = {
   later: 'Midday on',
 }
 
-export const knownLabel = (known: string) => (known === 'Prior close' ? 'Known at yesterday\'s close' : `Known at ${known} ET`)
+export const knownLabel = (known: string) => (known === 'Prior close' ? 'Known at yesterday\'s close'
+  : known.includes('–') ? `Known between ${known.replace('–', ' and ')} ET` : `Known at ${known} ET`)
 
+// hitsOnly keeps hits and picks (everything but misses).
 export function filterFindings(list: Finding[], f: { minPct: number; basis: Basis; hitsOnly: boolean; when: When }): Finding[] {
   return list.filter(x =>
-    (!f.hitsOnly || x.status === 'hit') &&
+    (!f.hitsOnly || x.status !== 'miss') &&
     winPct(x, f.basis) >= f.minPct &&
     (f.when === 'any' || whenGroup(x.known) === f.when))
 }
 
 export function sortFindings(list: Finding[], sort: FindingSort, basis: Basis = 'both'): Finding[] {
-  const hitsFirst = (a: Finding, b: Finding) => (a.status === b.status ? 0 : a.status === 'hit' ? -1 : 1)
+  const rank = { hit: 0, pick: 1, miss: 2 }
+  const hitsFirst = (a: Finding, b: Finding) => rank[a.status] - rank[b.status]
   const byWin = (a: Finding, b: Finding) => winPct(b, basis) - winPct(a, basis)
   const out = [...list]
   if (sort === 'win') out.sort((a, b) => byWin(a, b) || hitsFirst(a, b))
