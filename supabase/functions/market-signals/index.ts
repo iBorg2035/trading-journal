@@ -6,13 +6,15 @@
 // setup that can be decided by now and hasn't been. A decision (fired or not) is saved
 // once to market_signals: the web banner, Calendar badges and Stats read that. When
 // one fires, everyone who turned signal emails on in Settings (signal_alert_prefs) gets
-// an email with a calendar invite, once per setup per day (signal_alert_sends).
+// one email per run listing every signal they haven't had yet today, with a calendar
+// invite for the day's single "MNQ signals" event, which each later email updates
+// (signal_alert_sends records which signals each person has had).
 //
 // Other ways in:
 //   POST {"date":"YYYY-MM-DD"} - recompute a past day from stored bars as of 11:00 ET;
 //                                returns every setup's result, writes and sends nothing.
 //   POST {"test":true}         - signed-in users only (Settings' "Send a test email"):
-//                                emails the caller a sample alert. Once per 2 minutes.
+//                                emails the caller the last day's signals. Once per 2 minutes.
 //
 // Email goes out through AgentMail. Secrets (Edge Functions -> Secrets):
 //   AGENTMAIL_API_KEY  (am_...)
@@ -20,9 +22,9 @@
 //   APP_URL            optional; the journal's address for links
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
-import { addDays, base64Utf8, buildAlertEmail, buildAlertInvite, etDate, etToUtc, type Bar } from './signal.ts'
+import { addDays, base64Utf8, buildAlertsEmail, buildAlertInvite, etDate, etToUtc, type Bar } from './signal.ts'
 import {
-  dayDetail, evaluateSetups, inScanWindow, inviteSummary, notFiredText, setupLines, setupMeta, SETUP_IDS,
+  alertBundle, dayDetail, evaluateSetups, inScanWindow, notFiredText, setupLines, SETUP_IDS,
   type SetupId, type SetupRow,
 } from './setups.ts'
 
@@ -59,16 +61,19 @@ function prevWeekday(day: string): string {
   return d
 }
 
-async function sendAlert(row: SetupRow, to: string, test: boolean): Promise<void> {
+// One email with every signal in `fresh`. Its invite is the day's one signals event,
+// listing everything in `today`; `sequence` grows with each email of the day so
+// calendars update that event instead of adding another.
+async function sendAlerts(fresh: SetupRow[], today: SetupRow[], to: string, test: boolean, sequence: number): Promise<void> {
   const key = Deno.env.get('AGENTMAIL_API_KEY')
   const inbox = Deno.env.get('AGENTMAIL_INBOX')
   if (!key || !inbox) throw new Error('email is not set up (AGENTMAIL_API_KEY / AGENTMAIL_INBOX secrets)')
-  const meta = setupMeta(row.signal)!
-  const lines = setupLines(row)
-  const { subject, text, html } = buildAlertEmail(lines, row.trading_day, APP_URL, test)
+  const day = fresh[0].trading_day
+  const b = alertBundle(fresh, today)
+  const { subject, text, html } = buildAlertsEmail(b.sections, b.names, day, APP_URL, test)
   const ics = buildAlertInvite({
-    uid: row.signal.replace(/_/g, '-'), day: row.trading_day, lines, summary: inviteSummary(row),
-    start: meta.event[0], end: meta.event[1], organizer: inbox, attendee: to, appUrl: APP_URL, now: new Date(), test,
+    uid: 'market-signals', day, lines: b.invite.lines, summary: b.invite.summary, start: b.invite.start, end: b.invite.end,
+    organizer: inbox, attendee: to, appUrl: APP_URL, now: new Date(), test, sequence,
   })
   const res = await fetch(`https://api.agentmail.to/v0/inboxes/${encodeURIComponent(inbox)}/messages/send`, {
     method: 'POST',
@@ -81,24 +86,35 @@ async function sendAlert(row: SetupRow, to: string, test: boolean): Promise<void
   if (!res.ok) throw new Error(`AgentMail ${res.status}: ${(await res.text()).slice(0, 200)}`)
 }
 
-// Email one fired signal to everyone opted in who hasn't had it yet today.
-async function emailOptedIn(supabase: SupabaseClient, row: SetupRow) {
+// Email each opted-in user, at most once per run, every signal that fired today that
+// they haven't had yet.
+async function emailOptedIn(supabase: SupabaseClient, day: string, fired: SetupRow[]) {
+  const errors: string[] = []
+  if (!fired.length) return { emailed: 0, errors }
   const [{ data: prefs, error: pe }, { data: sent, error: se }] = await Promise.all([
     supabase.from('signal_alert_prefs').select('user_id').eq('email', true),
-    supabase.from('signal_alert_sends').select('user_id').eq('trading_day', row.trading_day).eq('signal', row.signal),
+    supabase.from('signal_alert_sends').select('user_id, signal').eq('trading_day', day),
   ])
   if (pe || se) throw new Error((pe ?? se)!.message)
-  const done = new Set((sent ?? []).map(s => s.user_id as string))
+  const had = new Map<string, Set<string>>()
+  for (const s of sent ?? []) {
+    const u = s.user_id as string
+    if (!had.has(u)) had.set(u, new Set())
+    had.get(u)!.add(s.signal as string)
+  }
   let emailed = 0
-  const errors: string[] = []
   for (const { user_id } of prefs ?? []) {
-    if (done.has(user_id)) continue
+    const got = had.get(user_id) ?? new Set<string>()
+    const fresh = fired.filter(r => !got.has(r.signal))
+    if (!fresh.length) continue
     try {
       const { data, error } = await supabase.auth.admin.getUserById(user_id)
       const email = data?.user?.email
       if (error || !email) throw new Error(error?.message ?? 'user has no email')
-      await sendAlert(row, email, false)
-      await supabase.from('signal_alert_sends').insert({ trading_day: row.trading_day, signal: row.signal, user_id })
+      await sendAlerts(fresh, fired, email, false, got.size)
+      const { error: ie } = await supabase.from('signal_alert_sends')
+        .insert(fresh.map(r => ({ trading_day: day, signal: r.signal, user_id })))
+      if (ie) throw new Error(`sent, but not recorded: ${ie.message}`)
       emailed++
     } catch (e) {
       errors.push(e instanceof Error ? e.message : String(e))
@@ -132,17 +148,22 @@ Deno.serve(async (req: Request) => {
     const { data: recent } = await supabase.from('market_signal_runs').select('ran_at')
       .eq('status', 'test').eq('detail', `test to ${user.id}`).gte('ran_at', new Date(now.getTime() - 2 * 60_000).toISOString()).limit(1)
     if (recent?.length) return json({ error: 'a test was sent less than 2 minutes ago' }, 429)
-    const { data: last } = await supabase.from('market_signals').select(ROW)
-      .eq('triggered', true).order('trading_day', { ascending: false }).order('created_at', { ascending: false }).limit(1).maybeSingle()
-    const row: SetupRow = last ? toRow(last)
-      : { trading_day: etDate(now), signal: 'quiet_overnight', value: 150, baseline: 300, ratio: 0.5, detail: { rthAvg: 380, typicalRange: 281 } }
+    // Everything that fired on the last day anything did, as one email (a sample if nothing has).
+    const { data: last } = await supabase.from('market_signals').select('trading_day')
+      .eq('triggered', true).order('trading_day', { ascending: false }).limit(1).maybeSingle()
+    const { data: lastRows } = last
+      ? await supabase.from('market_signals').select(ROW).eq('trading_day', last.trading_day).eq('triggered', true)
+      : { data: [] }
+    const sample: SetupRow = { trading_day: '', signal: 'quiet_overnight', value: 150, baseline: 300, ratio: 0.5, detail: { rthAvg: 380, typicalRange: 281 } }
+    const rows = (lastRows?.length ? lastRows.map(toRow) : [sample]).map(r => ({ ...r, trading_day: etDate(now) }))
+    const what = rows.length === 1 ? rows[0].signal : 'several'
     try {
-      await sendAlert({ ...row, trading_day: etDate(now) }, user.email, true)
-      await log(etDate(now), row.signal, 'test', `test to ${user.id}`)
-      return json({ status: 'sent', to: user.email, signal: row.signal })
+      await sendAlerts(rows, rows, user.email, true, 0)
+      await log(etDate(now), what, 'test', `test to ${user.id}`)
+      return json({ status: 'sent', to: user.email, signals: rows.map(r => r.signal) })
     } catch (e) {
       const detail = e instanceof Error ? e.message : String(e)
-      await log(etDate(now), row.signal, 'error', `test: ${detail}`)
+      await log(etDate(now), what, 'error', `test: ${detail}`)
       return json({ error: detail }, 502)
     }
   }
@@ -211,17 +232,11 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    // Email every signal that fired today to anyone opted in who hasn't had it.
-    let emailed = 0
-    const errors: string[] = []
-    for (const r of saved.values()) {
-      if (!r.triggered) continue
-      const res = await emailOptedIn(supabase, toRow(r))
-      emailed += res.emailed
-      errors.push(...res.errors)
-    }
+    // One email per opted-in user with whatever fired today that they haven't had.
+    const fired = [...saved.values()].filter(r => r.triggered).map(toRow)
+    const { emailed, errors } = await emailOptedIn(supabase, day, fired)
     if (errors.length) await log(day, 'email', 'error', `email: ${errors.join('; ')}`)
-    return json({ status: 'ok', day, results, fired: [...saved.values()].filter(r => r.triggered).map(r => r.signal), emailed, errors })
+    return json({ status: 'ok', day, results, fired: fired.map(r => r.signal), emailed, errors })
   } catch (e) {
     const detail = e instanceof Error ? e.message : String(e)
     await log(day, 'all', 'error', detail)

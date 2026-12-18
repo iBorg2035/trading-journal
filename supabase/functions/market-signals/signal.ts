@@ -220,23 +220,40 @@ export function buildEmail(row: SignalRow, appUrl: string, test = false): { subj
 
 // Any setup's alert email (setups.ts writes the lines).
 export function buildAlertEmail(lines: AlertLines, day: string, appUrl: string, test = false): { subject: string; text: string; html: string } {
-  const { headline, facts, advice } = lines
+  return buildAlertsEmail([lines], [], day, appUrl, test)
+}
+
+// One email for everything a check found. With one alert its headline is the subject;
+// with several, the subject names them (`names`, e.g. the Calendar badges) and each
+// gets its own section.
+export function buildAlertsEmail(sections: AlertLines[], names: string[], day: string, appUrl: string, test = false): { subject: string; text: string; html: string } {
   const tag = test ? '[TEST] ' : ''
-  const subject = `${tag}${headline} (${dayLabel(day)})`
+  const many = sections.length > 1
+  const title = many ? `MNQ: ${sections.length} signals` : sections[0].headline
+  const subject = `${tag}${title}${many ? `: ${names.join(', ')}` : ''} (${dayLabel(day)})`
   const footer = test
-    ? 'This is a test you sent from the journal\'s Settings. The numbers are from the most recent signal that fired.'
+    ? 'This is a test you sent from the journal\'s Settings. The numbers are from the last day a signal fired.'
     : 'You get this because signal emails are on in the journal\'s Settings.'
   const text = [
-    `${tag}${headline}, ${dayLabel(day)}`, '',
-    ...facts.flatMap(f => [f, '']),
-    `How to use it: ${advice}`, '',
+    `${tag}${title}, ${dayLabel(day)}`, '',
+    ...sections.flatMap((s, i) => [
+      ...(i ? ['---', ''] : []),
+      ...(many ? [s.headline, ''] : []),
+      ...s.facts.flatMap(f => [f, '']),
+      `How to use it: ${s.advice}`, '',
+    ]),
     `Open the journal: ${appUrl}`, '',
     footer,
   ].join('\n')
+  const section = (s: AlertLines, i: number) => [
+    i ? '<div style="border-top:1px solid #ddd;margin:14px 0 12px"></div>' : '',
+    many ? `<h3 style="font-size:15px;margin:0 0 8px">${esc(s.headline)}</h3>` : '',
+    ...s.facts.map(f => `<p style="margin:0 0 10px">${esc(f)}</p>`),
+    `<p style="margin:0 0 10px"><b>How to use it:</b> ${esc(s.advice)}</p>`,
+  ].filter(Boolean).join('\n')
   const html = `<div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;color:#111;max-width:560px">
-<h2 style="font-size:17px;margin:0 0 12px">${esc(tag + headline)}, ${esc(dayLabel(day))}</h2>
-${facts.map(f => `<p style="margin:0 0 10px">${esc(f)}</p>`).join('\n')}
-<p style="margin:0 0 10px"><b>How to use it:</b> ${esc(advice)}</p>
+<h2 style="font-size:17px;margin:0 0 12px">${esc(tag + title)}, ${esc(dayLabel(day))}</h2>
+${sections.map(section).join('\n')}
 <p style="margin:16px 0"><a href="${esc(appUrl)}" style="color:#2563eb">Open the journal</a></p>
 <p style="margin:0;color:#666;font-size:12px">${esc(footer)}</p>
 </div>`
@@ -272,13 +289,19 @@ export function buildInvite(opts: {
   })
 }
 
-// Any setup's calendar invite, from `start` to `end` (ET wall clock) on `day`.
+// A calendar invite from `start` to `end` (ET wall clock) on `day`, describing one alert
+// or several. Sending it again with the same uid and day and a higher `sequence`
+// updates the event in the recipient's calendar instead of adding another.
 export function buildAlertInvite(opts: {
-  uid: string; day: string; lines: AlertLines; summary: string; start: [number, number]; end: [number, number]
-  organizer: string; attendee: string; appUrl: string; now: Date; test?: boolean
+  uid: string; day: string; lines: AlertLines | AlertLines[]; summary: string; start: [number, number]; end: [number, number]
+  organizer: string; attendee: string; appUrl: string; now: Date; test?: boolean; sequence?: number
 }): string {
   const { uid, day, summary, start, end, organizer, attendee, appUrl, now, test } = opts
-  const { facts, advice } = opts.lines
+  const sections = Array.isArray(opts.lines) ? opts.lines : [opts.lines]
+  const many = sections.length > 1
+  const description = sections
+    .map(s => [...(many ? [s.headline] : []), ...s.facts, `How to use it: ${s.advice}`].join('\n\n'))
+    .join('\n\n---\n\n') + `\n\n${appUrl}`
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -291,13 +314,13 @@ export function buildAlertInvite(opts: {
     `DTSTART:${icsUtc(etToUtc(day, start[0], start[1]))}`,
     `DTEND:${icsUtc(etToUtc(day, end[0], end[1]))}`,
     `SUMMARY:${icsText(`${test ? '[TEST] ' : ''}${summary}`)}`,
-    `DESCRIPTION:${icsText([...facts, `How to use it: ${advice}`, appUrl].join('\n\n'))}`,
+    `DESCRIPTION:${icsText(description)}`,
     `URL:${appUrl}`,
     `ORGANIZER;CN=Trading Journal:mailto:${organizer}`,
     `ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=FALSE:mailto:${attendee}`,
     'STATUS:CONFIRMED',
     'TRANSP:TRANSPARENT',
-    'SEQUENCE:0',
+    `SEQUENCE:${opts.sequence ?? 0}`,
     'END:VEVENT',
     'END:VCALENDAR',
   ]
