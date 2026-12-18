@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { addDays, etToUtc, buildAlertInvite, type Bar } from '@/supabase/functions/market-signals/signal'
+import { addDays, etToUtc, buildAlertInvite, buildAlertEmail, buildAlertsEmail, type Bar } from '@/supabase/functions/market-signals/signal'
 import {
-  SETUPS, SETUP_IDS, dayDetail, evaluateSetups, inScanWindow, setupLines, notFiredText, firstHourReady,
+  SETUPS, SETUP_IDS, dayDetail, evaluateSetups, inScanWindow, setupLines, notFiredText, firstHourReady, alertBundle,
   type SetupOutcome, type SetupRow,
 } from '@/supabase/functions/market-signals/setups'
 import { setupStatuses, signalsSummary, toSignalRow } from '@/lib/marketSignals'
@@ -229,6 +229,49 @@ describe('setup wording', () => {
     expect(ics).toContain('UID:quiet-first-hour-2026-12-16@trading-journal')
     expect(ics).toContain('DTSTART:20261216T153000Z')
     expect(ics).toContain('DTEND:20261216T210000Z')
+  })
+})
+
+describe('one email per check', () => {
+  const r = (signal: SetupRow['signal'], detail: SetupRow['detail'] = {}): SetupRow =>
+    ({ trading_day: DAY, signal, value: 20250, baseline: 20200, ratio: 0.6, detail: { side: 'up', prevClose: 20010, ...detail } })
+
+  it('puts every new signal in one email, named in the subject', () => {
+    const fresh = [r('other_side_holds', { openedBeyond: 'yes' }), r('open_outside_range', { side: 'above' }), r('open_above_pdh')]
+    const b = alertBundle(fresh, fresh)
+    expect(b.names).toEqual(['Open outside', 'Open > PDH', 'Other side holds']) // in setup order
+    const e = buildAlertsEmail(b.sections, b.names, DAY, 'https://j.example')
+    expect(e.subject).toBe('MNQ: 3 signals: Open outside, Open > PDH, Other side holds (Wed, Dec 16)')
+    expect(e.html.match(/<h3/g)).toHaveLength(3)
+    expect(e.text.match(/How to use it:/g)).toHaveLength(3)
+    for (const s of b.sections) expect(e.text).toContain(s.headline)
+    expect(buildAlertsEmail(b.sections, b.names, DAY, 'x', true).subject.startsWith('[TEST] MNQ: 3 signals')).toBe(true)
+  })
+
+  it('writes a single signal\'s email as before', () => {
+    const one = alertBundle([r('open_above_pdh')], [r('open_above_pdh')])
+    expect(buildAlertsEmail(one.sections, one.names, DAY, 'x')).toEqual(buildAlertEmail(setupLines(r('open_above_pdh')), DAY, 'x'))
+    expect(one.invite.summary).toBe('MNQ: Open above yesterday\'s high → close above it')
+  })
+
+  it('keeps one calendar event a day, listing everything so far, that each email updates', () => {
+    const early = r('big_day_smaller'), later = r('quiet_first_hour')
+    const b = alertBundle([later], [later, early])
+    expect(b.sections.map(s => s.headline)).toEqual(['Quiet first hour on MNQ: a below-average day is likely'])
+    expect(b.invite.summary).toBe('MNQ signals: Big day → smaller, Quiet 1st hour')
+    expect([b.invite.start, b.invite.end]).toEqual([[9, 30], [16, 0]])
+    expect(alertBundle([later], [later]).invite.start).toEqual([10, 30])
+    const ics = buildAlertInvite({
+      uid: 'market-signals', day: DAY, lines: b.invite.lines, summary: b.invite.summary, start: b.invite.start, end: b.invite.end,
+      organizer: 'alerts@agentmail.to', attendee: 'me@example.com', appUrl: 'https://j.example', now: new Date('2026-12-16T15:45:00Z'), sequence: 1,
+    })
+    const lines = ics.split('\r\n')
+    expect(lines).toContain('UID:market-signals-2026-12-16@trading-journal')
+    expect(lines).toContain('SEQUENCE:1')
+    for (const l of lines) expect(new TextEncoder().encode(l).length).toBeLessThanOrEqual(75)
+    const unfolded = ics.replace(/\r\n /g, '')
+    expect(unfolded).toContain('Huge day yesterday on MNQ: today is likely smaller')
+    expect(unfolded).toContain('Quiet first hour on MNQ')
   })
 })
 

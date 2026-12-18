@@ -81,7 +81,8 @@ export default function SignalAlertSettings({ userId, email, initialOn, ready, s
             <span>
               Email me when a signal fires
               <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
-                To {email}, one email per signal, with a calendar invite so it shows in your calendar too.
+                To {email}: one email per check, listing every signal that fired since the last one, plus a
+                calendar event for the day that each email updates.
               </span>
             </span>
           </label>

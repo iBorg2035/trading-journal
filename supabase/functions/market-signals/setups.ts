@@ -481,3 +481,29 @@ export function inviteSummary(row: SetupRow): string {
   const meta = setupMeta(row.signal)!
   return `MNQ: ${meta.title}`
 }
+
+// ---- One email per check ----
+
+const mins = (t: [number, number]) => t[0] * 60 + t[1]
+
+/**
+ * What one person's email holds. `fresh`: the signals they haven't had today, one
+ * section each. `today`: every signal that fired today, for the day's single calendar
+ * event, which each later email updates (same uid, higher sequence).
+ */
+export function alertBundle(fresh: SetupRow[], today: SetupRow[]) {
+  const byOrder = (a: SetupRow, b: SetupRow) => SETUP_IDS.indexOf(a.signal) - SETUP_IDS.indexOf(b.signal)
+  const f = [...fresh].sort(byOrder)
+  const all = [...new Map([...today, ...fresh].map(r => [r.signal, r])).values()].sort(byOrder)
+  const metas = all.map(r => setupMeta(r.signal)!)
+  return {
+    sections: f.map(setupLines),
+    names: f.map(r => setupMeta(r.signal)!.badge),
+    invite: {
+      lines: all.map(setupLines),
+      summary: all.length === 1 ? inviteSummary(all[0]) : `MNQ signals: ${metas.map(m => m.badge).join(', ')}`,
+      start: metas.map(m => m.event[0]).reduce((a, b) => (mins(b) < mins(a) ? b : a)),
+      end: metas.map(m => m.event[1]).reduce((a, b) => (mins(b) > mins(a) ? b : a)),
+    },
+  }
+}
