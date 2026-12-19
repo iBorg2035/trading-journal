@@ -7,38 +7,13 @@ import { useRouter } from 'next/navigation'
 import { FUTURES_POINT_VALUES } from '@/lib/risk'
 import { parseCSV } from '@/lib/csv'
 import { sessionFor } from '@/lib/sessions'
+import { backtestDupKeys, isReplayOrdersExport, parseReplayOrders, replayOrderSymbols, type ParsedRow, type ParseResult } from '@/lib/replayOrders'
 
 // Parses TradingView's Strategy Tester "List of trades" export — a fundamentally
 // different shape from the live-trade importer's one-row-per-trade CSV: each trade
 // is TWO rows (an "Entry ..." row and an "Exit ..." row) sharing a "Trade number",
 // with no symbol column at all (the export is scoped to one instrument/chart).
-
-interface ParsedRow {
-  tradeNumber: string
-  date: string
-  time: string | null
-  side: string
-  entry_price: number
-  exit_price: number
-  entry_qty: number
-  exit_qty: number
-  exit_time: string | null
-  session: string | null
-  stop_loss: number | null
-  take_profit: number | null
-  mae_price: number | null
-  mfe_price: number | null
-  notes: string | null
-  statedNetPnl: number | null
-  // Commission TradingView itself charged (entry + exit rows); 0 in Bar Replay exports.
-  fileCommission: number
-}
-
-interface ParseResult {
-  rows: ParsedRow[]
-  warnings: string[]
-  errors: string[]
-}
+// Replay Trading's "orders" export (one row per order) is handled by lib/replayOrders.
 
 function norm(h: string): string {
   return h.toLowerCase().replace(/[()]/g, '').trim().replace(/\s+/g, '_')
@@ -245,6 +220,8 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
   const fileRef = useRef<HTMLInputElement>(null)
   const [csvRows, setCsvRows] = useState<string[][] | null>(null)
   const [headerMap, setHeaderMap] = useState<Map<string, number> | null>(null)
+  // Set instead of headerMap when the file is a Replay Trading orders export.
+  const [orderHeaders, setOrderHeaders] = useState<string[] | null>(null)
   const [symbol, setSymbol] = useState('MNQ')
   const [pointValue, setPointValue] = useState('2')
   const [importing, setImporting] = useState(false)
@@ -265,9 +242,9 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
   // effect) — an uncaught exception here would hit the route error boundary and
   // replace the whole page (losing the upload) instead of showing a message. Contain it.
   let parsed: ParseResult | null = null
-  if (csvRows && headerMap) {
+  if (csvRows && (headerMap || orderHeaders)) {
     try {
-      parsed = parseRows(csvRows, headerMap, pv)
+      parsed = orderHeaders ? parseReplayOrders(orderHeaders, csvRows) : parseRows(csvRows, headerMap!, pv)
     } catch (e) {
       parsed = { rows: [], warnings: [], errors: [`Could not parse this file: ${e instanceof Error ? e.message : 'unknown error'}. Please share this file so the importer can be fixed.`] }
     }
@@ -277,6 +254,11 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
     setError('')
     setCsvRows(null)
     setHeaderMap(null)
+    setOrderHeaders(null)
+    if (file.size === 0) {
+      setError('This file is empty (0 bytes) — TradingView exported nothing. Export the replay session’s orders or "List of trades" instead.')
+      return
+    }
     const guessed = guessSymbol(file.name)
     setSymbol(guessed)
     setPointValue(String(FUTURES_POINT_VALUES[guessed] ?? 2))
@@ -288,9 +270,23 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
         const rows = parseCSV(text)
         if (rows.length < 2) { setError('CSV must have a header row and at least one data row'); return }
         const headers = rows[0]
+        if (isReplayOrdersExport(headers)) {
+          const symbols = replayOrderSymbols(headers, rows.slice(1))
+          if (symbols.length > 1) {
+            setError(`This file has orders for more than one symbol (${symbols.join(', ')}). Export one symbol at a time.`)
+            return
+          }
+          if (symbols[0]) {
+            setSymbol(symbols[0])
+            setPointValue(String(FUTURES_POINT_VALUES[symbols[0]] ?? 1))
+          }
+          setOrderHeaders(headers)
+          setCsvRows(rows.slice(1))
+          return
+        }
         const hMap = normalizeHeaders(headers)
         if (!hMap.has('trade_number') || !hMap.has('type') || !hMap.has('datetime') || !hMap.has('price')) {
-          setError('This doesn’t look like a TradingView "List of trades" export — missing Trade number / Type / Date and time / Price columns.')
+          setError('This doesn’t look like a TradingView "List of trades" export (Trade number / Type / Date and time / Price columns) or a Replay Trading orders export (Side / Fill price / Placing time / Closing time / Status columns).')
           return
         }
         setHeaderMap(hMap)
@@ -317,8 +313,6 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { setError('Not authenticated'); setImporting(false); return }
 
-    const dupKey = (t: { date: string; time: string | null; side: string; entry_price: number; exit_price: number; exit_qty: number }) =>
-      `${t.date}|${(t.time ?? '').slice(0, 5)}|${symbol.toUpperCase()}|${t.side}|${Number(t.entry_price)}|${Number(t.exit_price)}|${Number(t.exit_qty)}`
     let importRows = parsed.rows
     let dupCount = 0
     // Duplicates are ALWAYS skipped (a database unique index backs this up) —
@@ -331,7 +325,7 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
       for (;;) {
         const { data: existing, error: exErr } = await supabase
           .from('backtest_trades')
-          .select('date, time, side, entry_price, exit_price, exit_qty')
+          .select('date, time, side, entry_price, exit_price, exit_qty, exit_time')
           .eq('user_id', user.id)
           .eq('symbol', symbol.toUpperCase())
           .is('deleted_at', null) // a trade you just deleted shouldn't block re-importing it
@@ -342,14 +336,17 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
           .range(offset, offset + PAGE - 1)
         if (exErr) { setError(`Could not check for duplicates: ${exErr.message}`); setImporting(false); return }
         const rows = existing ?? []
-        for (const r of rows) existingKeys.add(dupKey(r))
+        for (const r of rows) for (const k of backtestDupKeys(r)) existingKeys.add(k)
         if (rows.length < PAGE) break
         offset += PAGE
       }
+      const seenInFile = new Set<string>()
       importRows = parsed.rows.filter(r => {
-        const k = dupKey(r)
-        if (existingKeys.has(k)) return false
-        existingKeys.add(k)
+        const keys = backtestDupKeys(r)
+        // Within one file only the exact match counts: two entries at the same price can
+        // genuinely close together.
+        if (seenInFile.has(keys[0]) || keys.some(k => existingKeys.has(k))) return false
+        seenInFile.add(keys[0])
         return true
       })
       dupCount = parsed.rows.length - importRows.length
@@ -475,7 +472,7 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
             <>
               <div className="space-y-2">
                 <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                  Upload a TradingView Strategy Tester &quot;List of trades&quot; CSV export (paired Entry/Exit rows per trade number).
+                  Upload a TradingView CSV export: &quot;List of trades&quot;, or a Replay Trading orders file (replay-trading-orders-….csv).
                   These import as backtest trades — kept fully separate from your live prop-eval log.
                 </p>
                 <div
@@ -494,10 +491,10 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
 
               {csvRows && (
                 <>
-                  {/* No symbol column in this export format — must be set explicitly */}
+                  {/* "List of trades" has no symbol column — must be set explicitly */}
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Symbol (not in the export — set it here)</label>
+                      <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{orderHeaders ? 'Symbol' : 'Symbol (not in the export — set it here)'}</label>
                       <input value={symbol} onChange={e => {
                         const v = e.target.value
                         setSymbol(v)
@@ -522,6 +519,11 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
                   <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                     Assumes trade times in the export are America/New_York (this app&apos;s Replay timezone) — check the times below if your TradingView chart used a different timezone.
                   </p>
+                  {orderHeaders && (
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                      Orders file: filled orders are paired into trades. It has no MAE/MFE, so those stay blank — the &quot;List of trades&quot; export includes them.
+                    </p>
+                  )}
                 </>
               )}
 
@@ -530,11 +532,23 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
                   {parsed.errors.length > 0 && (
                     <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(248,113,113,0.1)', border: '1px solid var(--red)' }}>
                       <p className="text-sm font-semibold flex items-center gap-1.5" style={{ color: 'var(--red)' }}>
-                        <AlertTriangle size={14} /> {parsed.errors.length} trades skipped
+                        <AlertTriangle size={14} /> {parsed.errors.length} problem{parsed.errors.length > 1 ? 's' : ''} — not imported
                       </p>
                       <div className="text-xs space-y-0.5 max-h-24 overflow-y-auto" style={{ color: 'var(--text-muted)' }}>
                         {parsed.errors.slice(0, 10).map((e, i) => <p key={i}>{e}</p>)}
                         {parsed.errors.length > 10 && <p>…and {parsed.errors.length - 10} more</p>}
+                      </div>
+                    </div>
+                  )}
+
+                  {parsed.warnings.length > 0 && (
+                    <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(250,204,21,0.1)', border: '1px solid #facc15' }}>
+                      <p className="text-sm font-semibold flex items-center gap-1.5" style={{ color: '#facc15' }}>
+                        <AlertTriangle size={14} /> Worth checking
+                      </p>
+                      <div className="text-xs space-y-0.5 max-h-24 overflow-y-auto" style={{ color: 'var(--text-muted)' }}>
+                        {parsed.warnings.slice(0, 10).map((w, i) => <p key={i}>{w}</p>)}
+                        {parsed.warnings.length > 10 && <p>…and {parsed.warnings.length - 10} more</p>}
                       </div>
                     </div>
                   )}
