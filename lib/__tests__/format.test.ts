@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { usd, signedUsd, negUsd, axisUsd, price } from '@/lib/format'
+import { usd, signedUsd, negUsd, axisUsd, price, tradeTimes } from '@/lib/format'
 
 describe('money format', () => {
   it('adds separators and keeps the sign first', () => {
@@ -20,5 +20,10 @@ describe('money format', () => {
     expect(axisUsd(-0.2)).toBe('$0')
     expect(price(28136.5)).toBe('$28,136.50')
     expect(price(1.2345)).toBe('$1.2345')
+  })
+  it('shows a trade\'s start and end time', () => {
+    expect(tradeTimes('04:30:00', '06:30:00')).toBe('04:30→06:30')
+    expect(tradeTimes('04:30:00', null)).toBe('04:30')
+    expect(tradeTimes(null, '06:30:00')).toBe('—')
   })
 })

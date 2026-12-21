@@ -1,7 +1,7 @@
 'use client'
 
 import { dayAxis, withIndex } from '@/lib/chartAxis'
-import { axisUsd, negUsd, signedUsd, usd } from '@/lib/format'
+import { axisUsd, negUsd, signedUsd, tradeTimes, usd } from '@/lib/format'
 import { useState, useMemo } from 'react'
 import { BarChart2 } from 'lucide-react'
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
@@ -366,7 +366,7 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
         <table className="w-full text-sm">
           <thead>
             <tr style={{ borderBottom: '1px solid var(--border)' }}>
-              {['Date', 'Symbol', 'Type', 'Side', 'Net P&L', 'Result'].map(h => (
+              {['Date', 'Time', 'Symbol', 'Type', 'Side', 'Net P&L', 'Result'].map(h => (
                 <th key={h} className="px-6 py-3 text-left text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
               ))}
             </tr>
@@ -384,7 +384,8 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
                   title={`View trades on ${td}`} role="link" tabIndex={0}
                   onClick={() => router.push(`/trades?from=${td}&to=${td}`)}
                   onKeyDown={e => { if (e.key === 'Enter') router.push(`/trades?from=${td}&to=${td}`) }}>
-                  <td className="px-6 py-3">{t.date}</td>
+                  <td className="px-6 py-3 whitespace-nowrap">{t.date}</td>
+                  <td className="px-6 py-3 whitespace-nowrap tabular-nums" style={{ color: 'var(--text-muted)' }}>{tradeTimes(t.time, t.exit_time)}</td>
                   <td className="px-6 py-3 font-semibold">{t.symbol}</td>
                   <td className="px-6 py-3 capitalize" style={{ color: 'var(--text-muted)' }}>{t.asset_type}</td>
                   <td className="px-6 py-3 capitalize" style={{ color: t.side === 'long' ? 'var(--green)' : 'var(--red)' }}>{t.side}</td>
