@@ -1,6 +1,6 @@
 'use client'
 
-import { negUsd, price, signedUsd } from '@/lib/format'
+import { negUsd, price, signedUsd, tradeTimes } from '@/lib/format'
 import Link from 'next/link'
 import { tradingDate } from '@/lib/risk'
 import { PERIODS, filterByPeriod, filterByDateRange, type Period } from '@/lib/periods'
@@ -503,7 +503,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
                     <td className="px-4 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>{t.date}</td>
                     {accountNames && <td className="px-4 py-3 text-xs whitespace-nowrap" style={{ color: t.account_id ? 'var(--text-muted)' : '#facc15' }}>{t.account_id ? accountNames[t.account_id] ?? '—' : 'unassigned'}</td>}
                     <td className="px-4 py-3 text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                      {t.time ? `${t.time.slice(0, 5)}${t.exit_time ? `→${t.exit_time.slice(0, 5)}` : ''}` : '—'}
+                      {tradeTimes(t.time, t.exit_time)}
                       {pieces > 1 && (
                         <span className="ml-1 whitespace-nowrap" style={{ color: '#60a5fa' }}
                           title={`One position saved as ${pieces} trades (split fills). Stats and rule checks count it once.`}>· split</span>

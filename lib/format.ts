@@ -36,3 +36,7 @@ export const axisUsd = (v: number) => {
 // A price: separators, at least 2 decimals, up to 4 (ticks like 0.25 / 0.0001).
 const priceFmt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
 export const price = (n: number) => `$${priceFmt.format(Number(n))}`
+
+// A trade's start and end: "04:30→06:30", just "04:30" with no exit time, "—" with no start.
+export const tradeTimes = (time: string | null | undefined, exitTime: string | null | undefined) =>
+  time ? `${time.slice(0, 5)}${exitTime ? `→${exitTime.slice(0, 5)}` : ''}` : '—'

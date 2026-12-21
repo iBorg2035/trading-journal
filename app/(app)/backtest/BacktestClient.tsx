@@ -1,6 +1,6 @@
 'use client'
 
-import { signedUsd } from '@/lib/format'
+import { signedUsd, tradeTimes } from '@/lib/format'
 import Link from 'next/link'
 import { tradingDate } from '@/lib/risk'
 import { useState, useMemo } from 'react'
@@ -393,13 +393,13 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
             )}
           </div>
         ) : (
-          <table className="w-full text-sm min-w-[680px]">
+          <table className="w-full text-sm min-w-[740px]">
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
                 <th className="px-4 py-3 text-left" style={{ width: 36 }}>
                   <input type="checkbox" checked={allFilteredSelected} onChange={toggleSelectAllFiltered} aria-label="Select all" />
                 </th>
-                {['Backtested', 'Replayed', 'Symbol', 'Side', 'Entry', 'Exit', 'Qty', 'Net P&L', 'Result', 'Strategy', ''].map(h => (
+                {['Backtested', 'Replayed', 'Time', 'Symbol', 'Side', 'Entry', 'Exit', 'Qty', 'Net P&L', 'Result', 'Strategy', ''].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
                 ))}
               </tr>
@@ -414,7 +414,8 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
                       <input type="checkbox" checked={selectedIds.has(t.id)} onChange={() => toggleSelected(t.id)} aria-label={`Select ${t.symbol} ${t.date}`} />
                     </td>
                     <td className="px-4 py-3 text-xs whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{t.backtested_on}</td>
-                    <td className="px-4 py-3 text-xs whitespace-nowrap">{t.date}{t.time ? ` ${t.time.slice(0, 5)}` : ''}</td>
+                    <td className="px-4 py-3 text-xs whitespace-nowrap">{t.date}</td>
+                    <td className="px-4 py-3 text-xs whitespace-nowrap tabular-nums">{tradeTimes(t.time, t.exit_time)}</td>
                     <td className="px-4 py-3 font-semibold">{t.symbol}</td>
                     <td className="px-4 py-3">
                       <span className="text-xs font-semibold uppercase" style={{ color: t.side === 'long' ? 'var(--green)' : 'var(--red)' }}>{t.side}</span>
