@@ -33,6 +33,22 @@ const TICKER = 'MNQ=F'
 const APP_URL = Deno.env.get('APP_URL') ?? 'https://trading-journal-kappa-taupe.vercel.app'
 const ROW = 'trading_day, signal, triggered, value, baseline, ratio, detail'
 
+// Settings' "Send a test email" calls this from the browser, which first sends a CORS
+// preflight (OPTIONS) and then refuses any answer without Access-Control-* headers.
+// Only the journal itself and local dev may call it from a page.
+const ORIGINS = new Set([APP_URL, 'http://localhost:3000'])
+export function corsHeaders(origin: string | null): Record<string, string> {
+  return origin && ORIGINS.has(origin)
+    ? {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-region',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Max-Age': '600',
+      Vary: 'Origin',
+    }
+    : { Vary: 'Origin' }
+}
+
 // Yahoo's 1-minute bars from `from` to `to`.
 async function fetchBars(from: Date, to: Date): Promise<Bar[]> {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(TICKER)}` +
@@ -130,9 +146,11 @@ const toRow = (r: Record<string, unknown>): SetupRow => ({
 })
 
 Deno.serve(async (req: Request) => {
+  const cors = corsHeaders(req.headers.get('Origin'))
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
   const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
   const json = (body: unknown, status = 200) =>
-    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+    new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
   const log = (day: string, signal: string, status: 'ok' | 'skipped' | 'error' | 'test', detail: string) =>
     supabase.from('market_signal_runs').insert({ trading_day: day, signal, status, detail: detail.slice(0, 500) })
   let body: { date?: string; test?: boolean } = {}

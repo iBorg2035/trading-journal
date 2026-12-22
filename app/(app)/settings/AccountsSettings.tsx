@@ -5,14 +5,14 @@ import { useRouter } from 'next/navigation'
 import { Plus, ChevronDown, ChevronRight, Archive } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import type { Account } from '@/lib/types'
+import { isRetired } from '@/lib/accountStatus'
 import SettingsClient from './SettingsClient'
 
 const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
 const labelStyle = { color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }
 
-// Failed (breached) and closed accounts move into their own collapsed section, so the
-// main list is only accounts you still trade. Setting Status back to Active moves one back.
-export const isRetired = (status: string) => status === 'failed' || status === 'closed'
+// Failed (breached) and closed accounts move into their own collapsed section (isRetired),
+// so the main list is only accounts you still trade. Setting Status back to Active moves one back.
 
 // Settings page shell: user identity, an account picker, and "add account".
 // The per-account editor (SettingsClient) is keyed by account id so switching
