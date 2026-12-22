@@ -26,14 +26,15 @@ describe('findings data', () => {
 
   it('has the user\'s pick, under the bar and marked as such', () => {
     const picks = all.filter(f => f.status === 'pick')
-    expect(picks.map(f => f.id)).toEqual(['open-above-pdh-close-above'])
+    expect(picks.map(f => f.id)).toEqual(['open-above-pdh-close-above', 'gap-given-back'])
     expect(picks[0]).toMatchObject({ hit: 1, live: true, recent: { pct: 74.1 }, all: { pct: 70.5 } })
+    expect(picks[1]).toMatchObject({ hit: 2, live: true, known: '10:30', recent: { pct: 55.6, n: 9 }, all: { pct: 65.2, n: 69 } })
   })
 
   it('marks every hit known by 11:00 ET, and the pick, as a live alert (all but quiet lunch)', () => {
     const live = all.filter(f => f.live)
     expect(live.every(f => f.status !== 'miss')).toBe(true)
-    expect(live).toHaveLength(9)
+    expect(live).toHaveLength(10)
     expect(all.find(f => f.id === 'quiet-lunch')!.live).toBe(false)
   })
 })
@@ -78,7 +79,7 @@ describe('win rate and filters', () => {
     expect(whenGroup('10:30')).toBe('morning')
     expect(whenGroup('13:00')).toBe('later')
     const morning = filterFindings(all, { minPct: 0, basis: 'both', hitsOnly: true, when: 'morning' })
-    expect(morning.map(f => f.id).sort()).toEqual(['quiet-first-hour', 'trend-from-open'])
+    expect(morning.map(f => f.id).sort()).toEqual(['gap-given-back', 'quiet-first-hour', 'trend-from-open'])
   })
 
   it('sorts by win rate, edge or time of day', () => {

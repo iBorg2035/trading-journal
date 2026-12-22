@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-17",
+ "generatedAt": "2026-12-21",
  "instrument": "MNQ",
  "source": "Databento GLBX.MDP3 1-minute bars (front month), back testing MNQ project",
  "start": "2021-05-11",
@@ -345,6 +345,40 @@
     "basePct": 60.1,
     "baseN": 396,
     "z": 2.9
+   }
+  },
+  {
+   "id": "gap-given-back",
+   "hit": 2,
+   "status": "pick",
+   "title": "Gap given back by 10:30 → the close stays on the gap-fill side",
+   "setup": "9:30 open above yesterday's high (or below its low), and the 10:30 price is back across yesterday's close",
+   "outcome": "16:00 close on the gap-fill side of yesterday's close (below it after a gap up, above it after a gap down)",
+   "known": "10:30",
+   "baseline": "days that open outside yesterday's range and are still on the gap side at 10:30",
+   "use": "It cancels Hit 5 and Pick 1 for the day: once the gap is given back, the close ends on the gap side only about 1 day in 3. Treat yesterday's close as a ceiling after a gap up (a floor after a gap down) until it's taken back.",
+   "caveat": "Under the 75% bar, tracked because you asked for it. Rare: 69 days since 2021, only 9 in the last 12 months. Years range from 33% (2024) to 90% (2023).",
+   "reason": null,
+   "live": true,
+   "script": "scripts/random_stats/13_gap_given_back.py",
+   "found": "2026-12-21",
+   "recent": {
+    "pct": 55.6,
+    "lo": 23.1,
+    "hi": 88.0,
+    "n": 9,
+    "basePct": 9.3,
+    "baseN": 97,
+    "z": 3.9
+   },
+   "all": {
+    "pct": 65.2,
+    "lo": 54.0,
+    "hi": 76.5,
+    "n": 69,
+    "basePct": 13.5,
+    "baseN": 460,
+    "z": 10.0
    }
   },
   {
