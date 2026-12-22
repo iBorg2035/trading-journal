@@ -2,7 +2,8 @@ import { isCombined } from '@/lib/accounts'
 import Header from '@/components/Header'
 import { getUser, getAccountContext, getServerSupabase, getTodaySignals } from '@/lib/session'
 import { setupStatuses, signalsSummary } from '@/lib/marketSignals'
-import AccountsSettings, { isRetired } from './AccountsSettings'
+import { isRetired } from '@/lib/accountStatus'
+import AccountsSettings from './AccountsSettings'
 import SignalAlertSettings from './SignalAlertSettings'
 
 export default async function SettingsPage() {
