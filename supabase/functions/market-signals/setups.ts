@@ -20,6 +20,7 @@ import {
 export type SetupId =
   | 'big_day_smaller' | 'quiet_day_bigger' | 'overnight_took_high' | 'quiet_overnight'
   | 'open_outside_range' | 'open_above_pdh' | 'other_side_holds' | 'quiet_first_hour' | 'trend_from_open'
+  | 'gap_given_back'
 
 export interface SetupStats {
   recentPct: number; recentN: number // last 12 months: how often, on how many setup days
@@ -104,6 +105,13 @@ export const SETUPS: SetupMeta[] = [
     event: [[10, 30], [16, 0]],
     stats: { recentPct: 96.2, recentN: 53, allPct: 92.3, allN: 235, basePct: 70.0 },
     advice: 'Don\'t fade it back through the open: trade with that side, or at least don\'t aim targets past the open.',
+  },
+  {
+    id: 'gap_given_back', hit: 2, pick: true, findingId: 'gap-given-back', badge: 'Gap given back',
+    title: 'Gap given back by 10:30 → the close stays on the gap-fill side', when: 'at about 10:45 ET, from the 10:29 price',
+    event: [[10, 30], [16, 0]],
+    stats: { recentPct: 55.6, recentN: 9, allPct: 65.2, allN: 69, basePct: 13.5 },
+    advice: 'Hit 5 and Pick 1 are off for today. Treat yesterday\'s close as a ceiling after a gap up (a floor after a gap down) until price takes it back. This one is under the 75% bar; it\'s tracked because you asked for it.',
   },
 ]
 export const SETUP_IDS = SETUPS.map(s => s.id)
@@ -318,7 +326,7 @@ export function evaluateSetups(day: string, today: DayDetail, history: DayDetail
     }
   }
 
-  // Hits 3 and 4: from the first hour (9:30-10:29).
+  // Hits 3 and 4, and Pick 2: from the first hour (9:30-10:29).
   {
     const ready = firstHourReady(today, day, now)
     const openOk = today.openT !== null && today.openT <= hhmm(day, 9, 34)
@@ -336,6 +344,22 @@ export function evaluateSetups(day: string, today: DayDetail, history: DayDetail
       const move = today.p1030! - today.open!
       decided(id4, Math.abs(move) >= TREND_RATIO * rthAvg, move, rthAvg, Math.abs(move) / rthAvg,
         { side: move >= 0 ? 'up' : 'down', open: today.open, p1030: today.p1030 })
+    }
+
+    // Pick 2: opened beyond yesterday's high or low, but the 10:29 price is back across
+    // yesterday's close (the gap given back). Cancels Hits 5 and Pick 1 for the day.
+    const id5 = 'gap_given_back'
+    if (prevProblem) out.push({ id: id5, state: 'skipped', reason: prevProblem })
+    else if (!ready) out.push({ id: id5, state: 'pending', reason: 'waiting for the 10:29 bar' })
+    else if (!openOk) out.push({ id: id5, state: 'skipped', reason: 'the 9:30 bar is missing' })
+    else {
+      const pc = prev!.close!, o = today.open!, p = today.p1030!
+      const side = o > prev!.high! ? 'up' : o < prev!.low! ? 'down' : 'inside'
+      const back = (side === 'up' && p < pc) || (side === 'down' && p > pc)
+      decided(id5, back, p, pc, rthAvg ? Math.abs(p - pc) / rthAvg : 0, {
+        side, gap: side === 'inside' ? 'none' : back ? 'given back' : 'held',
+        open: o, p1030: p, prevDay: prev!.day, prevHigh: prev!.high, prevLow: prev!.low, prevClose: pc,
+      })
     }
   }
 
@@ -456,6 +480,18 @@ export function setupLines(row: SetupRow): AlertLines {
         advice: meta.advice,
       }
     }
+    case 'gap_given_back': {
+      const up = d.side === 'up'
+      return {
+        headline: `MNQ gave back its gap ${up ? 'up' : 'down'}: the close is now more likely ${up ? 'below' : 'above'} yesterday's close`,
+        facts: [
+          `9:30 open ${price(d.open)}, ${up ? 'above yesterday\'s high of ' + price(d.prevHigh) : 'below yesterday\'s low of ' + price(d.prevLow)}. At 10:30 price was ${price(row.value)}, back ${up ? 'below' : 'above'} yesterday's close of ${price(row.baseline)}.`,
+          record(s, `On days like this, the 16:00 close stayed ${up ? 'below' : 'above'} yesterday's close`, 'When the gap is still there at 10:30 it\'s'),
+          'So Hit 5 ("close stays on the open\'s side") is off today: on these days it held only about 1 day in 3. This one is under the journal\'s 75% bar: it\'s a pick you asked to track.',
+        ],
+        advice: meta.advice,
+      }
+    }
   }
 }
 
@@ -474,6 +510,9 @@ export function notFiredText(row: SetupRow): string {
       : `no trade beyond yesterday's high (${price(d.prevHigh)}) or low (${price(d.prevLow)}) before 10:45`
     case 'quiet_first_hour': return `first hour ${pts(row.value)} = ${row.ratio.toFixed(2)}× its average (needs ${QUIET_FIRST_HOUR_RATIO}× or less)`
     case 'trend_from_open': return `${pts(Math.abs(row.value))} from the open = ${row.ratio.toFixed(2)}× an average day (needs ${TREND_RATIO}× or more)`
+    case 'gap_given_back': return d.gap === 'held'
+      ? `the gap ${d.side === 'down' ? 'down' : 'up'} held: 10:30 price ${price(row.value)} still ${d.side === 'down' ? 'below' : 'above'} yesterday's close of ${price(row.baseline)}`
+      : `opened inside yesterday's range (${price(d.prevLow)}–${price(d.prevHigh)}), so there was no gap to give back`
   }
 }
 

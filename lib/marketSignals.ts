@@ -16,7 +16,7 @@ import {
 export { QUIET_RATIO, QUIET_STATS, quietLines, SETUPS, SETUP_IDS, setupMeta, setupLabel, setupLines }
 export type { SetupId, SetupMeta, SetupRow }
 
-export const MARKET_SIGNALS_MIGRATION = 'supabase/migrations/20261217000100_market_signals_pdh_pdl.sql'
+export const MARKET_SIGNALS_MIGRATION = 'supabase/migrations/20261221000100_market_signals_gap_given_back.sql'
 export const SIGNAL_COOKIE = 'tj_signal_ok'
 
 export interface TodaySignal extends SetupRow {

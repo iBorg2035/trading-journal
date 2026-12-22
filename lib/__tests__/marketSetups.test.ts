@@ -74,14 +74,14 @@ describe('setups', () => {
       expect([s.stats.recentPct, s.stats.recentN, s.stats.allPct, s.stats.allN, s.stats.basePct])
         .toEqual([f.recent.pct, f.recent.n, f.all.pct, f.all.n, f.all.basePct])
     }
-    expect(SETUP_IDS).toHaveLength(9) // every hit but quiet lunch (known at 13:00), plus pick 1
+    expect(SETUP_IDS).toHaveLength(10) // every hit but quiet lunch (known at 13:00), plus picks 1 and 2
   })
 
   it('decides yesterday-based setups at 5:00 and waits on the rest', () => {
     const outs = run({ until: [4, 50] }, { rth: [19675, 20325] }, at(5, 0)) // yesterday 650 = 1.625x
     expect(get(outs, 'big_day_smaller')).toMatchObject({ state: 'decided', triggered: true, value: 650, baseline: 400 })
     expect(get(outs, 'quiet_day_bigger')).toMatchObject({ state: 'decided', triggered: false })
-    for (const id of ['overnight_took_high', 'quiet_overnight', 'open_outside_range', 'open_above_pdh', 'other_side_holds', 'quiet_first_hour', 'trend_from_open']) {
+    for (const id of ['overnight_took_high', 'quiet_overnight', 'open_outside_range', 'open_above_pdh', 'other_side_holds', 'quiet_first_hour', 'trend_from_open', 'gap_given_back']) {
       expect(get(outs, id).state).toBe('pending')
     }
     expect(outs.map(o => o.id)).toEqual(SETUP_IDS)
@@ -161,6 +161,21 @@ describe('setups', () => {
     expect(get(down, 'trend_from_open')).toMatchObject({ triggered: true, value: -250 })
   })
 
+  it('fires "gap given back" when a gap beyond yesterday\'s range is back across its close at 10:30', () => {
+    // yesterday 19800-20200, close 20000
+    const up = run({ open: 20250, fh: [19940, 20300], p1030: 19950, until: [10, 35] }, {}, at(10, 45))
+    expect(get(up, 'gap_given_back')).toMatchObject({ state: 'decided', triggered: true, value: 19950, baseline: 20000 })
+    expect(get(up, 'gap_given_back')).toMatchObject({ detail: { side: 'up', gap: 'given back', open: 20250, prevHigh: 20200 } })
+    const held = run({ open: 20250, fh: [20100, 20300], p1030: 20150, until: [10, 35] }, {}, at(10, 45))
+    expect(get(held, 'gap_given_back')).toMatchObject({ state: 'decided', triggered: false, detail: { side: 'up', gap: 'held' } })
+    const down = run({ open: 19700, fh: [19650, 20060], p1030: 20050, until: [10, 35] }, {}, at(10, 45))
+    expect(get(down, 'gap_given_back')).toMatchObject({ state: 'decided', triggered: true, detail: { side: 'down', gap: 'given back' } })
+    const inside = run({ open: 20100, p1030: 19900, until: [10, 35] }, {}, at(10, 45))
+    expect(get(inside, 'gap_given_back')).toMatchObject({ state: 'decided', triggered: false, detail: { side: 'inside', gap: 'none' } })
+    expect(get(run({ open: 20250, until: [10, 0] }, {}, at(10, 15)), 'gap_given_back').state).toBe('pending')
+    expect(get(run({ open: 20250, until: [10, 35] }, { rthBars: 210 }, at(10, 45)), 'gap_given_back').state).toBe('skipped')
+  })
+
   it('tolerates a missing 10:29 bar only from 10:55', () => {
     const t = dayDetail(DAY, session(DAY, { until: [10, 27] }))
     expect(firstHourReady(t, DAY, at(10, 45))).toBe(false)
@@ -212,6 +227,15 @@ describe('setup wording', () => {
     expect(pick.facts[1]).toContain('71% of the time (308 days since 2021), and 74% in the last 12 months')
     expect(pick.facts[2]).toContain('under the journal\'s 75% bar')
     expect(notFiredText(row('other_side_holds', 0, 0, 0, { side: 'both' }))).toContain('both of yesterday\'s levels')
+    // Monday 2026-12-21: opened 28,262.75 over Friday's high of 28,134, back under its 28,129.75 close by 10:30
+    const back = setupLines(row('gap_given_back', 28045.75, 28129.75, 0.13,
+      { side: 'up', gap: 'given back', open: 28262.75, p1030: 28045.75, prevHigh: 28134, prevLow: 27518.75, prevClose: 28129.75 }))
+    expect(back.headline).toBe('MNQ gave back its gap up: the close is now more likely below yesterday\'s close')
+    expect(back.facts[0]).toBe('9:30 open 28,262.75, above yesterday\'s high of 28,134. At 10:30 price was 28,045.75, back below yesterday\'s close of 28,129.75.')
+    expect(back.facts[1]).toContain('65% of the time (69 days since 2021), and 56% in the last 12 months (9 days). When the gap is still there at 10:30 it\'s about 14%.')
+    expect(back.facts[2]).toContain('Hit 5')
+    expect(notFiredText(row('gap_given_back', 28300, 28129.75, 0.3, { side: 'up', gap: 'held' }))).toBe('the gap up held: 10:30 price 28,300 still above yesterday\'s close of 28,129.75')
+    expect(notFiredText(row('gap_given_back', 0, 0, 0, { side: 'inside', gap: 'none', prevLow: 1, prevHigh: 2 }))).toContain('no gap to give back')
     for (const s of SETUPS) {
       const l = setupLines(row(s.id, 100, 200, 0.5, { side: 'above', open: 1, p1030: 2, prevClose: 3, prevLow: 0, prevHigh: 5 }))
       expect(l.headline.length).toBeGreaterThan(10)
@@ -284,7 +308,7 @@ describe('setup statuses (Stats and Settings)', () => {
 
   it('says what each setup did today', () => {
     const st = setupStatuses(rows, now)
-    expect(st).toHaveLength(9)
+    expect(st).toHaveLength(10)
     expect(st.find(s => s.id === 'big_day_smaller')).toMatchObject({ state: 'fired' })
     expect(st.find(s => s.id === 'big_day_smaller')!.text).toContain('Fired today at 5:00 AM ET')
     expect(st.find(s => s.id === 'quiet_overnight')!.text).toContain('not today (overnight 613 pts = 1.05× its average')
@@ -294,8 +318,8 @@ describe('setup statuses (Stats and Settings)', () => {
   })
 
   it('sums the morning up in one line', () => {
-    expect(signalsSummary(rows, now)).toMatch(/^Fired today: Big day → smaller \(5:00 AM\)\. 2 of 9 decided so far\./)
-    expect(signalsSummary([rows[1]], now)).toContain('Nothing has fired today; 1 of 9 decided')
+    expect(signalsSummary(rows, now)).toMatch(/^Fired today: Big day → smaller \(5:00 AM\)\. 2 of 10 decided so far\./)
+    expect(signalsSummary([rows[1]], now)).toContain('Nothing has fired today; 1 of 10 decided')
     expect(signalsSummary([], new Date('2026-12-16T09:00:00Z'))).toContain('start at 5:00 ET') // 4:00 ET
     expect(signalsSummary([], new Date('2026-12-19T15:00:00Z'))).toContain('No checks on weekends')
   })
