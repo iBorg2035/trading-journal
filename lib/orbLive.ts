@@ -1,17 +1,20 @@
 // The 9-10am ET opening range, live: where MNQ sits against today's 9:00-9:59 high and low,
 // and the odds of reaching whichever side hasn't traded yet by 16:00, from the most similar
-// past days. The panel is on the Dashboard; app/api/market/orb-live serves it.
+// past days, at each 15-minute check from 10:15 to 11:30 ET. After 11:30 the card keeps
+// the last check's odds and keeps price and the traded sides live until the close.
+// The panel is on the Dashboard; app/api/market/orb-live serves it.
 //
 // The past days come from lib/data/mnqOrbLive.json, written by scripts/export_orb_live.py in
-// the "back testing MNQ" project: for every day since May 2021 and every 15-minute check
-// (10:15 ... 15:45), the range's state using only bars before the check, and whether each
+// the "back testing MNQ" project: for every day since May 2021 and every check
+// (10:15 ... 11:30), the range's state using only bars before the check, and whether each
 // side was reached after it. "Reached" means a bar trades at or beyond the level.
 //
 // Odds: the K most similar days at the same check, with the same sides already taken,
 // nearest in (where price is in the range, how close price has come to that side), in range
-// widths. Walk-forward on the last 12 months this beat both a single rate and a rate per
-// state, but the middle odds ran high there (about 47% predicted, 35% came true; in 2024 the
-// other way), so the panel also shows the same match on the last 12 months alone.
+// widths. Walk-forward on the last 12 months (10:15-11:30 checks) this beat both a single
+// rate and a rate per state (Brier 0.187 vs 0.219 / 0.212), but the middle odds ran high there
+// (about 49% predicted, 39% came true; in 2024 the other way), so the panel also shows the
+// same match on the last 12 months alone.
 // Pure logic: no network or file access, so vitest tests it directly.
 
 import { etToUtc, etMinutes, type Bar } from '@/supabase/functions/market-signals/signal'
@@ -21,7 +24,8 @@ export type { Bar }
 export const RANGE_START = 9 * 60
 export const RANGE_END = 10 * 60
 export const SESSION_END = 16 * 60
-export const CHECKS = Array.from({ length: 23 }, (_, i) => 10 * 60 + 15 + 15 * i) // 10:15 ... 15:45
+export const CHECKS = Array.from({ length: 6 }, (_, i) => 10 * 60 + 15 + 15 * i) // 10:15 ... 11:30
+export const LAST_CHECK = CHECKS[CHECKS.length - 1]
 export const K_ALL = 50
 export const K_RECENT = 25
 export const MIN_RANGE_BARS = 55
@@ -138,6 +142,7 @@ export interface OrbView {
   price: number | null // its close
   range: { high: number; low: number; mid: number; width: number; bars: number } | null
   state: OrbState | null // as of the latest check (live), the newest bar (waiting) or 16:00 (closed)
+  latest: OrbState | null // as of the newest bar: which sides have traded by now
   check: number | null // minutes ET the odds are as of
   odds: { high: Odds | null; low: Odds | null }
   close: number | null // the 15:59 close, once closed
@@ -151,7 +156,7 @@ export function orbView(bars: Bar[], day: string, now: number, table: OrbTable):
   const price = sorted.length ? sorted[sorted.length - 1][4] : null
   const r = rangeOf(sorted, day)
   const base: OrbView = {
-    phase: 'no-data', day, lastBar, price, check: null, state: null, close: null,
+    phase: 'no-data', day, lastBar, price, check: null, state: null, latest: null, close: null,
     range: r ? { high: r.high, low: r.low, mid: (r.high + r.low) / 2, width: r.high - r.low, bars: r.bars } : null,
     odds: { high: null, low: null },
     table: { from: table.from, through: table.through, dayCount: table.dayCount },
@@ -165,14 +170,16 @@ export function orbView(bars: Bar[], day: string, now: number, table: OrbTable):
   if (closed) {
     const sessionBars = sorted.filter(b => b[0] < sec(day, SESSION_END))
     const close = sessionBars.length ? sessionBars[sessionBars.length - 1][4] : null
-    return { ...base, phase: 'closed', state: stateAt(sorted, day, null), close }
+    const st = stateAt(sorted, day, null)
+    return { ...base, phase: 'closed', state: st, latest: st, close }
   }
   const check = latestCheck(lastBar, day)
-  if (check === null) return { ...base, phase: 'waiting', state: stateAt(sorted, day, null) }
+  const latest = stateAt(sorted, day, null)
+  if (check === null) return { ...base, phase: 'waiting', state: latest, latest }
   const st = stateAt(sorted, day, check)
-  if (!st) return { ...base, phase: 'waiting' }
+  if (!st) return { ...base, phase: 'waiting', latest }
   return {
-    ...base, phase: 'live', check, state: st,
+    ...base, phase: 'live', check, state: st, latest,
     odds: { high: nearestOdds(table, check, 'high', st, day), low: nearestOdds(table, check, 'low', st, day) },
   }
 }
