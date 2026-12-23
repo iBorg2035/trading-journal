@@ -38,7 +38,8 @@ describe('the 9-10am range state', () => {
     expect(latestCheck(at(10, 14), DAY)).toBe(615)
     expect(latestCheck(at(10, 28), DAY)).toBe(615)
     expect(latestCheck(at(10, 29), DAY)).toBe(630)
-    expect(latestCheck(at(15, 59), DAY)).toBe(945)
+    expect(latestCheck(at(11, 29), DAY)).toBe(690)
+    expect(latestCheck(at(15, 59), DAY)).toBe(690) // the last check is 11:30
   })
 })
 
@@ -86,6 +87,14 @@ describe('the panel view', () => {
     expect(v.check).toBe(10 * 60 + 30)
     expect(v.odds.high?.n).toBe(K_ALL)
     expect(v.odds.low?.n).toBe(K_ALL)
+  })
+  it('keeps the 11:30 odds after the last check, and shows a side reached since as reached', () => {
+    const v = orbView([...range, ...bars([10, 0], [12, 30], i => (i === 140 ? 250 : 150))], DAY, at(12, 40), t)
+    expect(v.phase).toBe('live')
+    expect(v.check).toBe(690)
+    expect(v.state?.highAt).toBeNull() // as of 11:30
+    expect(v.odds.high?.n).toBe(K_ALL)
+    expect(v.latest?.highAt).toBe(at(12, 20)) // reached after the last check
   })
   it('sums up the day after the close', () => {
     const v = orbView([...range, ...bars([10, 0], [16, 0], i => (i === 100 ? 250 : 150))], DAY, at(16, 20), t)

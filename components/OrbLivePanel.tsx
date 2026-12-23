@@ -3,17 +3,25 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Crosshair } from 'lucide-react'
-import { clockET, clockOf, type Odds, type OrbView } from '@/lib/orbLive'
+import { clockET, clockOf, LAST_CHECK, type Odds, type OrbView } from '@/lib/orbLive'
 
 // Live 9-10am ET range on MNQ (app/api/market/orb-live, lib/orbLive.ts): the range, where price
 // is, and the odds of reaching the side not yet traded. Refreshes every minute while visible;
-// the odds move at each 15-minute check.
+// the odds move at each 15-minute check from 10:15 to 11:30 ET, then stay at the 11:30 numbers.
 const card = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
 const muted = { color: 'var(--text-muted)' }
 const px = (x: number | null | undefined) => (x == null ? '–' : x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 const pct = (x: number | null) => (x == null ? '–' : `${Math.round(x)}%`)
 
-function OddsRow({ label, level, odds }: { label: string; level: number; odds: Odds }) {
+function OddsRow({ label, level, odds, reachedAt }: { label: string; level: number; odds: Odds; reachedAt: number | null }) {
+  if (reachedAt) {
+    return (
+      <div className="flex items-baseline justify-between gap-3 py-1.5" style={{ borderTop: '1px solid var(--border)' }}>
+        <p className="text-sm font-medium">{label} <span className="font-normal" style={muted}>{px(level)}</span></p>
+        <p className="text-sm font-semibold">Reached {clockOf(reachedAt)}</p>
+      </div>
+    )
+  }
   return (
     <div className="flex items-baseline justify-between gap-3 py-1.5" style={{ borderTop: '1px solid var(--border)' }}>
       <div>
@@ -76,7 +84,7 @@ export function OrbLiveCard({ view, error, ageMin }: { view: OrbView | null; err
   if (view && (view.phase === 'before' || view.phase === 'no-data')) return null
 
   const r = view?.range
-  const st = view?.state
+  const st = view?.latest ?? view?.state
   const taken = st ? [st.highAt && `high reached ${clockOf(st.highAt)}`, st.lowAt && `low reached ${clockOf(st.lowAt)}`].filter(Boolean) : []
 
   return (
@@ -109,17 +117,19 @@ export function OrbLiveCard({ view, error, ageMin }: { view: OrbView | null; err
           {view.phase === 'waiting' && <p className="text-xs mt-2" style={muted}>The first odds come at the 10:15 ET check.</p>}
           {view.phase === 'live' && view.check != null && (
             <div className="mt-3">
-              <p className="text-xs mb-1" style={muted}>Odds of reaching by 4pm, as of the {clockET(view.check)} ET check:</p>
-              {view.odds.high && <OddsRow label="The high" level={r.high} odds={view.odds.high} />}
-              {view.odds.low && <OddsRow label="The low" level={r.low} odds={view.odds.low} />}
+              <p className="text-xs mb-1" style={muted}>
+                Odds of reaching by 4pm, as of the {clockET(view.check)} ET check{view.check === LAST_CHECK ? ' (the last one: odds stop at 11:30)' : ''}:
+              </p>
+              {view.odds.high && <OddsRow label="The high" level={r.high} odds={view.odds.high} reachedAt={view.latest?.highAt ?? null} />}
+              {view.odds.low && <OddsRow label="The low" level={r.low} odds={view.odds.low} reachedAt={view.latest?.lowAt ?? null} />}
               {!view.odds.high && !view.odds.low && <p className="text-sm">Both sides have traded: nothing left to reach.</p>}
             </div>
           )}
           <p className="text-xs mt-3" style={muted}>
             Big number: the {view.odds.high?.n ?? view.odds.low?.n ?? 50} most similar days since {view.table.from.slice(0, 4)} at the same check
             (same sides already taken, similar spot in the range, similar near-miss). Prices from Yahoo, about 10 minutes behind;
-            odds update every 15 minutes. Tested walk-forward: in the last 12 months the middle odds ran high (about 47% predicted,
-            35% came true), so weigh the last-12-months number too. Not a trade signal. More on the <Link href="/stats" className="underline">Stats</Link> tab.
+            odds update every 15 minutes from 10:15 to 11:30. Tested walk-forward: in the last 12 months the middle odds ran high
+            (about 49% predicted, 39% came true), so weigh the last-12-months number too. Not a trade signal. More on the <Link href="/stats" className="underline">Stats</Link> tab.
           </p>
         </>
       )}
