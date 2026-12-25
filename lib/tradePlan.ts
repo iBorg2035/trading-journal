@@ -14,7 +14,7 @@
 // Pure logic: no network or file access, so vitest tests it directly.
 
 import { baselines, etToUtc, FULL_RTH_BARS, type Bar } from '@/supabase/functions/market-signals/signal'
-import { dayDetail, type DayDetail } from '@/supabase/functions/market-signals/setups'
+import { dayDetail, inRollWindow, type DayDetail } from '@/supabase/functions/market-signals/setups'
 import { holidayOn } from './marketCalendar'
 import { shiftDateISO } from './risk'
 
@@ -142,18 +142,6 @@ export function runDip(rth: Bar[], day: string, normal: number, prevHigh: number
 }
 
 // ---- The day ----
-
-// Quarterly contract rolls land between the Friday before expiry week and the Monday after. The
-// feed switches contracts without saying so (about 275-300 points apart), so yesterday's high can
-// be the old contract's: the high dip is off for those days.
-export function inRollWindow(day: string): boolean {
-  const [y, m] = day.split('-').map(Number)
-  if (m % 3 !== 0) return false
-  const first = `${day.slice(0, 8)}01`
-  const dow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay()
-  const third = shiftDateISO(first, ((5 - dow + 7) % 7) + 14)
-  return day >= shiftDateISO(third, -7) && day <= shiftDateISO(third, 3)
-}
 
 export interface PlanBase {
   day: string

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { addDays, etToUtc, buildAlertInvite, buildAlertEmail, buildAlertsEmail, type Bar } from '@/supabase/functions/market-signals/signal'
 import {
-  SETUPS, SETUP_IDS, dayDetail, evaluateSetups, inScanWindow, setupLines, notFiredText, firstHourReady, alertBundle,
+  SETUPS, SETUP_IDS, dayDetail, evaluateSetups, inScanWindow, rollWindow, setupLines, notFiredText, firstHourReady, alertBundle,
   type SetupOutcome, type SetupRow,
 } from '@/supabase/functions/market-signals/setups'
 import { setupStatuses, signalsSummary, toSignalRow } from '@/lib/marketSignals'
@@ -53,7 +53,7 @@ function weekdaysBefore(day: string, n: number): string[] {
   return out
 }
 
-const DAY = '2026-12-16' // a Wednesday
+const DAY = '2026-12-09' // a Wednesday outside the contract-switch days
 // 25 normal days (overnight 300, day 400, first hour 150), then `yesterday`.
 function history(yesterday: Spec = {}) {
   const days = weekdaysBefore(DAY, 26)
@@ -248,11 +248,11 @@ describe('setup wording', () => {
     const r = row('quiet_first_hour', 90, 150, 0.6)
     const ics = buildAlertInvite({
       uid: 'quiet-first-hour', day: DAY, lines: setupLines(r), summary: 'MNQ: quiet first hour', start: [10, 30], end: [16, 0],
-      organizer: 'alerts@agentmail.to', attendee: 'me@example.com', appUrl: 'https://example.com', now: new Date('2026-12-16T15:45:00Z'),
+      organizer: 'alerts@agentmail.to', attendee: 'me@example.com', appUrl: 'https://example.com', now: new Date('2026-12-09T15:45:00Z'),
     })
-    expect(ics).toContain('UID:quiet-first-hour-2026-12-16@trading-journal')
-    expect(ics).toContain('DTSTART:20261216T153000Z')
-    expect(ics).toContain('DTEND:20261216T210000Z')
+    expect(ics).toContain('UID:quiet-first-hour-2026-12-09@trading-journal')
+    expect(ics).toContain('DTSTART:20261209T153000Z')
+    expect(ics).toContain('DTEND:20261209T210000Z')
   })
 })
 
@@ -265,7 +265,7 @@ describe('one email per check', () => {
     const b = alertBundle(fresh, fresh)
     expect(b.names).toEqual(['Open outside', 'Open > PDH', 'Other side holds']) // in setup order
     const e = buildAlertsEmail(b.sections, b.names, DAY, 'https://j.example')
-    expect(e.subject).toBe('MNQ: 3 signals: Open outside, Open > PDH, Other side holds (Wed, Dec 16)')
+    expect(e.subject).toBe('MNQ: 3 signals: Open outside, Open > PDH, Other side holds (Wed, Dec 9)')
     expect(e.html.match(/<h3/g)).toHaveLength(3)
     expect(e.text.match(/How to use it:/g)).toHaveLength(3)
     for (const s of b.sections) expect(e.text).toContain(s.headline)
@@ -287,10 +287,10 @@ describe('one email per check', () => {
     expect(alertBundle([later], [later]).invite.start).toEqual([10, 30])
     const ics = buildAlertInvite({
       uid: 'market-signals', day: DAY, lines: b.invite.lines, summary: b.invite.summary, start: b.invite.start, end: b.invite.end,
-      organizer: 'alerts@agentmail.to', attendee: 'me@example.com', appUrl: 'https://j.example', now: new Date('2026-12-16T15:45:00Z'), sequence: 1,
+      organizer: 'alerts@agentmail.to', attendee: 'me@example.com', appUrl: 'https://j.example', now: new Date('2026-12-09T15:45:00Z'), sequence: 1,
     })
     const lines = ics.split('\r\n')
-    expect(lines).toContain('UID:market-signals-2026-12-16@trading-journal')
+    expect(lines).toContain('UID:market-signals-2026-12-09@trading-journal')
     expect(lines).toContain('SEQUENCE:1')
     for (const l of lines) expect(new TextEncoder().encode(l).length).toBeLessThanOrEqual(75)
     const unfolded = ics.replace(/\r\n /g, '')
@@ -300,10 +300,10 @@ describe('one email per check', () => {
 })
 
 describe('setup statuses (Stats and Settings)', () => {
-  const now = new Date('2026-12-16T16:00:00Z') // 11:00 ET
+  const now = new Date('2026-12-09T16:00:00Z') // 11:00 ET
   const rows = [
-    toSignalRow({ trading_day: DAY, signal: 'big_day_smaller', triggered: true, value: 650, baseline: 400, ratio: 1.625, detail: { prevDay: '2026-12-15' }, created_at: '2026-12-16T10:00:04Z' }),
-    toSignalRow({ trading_day: DAY, signal: 'quiet_overnight', triggered: false, value: 613, baseline: 583, ratio: 1.05, detail: {}, created_at: '2026-12-16T14:45:03Z' }),
+    toSignalRow({ trading_day: DAY, signal: 'big_day_smaller', triggered: true, value: 650, baseline: 400, ratio: 1.625, detail: { prevDay: '2026-12-08' }, created_at: '2026-12-09T10:00:04Z' }),
+    toSignalRow({ trading_day: DAY, signal: 'quiet_overnight', triggered: false, value: 613, baseline: 583, ratio: 1.05, detail: {}, created_at: '2026-12-09T14:45:03Z' }),
   ]
 
   it('says what each setup did today', () => {
@@ -313,14 +313,50 @@ describe('setup statuses (Stats and Settings)', () => {
     expect(st.find(s => s.id === 'big_day_smaller')!.text).toContain('Fired today at 5:00 AM ET')
     expect(st.find(s => s.id === 'quiet_overnight')!.text).toContain('not today (overnight 613 pts = 1.05× its average')
     expect(st.find(s => s.id === 'trend_from_open')).toMatchObject({ state: 'waiting' })
-    expect(setupStatuses([], new Date('2026-12-16T19:00:00Z'))[0].state).toBe('none') // 14:00, nothing recorded
+    expect(setupStatuses([], new Date('2026-12-09T19:00:00Z'))[0].state).toBe('none') // 14:00, nothing recorded
     expect(setupStatuses([], new Date('2026-12-19T15:00:00Z'))[0].text).toContain('weekends')
   })
 
   it('sums the morning up in one line', () => {
     expect(signalsSummary(rows, now)).toMatch(/^Fired today: Big day → smaller \(5:00 AM\)\. 2 of 10 decided so far\./)
     expect(signalsSummary([rows[1]], now)).toContain('Nothing has fired today; 1 of 10 decided')
-    expect(signalsSummary([], new Date('2026-12-16T09:00:00Z'))).toContain('start at 5:00 ET') // 4:00 ET
+    expect(signalsSummary([], new Date('2026-12-09T09:00:00Z'))).toContain('start at 5:00 ET') // 4:00 ET
     expect(signalsSummary([], new Date('2026-12-19T15:00:00Z'))).toContain('No checks on weekends')
+  })
+})
+
+describe('contract switches', () => {
+  const LEVELS = ['overnight_took_high', 'open_outside_range', 'open_above_pdh', 'other_side_holds', 'gap_given_back']
+  // The trading days of all 23 switches since June 2021 (data/MNQ_rolls.csv in the back-test project).
+  const SWITCHES = ['2021-06-11', '2021-09-10', '2021-12-10', '2022-03-14', '2022-06-13', '2022-09-12', '2022-12-12', '2023-03-13',
+    '2023-06-12', '2023-09-11', '2023-12-11', '2024-03-11', '2024-06-17', '2024-09-16', '2024-12-17', '2025-03-18', '2025-06-16',
+    '2025-09-16', '2025-12-16', '2026-03-23', '2026-06-15', '2026-09-15', '2026-12-14']
+  const evalOn = (day: string, now = etToUtc(day, 11, 0)) => {
+    const days = weekdaysBefore(day, 26)
+    return evaluateSetups(day, dayDetail(day, session(day)), days.map(d => dayDetail(d, session(d))), now)
+  }
+
+  it('covers every past switch, for seven weekdays a quarter', () => {
+    for (const d of SWITCHES) expect(rollWindow(d), d).not.toBeNull()
+    expect(rollWindow('2027-03-15')).toEqual({ from: '2027-03-12', to: '2027-03-22' })
+    for (const d of ['2027-03-11', '2027-03-23', '2026-12-10', '2026-12-22', '2026-10-16']) expect(rollWindow(d), d).toBeNull()
+  })
+
+  it('pauses only the signals that use yesterday\'s levels, all morning', () => {
+    for (const now of [etToUtc('2027-03-15', 5, 0), etToUtc('2027-03-15', 11, 0)]) {
+      const outs = evalOn('2027-03-15', now)
+      expect(outs.filter(o => o.state === 'skipped').map(o => o.id).sort()).toEqual([...LEVELS].sort())
+      expect((get(outs, 'open_outside_range') as { reason: string }).reason).toContain('paused Mar 12 to Mar 22')
+    }
+    expect(evalOn('2027-03-15').filter(o => o.state === 'decided')).toHaveLength(5)
+    expect(evalOn('2027-03-24').filter(o => o.state === 'decided')).toHaveLength(10)
+  })
+
+  it('says so on Stats and Settings', () => {
+    const now = etToUtc('2027-03-15', 9, 50)
+    const st = setupStatuses([], now)
+    expect(st.filter(s => s.text.startsWith('Paused Mar 12 to Mar 22')).map(s => s.id).sort()).toEqual([...LEVELS].sort())
+    expect(signalsSummary([], now)).toContain('5 are paused while MNQ switches contracts.')
+    expect(signalsSummary([], etToUtc('2027-03-24', 9, 50))).not.toContain('paused')
   })
 })

@@ -118,6 +118,33 @@ export const SETUP_IDS = SETUPS.map(s => s.id)
 export const setupMeta = (id: string): SetupMeta | undefined => SETUPS.find(s => s.id === id)
 export const setupLabel = (m: SetupMeta) => `${m.pick ? 'Pick' : 'Hit'} ${m.hit}`
 
+// ---- Contract switches ----
+
+// MNQ moves to a new contract each quarter, and the price feed switches without saying so,
+// about 275-300 points apart. The day after, "yesterday's high, low or close" can be the old
+// contract's. All 23 switches from June 2021 to December 2026 fell between the Friday before
+// expiry week and the Monday after it (expiry is the third Friday of March, June, September
+// and December), so signals that use yesterday's levels are paused for those days.
+export function rollWindow(day: string): { from: string; to: string } | null {
+  const [y, m] = day.split('-').map(Number)
+  if (m % 3 !== 0) return null
+  const dow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay()
+  const expiry = addDays(`${day.slice(0, 8)}01`, ((5 - dow + 7) % 7) + 14)
+  const from = addDays(expiry, -7), to = addDays(expiry, 3)
+  return day >= from && day <= to ? { from, to } : null
+}
+export const inRollWindow = (day: string): boolean => rollWindow(day) !== null
+
+export const USES_YESTERDAY_LEVELS: readonly SetupId[] =
+  ['overnight_took_high', 'open_outside_range', 'open_above_pdh', 'other_side_holds', 'gap_given_back']
+
+const shortDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+/** Why `id` is paused on `day` (null when it isn't). */
+export function pausedReason(id: SetupId, day: string): string | null {
+  const w = USES_YESTERDAY_LEVELS.includes(id) ? rollWindow(day) : null
+  return w && `paused ${shortDay(w.from)} to ${shortDay(w.to)}: MNQ is switching contracts, so yesterday's levels in the price feed can be off by about 300 points`
+}
+
 export const BIG_DAY_RATIO = 1.5
 export const QUIET_DAY_RATIO = 0.7
 export const QUIET_FIRST_HOUR_RATIO = 0.7
@@ -222,6 +249,8 @@ export function evaluateSetups(day: string, today: DayDetail, history: DayDetail
   const prevProblem = !prev ? 'no earlier trading day stored'
     : prev.day < addDays(day, -6) ? `yesterday's bars are missing (last stored day ${prev.day})`
       : prev.rthBars < FULL_RTH_BARS ? `yesterday (${prev.day}) was a short session` : null
+  // Setups built on yesterday's levels are also paused around contract switches.
+  const levelProblem = pausedReason('open_outside_range', day) ?? prevProblem
 
   // Hits 2 and 8: yesterday's range against ITS 20-day average.
   {
@@ -240,7 +269,7 @@ export function evaluateSetups(day: string, today: DayDetail, history: DayDetail
   // Hit 7: the overnight trades above yesterday's 9:30-16:00 high, whenever it happens.
   {
     const id = 'overnight_took_high'
-    if (prevProblem) out.push({ id, state: 'skipped', reason: prevProblem })
+    if (levelProblem) out.push({ id, state: 'skipped', reason: levelProblem })
     else if (today.onHigh !== null && today.onHigh > prev!.high!) {
       decided(id, true, today.onHigh, prev!.high!, rthAvg ? (today.onHigh - prev!.high!) / rthAvg : 0,
         { prevDay: prev!.day, rthAvg })
@@ -269,7 +298,7 @@ export function evaluateSetups(day: string, today: DayDetail, history: DayDetail
   // Hit 5: the 9:30 open beyond yesterday's high or low.
   {
     const id = 'open_outside_range'
-    if (prevProblem) out.push({ id, state: 'skipped', reason: prevProblem })
+    if (levelProblem) out.push({ id, state: 'skipped', reason: levelProblem })
     else if (today.openT === null || today.open === null) out.push({ id, state: 'pending', reason: 'waiting for the 9:30 open' })
     else if (today.openT > hhmm(day, 9, 34)) out.push({ id, state: 'skipped', reason: 'the 9:30 bar is missing' })
     else {
@@ -285,7 +314,7 @@ export function evaluateSetups(day: string, today: DayDetail, history: DayDetail
   // Pick 1: the 9:30 open above yesterday's high.
   {
     const id = 'open_above_pdh'
-    if (prevProblem) out.push({ id, state: 'skipped', reason: prevProblem })
+    if (levelProblem) out.push({ id, state: 'skipped', reason: levelProblem })
     else if (today.openT === null || today.open === null) out.push({ id, state: 'pending', reason: 'waiting for the 9:30 open' })
     else if (today.openT > hhmm(day, 9, 34)) out.push({ id, state: 'skipped', reason: 'the 9:30 bar is missing' })
     else {
@@ -299,7 +328,7 @@ export function evaluateSetups(day: string, today: DayDetail, history: DayDetail
   // the first of the day; if the other level has also gone by then, it doesn't fire.
   {
     const id = 'other_side_holds'
-    if (prevProblem) out.push({ id, state: 'skipped', reason: prevProblem })
+    if (levelProblem) out.push({ id, state: 'skipped', reason: levelProblem })
     else if (today.openT === null) out.push({ id, state: 'pending', reason: 'waiting for the 9:30 open' })
     else if (today.openT > hhmm(day, 9, 34)) out.push({ id, state: 'skipped', reason: 'the 9:30 bar is missing' })
     else {
@@ -349,7 +378,7 @@ export function evaluateSetups(day: string, today: DayDetail, history: DayDetail
     // Pick 2: opened beyond yesterday's high or low, but the 10:29 price is back across
     // yesterday's close (the gap given back). Cancels Hits 5 and Pick 1 for the day.
     const id5 = 'gap_given_back'
-    if (prevProblem) out.push({ id: id5, state: 'skipped', reason: prevProblem })
+    if (levelProblem) out.push({ id: id5, state: 'skipped', reason: levelProblem })
     else if (!ready) out.push({ id: id5, state: 'pending', reason: 'waiting for the 10:29 bar' })
     else if (!openOk) out.push({ id: id5, state: 'skipped', reason: 'the 9:30 bar is missing' })
     else {

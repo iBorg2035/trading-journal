@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { dipLevels, inRollWindow, isTradingDay, moveLevels, nextTradingDay, pastTrades, planBase, planView, prevTradingDay, runRules, type Bar } from '../tradePlan'
-import { dayDetail } from '@/supabase/functions/market-signals/setups'
+import { dipLevels, isTradingDay, moveLevels, nextTradingDay, pastTrades, planBase, planView, prevTradingDay, runRules, type Bar } from '../tradePlan'
+import { dayDetail, inRollWindow } from '@/supabase/functions/market-signals/setups'
 import { addDays, etToUtc } from '@/supabase/functions/market-signals/signal'
 import { parseOpen, TradePlanCard, type PlanResponse } from '@/components/TradePlanPanel'
 
