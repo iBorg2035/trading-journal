@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { combineSplitFills, indexSplitFills, statsTrades, spreadToFills } from '@/lib/splitFills'
+import { combineSplitFills, indexSplitFills, statsRows, statsTrades, spreadToFills } from '@/lib/splitFills'
 
 // Shaped like the journal's rows. Values from real split positions (fills a tick apart).
 const IMPORT = '2026-12-01T10:49:04.123456+00:00'
@@ -135,9 +135,76 @@ describe('statsTrades', () => {
     expect(statsTrades(copies, 'all').map(t => t.id)).toEqual(['a', 'c'])
   })
   it('then counts copies once in the copies-once view', () => {
+    // Both accounts filled in the same second: the account id decides (lib/copies).
     const out = statsTrades(copies, 'lead')
     expect(out).toHaveLength(1)
-    expect(out[0]).toMatchObject({ id: 'a', fill_ids: ['b'], entry_qty: 2 })
+    expect(out[0]).toMatchObject({ id: 'c', fill_ids: ['d'], entry_qty: 2, copy_ids: ['a', 'b'] })
+  })
+})
+
+// Each page loads trades in its own order (and Review, Risk and Calendar without the
+// contracts). The totals must not depend on it.
+describe('every page counts the same trades', () => {
+  // A copier on four accounts: fills 0-2 s apart (many in the same second), each account
+  // with its own result, some fills split in two, one trade saved twice.
+  const rand = (() => { let x = 7; return () => (x = (x * 48271) % 2147483647) / 2147483647 })()
+  const rows: ReturnType<typeof row>[] = []
+  for (let n = 0; n < 60; n++) {
+    const hh = String(5 + Math.floor(n / 10)).padStart(2, '0'), mm = String((n % 10) * 5).padStart(2, '0')
+    for (const acct of ['acct-12', 'acct-14', 'acct-18', 'acct-19'].filter(() => rand() < 0.7)) {
+      const at = `${hh}:${mm}:${String(10 + Math.floor(rand() * 3)).padStart(2, '0')}`
+      const price = 27000 + n + Math.floor(rand() * 8) / 4
+      const pieces = rand() < 0.2 ? 2 : 1
+      for (let k = 0; k < pieces; k++) {
+        const net = Math.round((rand() - 0.5) * 60000) / 100
+        rows.push(row({
+          id: `${acct}-${n}-${k}`, account_id: acct, time: at, side: n % 3 ? 'long' : 'short', created_at: `import-${acct}-${n % 4}`,
+          entry_price: price + k * 0.25, entry_qty: k + 1, exit_qty: k + 1, gross_pnl: net + 2, net_pnl: net, fees: 2,
+        }))
+      }
+    }
+  }
+  rows.push({ ...rows[0], id: 'typed-again', created_at: 'trade form' })
+
+  const asc = (...keys: string[]) => (a: Record<string, unknown>, b: Record<string, unknown>) => {
+    for (const k of keys) { const x = String(a[k]), y = String(b[k]); if (x !== y) return x < y ? -1 : 1 }
+    return 0
+  }
+  const newestFirst = [...rows].sort((a, b) => -asc('date', 'time', 'created_at')(a, b) || asc('id')(a, b)) // Dashboard, Trades
+  const oldestFirst = [...newestFirst].reverse()                                                             // Analytics
+  const byId = [...rows].sort(asc('id')).map(r => {                                                          // Review, Risk
+    const { entry_qty, exit_qty, ...rest } = r
+    void entry_qty; void exit_qty
+    return rest
+  })
+  const count = (list: Parameters<typeof statsTrades>[0]) => {
+    const kept = statsTrades(list, 'lead') as unknown as { net_pnl: number; account_id: string; time: string }[]
+    return { trades: kept.length, net: Math.round(kept.reduce((s, t) => s + t.net_pnl, 0) * 100) / 100,
+      which: kept.map(t => `${t.time} ${t.account_id} ${t.net_pnl}`).sort() }
+  }
+
+  it('in the copies-once view, whatever order it loads them in', () => {
+    const expected = count(newestFirst)
+    expect(expected.trades).toBeLessThan(statsTrades(rows, 'all').length) // copies really are dropped
+    expect(count(oldestFirst)).toEqual(expected)
+    expect(count(byId)).toEqual(expected)
+    for (let i = 0; i < 25; i++) {
+      const shuffled = rows.map(r => ({ r, k: rand() })).sort((a, b) => a.k - b.k).map(x => x.r)
+      expect(count(shuffled)).toEqual(expected)
+    }
+  })
+
+  it('and the Trades list shows the saved rows of exactly those trades', () => {
+    const list = statsRows(newestFirst, 'lead')
+    const kept = statsTrades(newestFirst, 'lead')
+    expect(list.map(r => r.id).sort()).toEqual(kept.flatMap(p => [p.id, ...p.fill_ids]).sort())
+    expect(list.reduce((s, r) => s + r.net_pnl, 0)).toBeCloseTo(kept.reduce((s, p) => s + p.net_pnl, 0), 6)
+    // Checked as positions again on the page, they are the same trades.
+    expect(combineSplitFills(list)).toHaveLength(kept.length)
+    // Every other saved row is reachable as someone's copy, once per position.
+    const copies = new Set(list.flatMap(r => (r as unknown as { copy_ids: string[] }).copy_ids))
+    expect(list.length + copies.size).toBe(rows.length)
+    expect(statsRows(newestFirst, 'all')).toBe(newestFirst)
   })
 })
 

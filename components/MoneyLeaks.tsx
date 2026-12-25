@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import type { LeakReport, TrendRow, LeakKey } from '@/lib/leaks'
 
 // Monthly Review → "Where the money went": the habits that cost money this month,
@@ -138,14 +139,21 @@ export default function MoneyLeaks({ month, report, prev, trend, copiesNote }: {
                 const diff = w.net - actual.net
                 const strong = w.key === 'actual' || w.key === 'all'
                 return (
-                  <tr key={w.key} style={{ borderTop: '1px solid var(--border)' }}>
-                    <td className={`px-6 py-2.5 ${strong ? 'font-semibold' : ''}`}>{w.label}</td>
-                    <td className="px-3 py-2.5 text-right">{w.trades} of {actual.trades}</td>
-                    <td className="px-3 py-2.5 text-right whitespace-nowrap font-semibold" style={{ color: pnlColor(w.net) }}>{signed(w.net)}</td>
-                    <td className="px-3 py-2.5 text-right whitespace-nowrap" style={{ color: w.key === 'actual' ? 'var(--text-muted)' : pnlColor(diff) }}>
-                      {w.key === 'actual' ? '—' : signed(diff)}
-                    </td>
-                  </tr>
+                  <Fragment key={w.key}>
+                    <tr style={{ borderTop: '1px solid var(--border)' }}>
+                      <td className={`px-6 py-2.5 ${strong ? 'font-semibold' : ''}`}>{w.label}</td>
+                      <td className="px-3 py-2.5 text-right">{w.trades} of {actual.trades}</td>
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap font-semibold" style={{ color: pnlColor(w.net) }}>
+                        {signed(w.net)}
+                        {w.atBest && <span className="block text-xs font-normal" style={muted}>at best</span>}
+                      </td>
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap" style={{ color: w.key === 'actual' ? 'var(--text-muted)' : pnlColor(diff) }}>
+                        {w.key === 'actual' ? '—' : signed(diff)}
+                      </td>
+                    </tr>
+                    {/* Its own row: in the label's column it turns into a tall strip on a phone. */}
+                    {w.note && <tr><td colSpan={4} className="px-6 pb-3 text-xs" style={muted}>{w.note}</td></tr>}
+                  </Fragment>
                 )
               })}
             </tbody>

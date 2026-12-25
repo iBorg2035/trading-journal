@@ -34,6 +34,24 @@ describe('collapseCopies', () => {
     expect(collapseCopies(later)).toMatchObject([later[1]])
   })
 
+  it('keeps the same copy whatever order the rows come in, even when they fill in the same second', () => {
+    // Real case (Dec 2): two accounts filled in the same second, one lost and one won.
+    const lost = { ...t('acct-14', '08:51:16', 27500), net_pnl: -180 }
+    const won = { ...t('acct-18', '08:51:16', 27500.25), net_pnl: 240 }
+    expect(collapseCopies([lost, won])).toMatchObject([{ account_id: 'acct-14' }])
+    expect(collapseCopies([won, lost])).toMatchObject([{ account_id: 'acct-14' }])
+    // An earlier fill still comes first, whichever account it's on.
+    const early = { ...t('acct-18', '08:51:15', 27500.25), net_pnl: 240 }
+    expect(collapseCopies([lost, early])).toMatchObject([{ account_id: 'acct-18' }])
+  })
+
+  it('never hides an open position behind a closed copy, or the other way round', () => {
+    const open = { ...t('a', '09:32:00', 27500), net_pnl: null }
+    const closed = { ...t('b', '09:32:01', 27500), net_pnl: 50 }
+    expect(collapseCopies([open, closed])).toHaveLength(2)
+    expect(collapseCopies([open, { ...open, account_id: 'c' }])).toHaveLength(1)
+  })
+
   it('leaves trades without a time or account alone', () => {
     const rows = [t(null, '09:32:00', 27500), t(null, '09:32:00', 27500), t('a', null, 27500), t('b', null, 27500)]
     expect(collapseCopies(rows)).toHaveLength(4)

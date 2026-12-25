@@ -12,6 +12,7 @@ import { summarize, type Bucket } from './breakdown'
 import { tradingDate } from './risk'
 import { SESSIONS, sessionFor, sessionLabel } from './sessions'
 import { inEntryWindow, entryWindowLabel, parseHHMM, type LimitsByAccount } from './planRules'
+import type { StopCheck } from './stopCheck'
 
 // Risk per trade when the Trading Plan doesn't set a max loss per trade (its text
 // says "$250 per trade max"). A loss bigger than this means the stop didn't hold;
@@ -22,6 +23,9 @@ export const DEFAULT_LOSSES_IN_ROW = 2
 
 export interface LeakTrade extends SequenceTrade {
   session?: string | null
+  // Would a stop at the max loss have closed it before its own exit (lib/stopCheck)?
+  // null: couldn't be checked. Left out: not checked, and that what-if isn't shown.
+  stop?: StopCheck | null
 }
 
 export interface LeakOptions {
@@ -42,7 +46,14 @@ export interface Leak extends Bucket {
   cost: number // money lost to it: net P&L of those trades, or (big losses) the part beyond max risk; 0 when they made money
 }
 
-export interface WhatIf { key: string; label: string; net: number; trades: number }
+export interface WhatIf {
+  key: string
+  label: string
+  net: number
+  trades: number
+  note?: string    // what the number rests on
+  atBest?: boolean // some trades couldn't be fully checked: the real result can only be lower
+}
 
 export interface HourRow extends Bucket { hour: number }
 export interface SessionRow extends Bucket { session: string; label: string; hours: string }
@@ -97,6 +108,37 @@ function walk(trades: LeakTrade[], o: LeakOptions): Seen[] {
   return out
 }
 
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+// A hard stop on every trade, once each one was checked against prices. Until then
+// there's no line at all: cutting the big losses alone (what this used to do) leaves out
+// the trades the stop would also have closed early, and showed thousands too much.
+function stopWhatIf(seen: Seen[], maxRisk: number): WhatIf[] {
+  if (!seen.length || seen.some(s => s.t.stop === undefined)) return []
+  const over = (s: Seen) => s.pnl < -maxRisk
+  const rest = seen.filter(s => !over(s))
+  const cut = seen.length - rest.length
+  const closed = rest.filter(s => s.t.stop?.hit).length
+  const noExitTime = rest.filter(s => s.t.stop && !s.t.stop.hit && !s.t.stop.exact).length
+  const unchecked = rest.filter(s => s.t.stop === null).length
+  const dipped = `${plural(closed, 'trade')} that went past the stop first and ended better`
+  return [{
+    key: 'cap',
+    label: `A $${maxRisk} stop on every trade`,
+    net: r2(seen.reduce((sum, s) => sum + (over(s) || s.t.stop?.hit ? -maxRisk : s.pnl), 0)),
+    trades: seen.length,
+    atBest: noExitTime + unchecked > 0,
+    note: [
+      cut && closed ? `Shortens ${plural(cut, 'loss', 'losses')}, but also closes ${dipped}.`
+        : cut ? `Shortens ${plural(cut, 'loss', 'losses')} and closes no other trade early.`
+        : closed ? `Closes ${dipped}.`
+        : 'No trade went that far against you.',
+      noExitTime ? `Best case: ${plural(noExitTime, 'trade has', 'trades have')} no exit time saved, so it may have closed more.` : '',
+      unchecked ? `${plural(unchecked, 'trade')} couldn't be checked against prices.` : '',
+    ].filter(Boolean).join(' '),
+  }]
+}
+
 // ET entry hour → position in the trading day (18:00 first).
 const hourOrder = (h: number) => (h + 6) % 24
 
@@ -126,7 +168,7 @@ export function leakReport(trades: LeakTrade[], o: LeakOptions): LeakReport {
       ? [leak('blocked', "In sessions you don't trade", o.blockedSessions.map(sessionLabel).join(', '), s => s.blocked)]
       : []),
     ...(o.entryWindow ? [leak('outside_window', 'Outside your entry window', `Your window: ${windowText}`, s => s.outside)] : []),
-    { key: 'big_loss' as const, label: `Losses over $${maxRisk}`, note: `Stop didn't hold: cost is the part beyond $${maxRisk}`,
+    { key: 'big_loss' as const, label: `Losses over $${maxRisk}`, note: `Stop didn't hold: cost is the part beyond $${maxRisk}, not counting trades a stop would also have closed`,
       ...bigBucket, cost: r2(-big.reduce((sum, s) => sum + (s.pnl + maxRisk), 0)) },
   ].filter(l => l.count > 0).sort((a, b) => b.cost - a.cost || b.count - a.count)
 
@@ -152,7 +194,7 @@ export function leakReport(trades: LeakTrade[], o: LeakOptions): LeakReport {
     ...(o.blockedSessions.length ? [{ key: 'no_blocked', label: "Skip sessions you don't trade", ...sumIf(s => !s.blocked) }] : []),
     ...(o.entryWindow ? [{ key: 'no_window', label: `Only enter ${windowText}`, ...sumIf(s => !s.outside) }] : []),
     { key: 'all', label: 'All of the above', ...sumIf(core) },
-    { key: 'cap', label: `Every loss stopped at $${maxRisk}`, net: r2(seen.reduce((a, s) => a + Math.max(s.pnl, -maxRisk), 0)), trades: seen.length },
+    ...stopWhatIf(seen, maxRisk),
   ]
 
   const bySession = SESSIONS

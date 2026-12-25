@@ -1,3 +1,4 @@
+import { Suspense, type ComponentProps } from 'react'
 import { getServerSupabase, getUser, getAccountContext, getRuleCheck } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
@@ -5,7 +6,8 @@ import { tradingDate, shiftDateISO } from '@/lib/risk'
 import ReviewClient from './ReviewClient'
 import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
-import { leakReport, leakTrend, type LeakOptions, type LeakTrade } from '@/lib/leaks'
+import { leakReport, leakTrend, MAX_RISK_PER_TRADE, type LeakOptions, type LeakTrade } from '@/lib/leaks'
+import { checkStops, type StopCheckTrade } from '@/lib/stopCheck'
 import MoneyLeaks from '@/components/MoneyLeaks'
 
 export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
@@ -60,7 +62,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     // leaks and the month-by-month trend. Newest first so the cap trims old history.
     fetchAll((rFrom, rTo) => supabase
       .from('trades')
-      .select('id, date, time, exit_time, net_pnl, account_id, session, symbol, side, entry_price, created_at')
+      .select('id, date, time, exit_time, net_pnl, account_id, session, symbol, side, entry_price, exit_price, entry_qty, exit_qty, point_value, fees, created_at')
       .eq('user_id', user!.id).match(accountMatch(selection))
       .not('net_pnl', 'is', null)
       .order('date', { ascending: false })
@@ -76,7 +78,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
 
   // Where the money went: on the ORIGINAL dates (the habits are worked out per
   // trading day from date + time, so they must not see the re-dated copies above).
-  const leakTrades: LeakTrade[] = statsTrades(history ?? [], selection)
+  const leakTrades: MonthTrade[] = statsTrades(history ?? [], selection)
     .map(t => ({ ...t, net_pnl: Number(t.net_pnl) }))
   const leakOpts: LeakOptions = {
     limits: ruleCheck.limits,
@@ -89,25 +91,40 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   }
   const prevMonth = (mon === 0 ? `${year - 1}-12` : `${yearStr}-${String(mon).padStart(2, '0')}`)
   const inMonth = (m: string) => leakTrades.filter(t => tradingDate(t.date, t.time).slice(0, 7) === m)
+  const monthTrades = inMonth(monthParam)
   const prevTrades = inMonth(prevMonth)
   const copiesNote = selection === 'lead' ? 'copy-traded fills counted once'
     : selection === 'all' ? `all ${accounts.length} accounts; a copied trade counts on each account`
     : `${accounts.find(a => a.id === selection)?.name ?? 'this account'} only`
+  const leakProps = {
+    month: monthParam,
+    prev: prevTrades.length ? leakReport(prevTrades, leakOpts) : null,
+    trend: leakTrend(leakTrades, leakOpts),
+    copiesNote,
+  }
 
   return (
     <>
       <Header title="Monthly Review" />
       <div className="flex-1 overflow-y-auto p-4 lg:p-8">
         <ReviewClient trades={trades} journal={journal ?? []} month={monthParam}>
-          <MoneyLeaks
-            month={monthParam}
-            report={leakReport(inMonth(monthParam), leakOpts)}
-            prev={prevTrades.length ? leakReport(prevTrades, leakOpts) : null}
-            trend={leakTrend(leakTrades, leakOpts)}
-            copiesNote={copiesNote}
-          />
+          {/* The stop line waits for a price lookup, so the section shows without it first. */}
+          <Suspense fallback={<MoneyLeaks {...leakProps} report={leakReport(monthTrades, leakOpts)} />}>
+            <CheckedLeaks {...leakProps} trades={monthTrades} options={leakOpts} />
+          </Suspense>
         </ReviewClient>
       </div>
     </>
   )
+}
+
+type MonthTrade = LeakTrade & StopCheckTrade
+
+// "Where the money went" with its stop line checked against the saved prices (left out
+// when that lookup isn't available).
+async function CheckedLeaks({ trades, options, ...rest }:
+  Omit<ComponentProps<typeof MoneyLeaks>, 'report'> & { trades: MonthTrade[]; options: LeakOptions }) {
+  const stops = await checkStops(await getServerSupabase(), trades, options.maxRisk ?? MAX_RISK_PER_TRADE)
+  const checked = stops ? trades.map((t, i) => ({ ...t, stop: stops[i] })) : trades
+  return <MoneyLeaks {...rest} report={leakReport(checked, options)} />
 }

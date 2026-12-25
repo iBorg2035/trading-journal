@@ -136,6 +136,20 @@ export function statsTrades<T extends SplitCandidate & CopyCandidate>(rows: T[],
   return selection === 'lead' ? collapseCopies(positions) : positions
 }
 
+// The saved rows behind statsTrades' positions, for the Trades list: it shows every
+// row but must count exactly what the stats pages count. In the copies-once view each
+// row carries its position's copy_ids and sequence_key (lib/copies).
+export function statsRows<T extends SplitCandidate & CopyCandidate>(rows: T[], selection: string): T[] {
+  if (selection !== 'lead') return rows
+  const { positions, positionOf } = indexSplitFills(rows)
+  const indexOf = new Map(positions.map((p, n) => [p, n]))
+  const kept = new Map(collapseCopies(positions.map((p, n) => ({ ...p, n }))).map(p => [p.n, p]))
+  return rows.flatMap(r => {
+    const k = kept.get(indexOf.get(positionOf.get(r)!)!)
+    return k ? [{ ...r, copy_ids: k.copy_ids, sequence_key: k.sequence_key }] : []
+  })
+}
+
 // A per-position result keyed by trade id, copied to each other piece's id too — so a
 // list of saved rows can look up any of them.
 export function spreadToFills<V>(byId: Map<string, V>, positions: { id?: string; fill_ids: string[] }[]): Map<string, V> {
