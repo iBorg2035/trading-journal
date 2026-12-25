@@ -124,7 +124,9 @@ export const setupLabel = (m: SetupMeta) => `${m.pick ? 'Pick' : 'Hit'} ${m.hit}
 // about 275-300 points apart. The day after, "yesterday's high, low or close" can be the old
 // contract's. All 23 switches from June 2021 to December 2026 fell between the Friday before
 // expiry week and the Monday after it (expiry is the third Friday of March, June, September
-// and December), so signals that use yesterday's levels are paused for those days.
+// and December), so signals that use yesterday's levels are paused for those days. So are the
+// ones that use yesterday's range: the feed can switch in the middle of a session, which cuts
+// or stretches that day's range (on Dec 14, 2026 it read 534 points instead of about 760).
 export function rollWindow(day: string): { from: string; to: string } | null {
   const [y, m] = day.split('-').map(Number)
   if (m % 3 !== 0) return null
@@ -137,12 +139,14 @@ export const inRollWindow = (day: string): boolean => rollWindow(day) !== null
 
 export const USES_YESTERDAY_LEVELS: readonly SetupId[] =
   ['overnight_took_high', 'open_outside_range', 'open_above_pdh', 'other_side_holds', 'gap_given_back']
+export const USES_YESTERDAY_RANGE: readonly SetupId[] = ['big_day_smaller', 'quiet_day_bigger']
 
 const shortDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 /** Why `id` is paused on `day` (null when it isn't). */
 export function pausedReason(id: SetupId, day: string): string | null {
-  const w = USES_YESTERDAY_LEVELS.includes(id) ? rollWindow(day) : null
-  return w && `paused ${shortDay(w.from)} to ${shortDay(w.to)}: MNQ is switching contracts, so yesterday's levels in the price feed can be off by about 300 points`
+  const what = USES_YESTERDAY_LEVELS.includes(id) ? 'levels' : USES_YESTERDAY_RANGE.includes(id) ? 'range' : null
+  const w = what && rollWindow(day)
+  return w ? `paused ${shortDay(w.from)} to ${shortDay(w.to)}: MNQ is switching contracts, so yesterday's ${what} in the price feed can be off by about 300 points` : null
 }
 
 export const BIG_DAY_RATIO = 1.5
@@ -249,14 +253,15 @@ export function evaluateSetups(day: string, today: DayDetail, history: DayDetail
   const prevProblem = !prev ? 'no earlier trading day stored'
     : prev.day < addDays(day, -6) ? `yesterday's bars are missing (last stored day ${prev.day})`
       : prev.rthBars < FULL_RTH_BARS ? `yesterday (${prev.day}) was a short session` : null
-  // Setups built on yesterday's levels are also paused around contract switches.
+  // They are also paused around contract switches.
   const levelProblem = pausedReason('open_outside_range', day) ?? prevProblem
+  const rangeProblem = pausedReason('big_day_smaller', day) ?? prevProblem
 
   // Hits 2 and 8: yesterday's range against ITS 20-day average.
   {
     const prevAvg = prev ? avg20(hist.filter(d => d.day < prev.day), d => d.rthRange) : null
     for (const id of ['big_day_smaller', 'quiet_day_bigger'] as const) {
-      if (prevProblem) out.push({ id, state: 'skipped', reason: prevProblem })
+      if (rangeProblem) out.push({ id, state: 'skipped', reason: rangeProblem })
       else if (prevAvg === null) out.push({ id, state: 'skipped', reason: 'fewer than 15 full days in the 20 before yesterday' })
       else {
         const ratio = prev!.rthRange! / prevAvg
