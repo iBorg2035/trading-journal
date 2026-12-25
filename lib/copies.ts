@@ -17,6 +17,17 @@ export interface CopyCandidate {
   side: string
   entry_price: number
   account_id?: string | null
+  net_pnl?: number | null // null = still open
+}
+
+// Copies often fill in the SAME second, where neither is first. A fixed order decides
+// (account, then price, then result), so the copy that's kept never depends on how a
+// page sorted its rows. It used to: Dashboard and Analytics kept different accounts'
+// results and their totals were hundreds of dollars apart.
+function sameSecondOrder(a: CopyCandidate, b: CopyCandidate): number {
+  const x = a.account_id ?? '', y = b.account_id ?? ''
+  if (x !== y) return x < y ? -1 : 1
+  return Number(a.entry_price) - Number(b.entry_price) || Number(a.net_pnl ?? 0) - Number(b.net_pnl ?? 0)
 }
 
 function seconds(date: string, time: string): number | null {
@@ -28,7 +39,8 @@ function seconds(date: string, time: string): number | null {
 
 // What collapseCopies adds to each row it returns:
 //   copy_ids     — ids of the copies it dropped (other accounts' fills of the same
-//                  trade), so an edit like Auto-tag can reach every copy;
+//                  trade, with every piece of a split fill), so an edit like Auto-tag
+//                  can reach every copy;
 //   sequence_key — one shared key, so trade-order stats (lib/behavior walkSequence)
 //                  read the collapsed rows as ONE trader's day. Without it they'd be
 //                  split by whichever account happened to fill first each time.
@@ -37,10 +49,12 @@ export type Collapsed<T> = T & { copy_ids: string[]; sequence_key: string }
 
 // One row per copied trade: the earliest-opened copy (usually the lead account's
 // fill), in the input's order. Trades without an entry time or account are never
-// merged — there's nothing to match them on.
+// merged — there's nothing to match them on. Nor is a copy that's still open with one
+// that has closed: hiding either would lose the open position or the closed result.
 export function collapseCopies<T extends CopyCandidate>(trades: T[]): Collapsed<T>[] {
   const indexed = trades.map((t, i) => ({ t, i, at: t.time && t.account_id ? seconds(t.date, t.time) : null }))
-  const byTime = indexed.filter(x => x.at != null).sort((a, b) => (a.at as number) - (b.at as number) || a.i - b.i)
+  const byTime = indexed.filter(x => x.at != null)
+    .sort((a, b) => (a.at as number) - (b.at as number) || sameSecondOrder(a.t, b.t) || a.i - b.i)
   const drop = new Set<number>()
   const copiesOf = new Map<number, string[]>()
   // Groups still inside the time window, each with its kept trade and the accounts in it.
@@ -51,12 +65,13 @@ export function collapseCopies<T extends CopyCandidate>(trades: T[]): Collapsed<
     const k = x.t
     const group = open.find(g =>
       g.keep.t.symbol === k.symbol && g.keep.t.side === k.side && !g.accounts.has(k.account_id as string)
+      && (g.keep.t.net_pnl == null) === (k.net_pnl == null)
       && Math.abs(g.keep.t.entry_price - k.entry_price) <= g.keep.t.entry_price * COPY_PRICE_TOLERANCE)
     if (group) {
       drop.add(x.i)
       group.accounts.add(k.account_id as string)
-      const id = (k as { id?: unknown }).id
-      if (typeof id === 'string') group.copies.push(id)
+      const { id, fill_ids } = k as { id?: unknown; fill_ids?: string[] }
+      if (typeof id === 'string') group.copies.push(id, ...(fill_ids ?? []))
       copiesOf.set(group.keep.i, group.copies)
     } else {
       open.push({ keep: x, accounts: new Set([k.account_id as string]), copies: [] })

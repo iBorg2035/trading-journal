@@ -1,7 +1,7 @@
 import { getServerSupabase, getUser, getAccountContext, getRiskInputs } from '@/lib/session'
 import Header from '@/components/Header'
 import { selectedAccounts, isCombined } from '@/lib/accounts'
-import { collapseCopies } from '@/lib/copies'
+import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { dailyPnls, weekdaysBetween } from '@/lib/passOdds'
 import { serverCurrentTradingDate, shiftDateISO, tradingDate, etCalendarDate } from '@/lib/risk'
@@ -41,14 +41,14 @@ export default async function RiskPage() {
     const supabase = await getServerSupabase()
     const { data } = await fetchAll((from, to) => supabase
       .from('trades')
-      .select('id, date, time, net_pnl, symbol, side, entry_price, account_id')
+      .select('id, date, time, net_pnl, symbol, side, entry_price, account_id, created_at')
       .eq('user_id', user!.id)
       .not('net_pnl', 'is', null)
       .gte('date', shiftDateISO(today, -POOL_LOOKBACK_DAYS))
       .order('date', { ascending: false })
       .order('id')
       .range(from, to), 5000)
-    pooled = dailyPnls(completed(collapseCopies(data ?? [])))
+    pooled = dailyPnls(completed(statsTrades(data ?? [], 'lead')))
   }
   const oddsFor = (account: Account): OddsSample => {
     const mine = own.get(account.id) ?? []

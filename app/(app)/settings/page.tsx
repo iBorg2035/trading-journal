@@ -1,18 +1,20 @@
 import { isCombined } from '@/lib/accounts'
 import Header from '@/components/Header'
-import { getUser, getAccountContext, getServerSupabase, getTodaySignals } from '@/lib/session'
+import { getUser, getAccountContext, getServerSupabase, getTodaySignals, getBackupStatus } from '@/lib/session'
 import { setupStatuses, signalsSummary } from '@/lib/marketSignals'
 import { isRetired } from '@/lib/accountStatus'
 import AccountsSettings from './AccountsSettings'
 import SignalAlertSettings from './SignalAlertSettings'
+import BackupSettings from './BackupSettings'
 
 export default async function SettingsPage() {
   const user = await getUser()
   const supabase = await getServerSupabase()
-  const [{ accounts, selection }, pref, signals] = await Promise.all([
+  const [{ accounts, selection }, pref, signals, backup] = await Promise.all([
     getAccountContext(user!.id),
     supabase.from('signal_alert_prefs').select('email').eq('user_id', user!.id).maybeSingle(),
     getTodaySignals(),
+    getBackupStatus(user!.id),
   ])
 
   return (
@@ -27,6 +29,7 @@ export default async function SettingsPage() {
         />
         <SignalAlertSettings userId={user!.id} email={user?.email ?? ''}
           initialOn={pref.data?.email ?? false} ready={!pref.error} summary={signalsSummary(signals)} statuses={setupStatuses(signals)} />
+        <BackupSettings userId={user!.id} email={user?.email ?? ''} status={backup} />
       </div>
     </>
   )

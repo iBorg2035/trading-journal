@@ -127,7 +127,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
     // (lib/copies copy_ids). Those copies aren't on the page, so load their own review
     // fields first: a copy keeps its own tags (the suggestion is added to them), and a
     // copy you already reviewed is left alone.
-    const copyIds = autoTagTargets.flatMap(t => (t as { copy_ids?: string[] }).copy_ids ?? [])
+    const copyIds = [...new Set(autoTagTargets.flatMap(t => (t as { copy_ids?: string[] }).copy_ids ?? []))]
     const copyRows = new Map<string, { mistakes: string[] | null; followed_plan: boolean | null; reviewed: boolean | null }>()
     for (let i = 0; i < copyIds.length; i += 200) {
       const { data, error } = await supabase.from('trades').select('id, mistakes, followed_plan, reviewed').in('id', copyIds.slice(i, i + 200))
@@ -144,11 +144,15 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
       const k = [...new Set(tags)].join(',')
       groups.set(k, [...(groups.get(k) ?? []), ...ids])
     }
+    // The rows of one split position list the same copies, so each copy is done once.
+    const copiesDone = new Set<string>()
     let copiesTagged = 0
     for (const t of autoTagTargets) {
       const suggested = suggestions.get(t.id)!
       add([t.id], [...(t.mistakes ?? []), ...suggested])
       for (const id of (t as { copy_ids?: string[] }).copy_ids ?? []) {
+        if (copiesDone.has(id)) continue
+        copiesDone.add(id)
         const c = copyRows.get(id)
         if (!c || isReviewed({ mistakes: c.mistakes, followed_plan: c.followed_plan, reviewed: c.reviewed ?? false })) continue
         add([id], [...(c.mistakes ?? []), ...suggested])

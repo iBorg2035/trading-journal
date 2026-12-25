@@ -6,6 +6,7 @@ import { createClient } from './supabase/server'
 import { sessionUser } from './supabase/sessionUser'
 import { accountContext, isCombined } from './accounts'
 import { loadRiskInputs } from './riskInputs'
+import { loadBackupStatus } from './backups'
 
 // Per-request memoization for server components. (app)/layout and every page under
 // it each need the user and the account context; without cache() each navigation ran
@@ -33,6 +34,9 @@ export const getMarketCalendar = cache(async () => loadMarketCalendarShared(awai
 // Today's market signals (every setup the morning check decided) for the banner,
 // Stats and Settings. Shared across requests for 2 minutes (lib/marketSignals).
 export const getTodaySignals = cache(async () => loadTodaySignalsShared(await getServerSupabase()))
+
+// How the weekly backup is doing, for the layout's banner and Settings.
+export const getBackupStatus = cache(async (userId: string) => loadBackupStatus(await getServerSupabase(), userId))
 
 // The plan rules plus the limits of the accounts in view (every account in the
 // combined views, whose trades span them all) — what checkRules needs.

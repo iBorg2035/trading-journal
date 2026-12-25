@@ -59,7 +59,7 @@ describe('leakReport', () => {
     expect(w.stop_limit).toEqual([-600, 3])    // stops at 10:30, when the day is at -600
     expect(w.no_blocked).toEqual([-650, 5])
     expect(w.all).toEqual([-400, 1])           // Asia +100 skipped, -400 kept, re-entry skipped, then stopped
-    expect(w.cap).toEqual([-350, 6])
+    expect(w.cap).toBeUndefined()              // not without checking prices: see the stop tests below
   })
 
   it('splits by session and entry hour in trading-day order', () => {
@@ -70,7 +70,7 @@ describe('leakReport', () => {
   it('leaves out leaks that never happened and works on no trades', () => {
     const clean = leakReport([t('2026-12-09', '10:00:00', 120)], { ...opts, blockedSessions: [] })
     expect(clean.leaks).toEqual([])
-    expect(clean.whatIf.map(x => x.key)).toEqual(['actual', 'no_reentry', 'stop_streak', 'stop_limit', 'all', 'cap'])
+    expect(clean.whatIf.map(x => x.key)).toEqual(['actual', 'no_reentry', 'stop_streak', 'stop_limit', 'all'])
     expect(leakReport([], opts).summary.count).toBe(0)
   })
 })
@@ -85,6 +85,45 @@ describe('leakReport with Trading Plan settings', () => {
     const w = Object.fromEntries(r.whatIf.map(x => [x.key, [x.net, x.trades]]))
     expect(w.no_window).toEqual([-750, 3])
     expect(leakReport(day, { ...opts, reentryMinutes: 6 }).leaks.find(l => l.key === 'reentry')?.count).toBe(1)
+  })
+})
+
+describe('a stop on every trade', () => {
+  const ok = { hit: false, exact: true }
+  const row = (trades: LeakTrade[]) => leakReport(trades, { ...opts, maxRisk: 185 }).whatIf.find(x => x.key === 'cap')
+
+  it('counts the winners it would have closed, not only the losses it would have cut', () => {
+    const r = row([
+      { ...t('2026-12-08', '09:40:00', -400), stop: { hit: true, exact: true } }, // cut to -185
+      { ...t('2026-12-08', '10:10:00', 300), stop: { hit: true, exact: true } },  // went past the stop first: -185
+      { ...t('2026-12-08', '10:30:00', 250), stop: ok },
+      { ...t('2026-12-08', '11:00:00', -100), stop: ok },
+    ])
+    // Only cutting the loss would have shown +265.
+    expect(r).toMatchObject({ net: -220, trades: 4, atBest: false, label: 'A $185 stop on every trade' })
+    expect(r?.note).toBe('Shortens 1 loss, but also closes 1 trade that went past the stop first and ended better.')
+  })
+
+  it('says so when it is only a best case', () => {
+    const r = row([
+      { ...t('2026-12-08', '09:40:00', -400), stop: { hit: true, exact: true } },
+      { ...t('2026-12-08', '10:10:00', 300), stop: { hit: false, exact: false } }, // no exit time
+      { ...t('2026-12-08', '10:30:00', 250), stop: null },                         // no prices
+    ])
+    expect(r).toMatchObject({ net: 365, atBest: true })
+    expect(r?.note).toBe('Shortens 1 loss and closes no other trade early. Best case: 1 trade has no exit time saved, so it may have closed more. 1 trade couldn\'t be checked against prices.')
+    // Without an exit time, a stop that was hit even in the best case was hit for sure.
+    expect(row([{ ...t('2026-12-08', '10:10:00', 300), stop: { hit: true, exact: false } }])).toMatchObject({ net: -185, atBest: false })
+  })
+
+  it('is left out unless every trade went through the check', () => {
+    expect(row([t('2026-12-08', '09:40:00', -400)])).toBeUndefined()
+    expect(row([{ ...t('2026-12-08', '09:40:00', -400), stop: null }, t('2026-12-08', '10:10:00', 300)])).toBeUndefined()
+    expect(row([])).toBeUndefined()
+  })
+
+  it('has nothing to say when no trade went that far', () => {
+    expect(row([{ ...t('2026-12-08', '10:10:00', 300), stop: ok }])).toMatchObject({ net: 300, note: 'No trade went that far against you.' })
   })
 })
 

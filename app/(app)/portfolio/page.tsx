@@ -2,7 +2,8 @@ import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import PortfolioClient from './PortfolioClient'
-import { combineSplitFills } from '@/lib/splitFills'
+import { combineSplitFills, statsTrades } from '@/lib/splitFills'
+import { isOpenTrade } from '@/lib/types'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 
 export default async function PortfolioPage() {
@@ -24,11 +25,19 @@ export default async function PortfolioPage() {
     .order('id')
     .range(from, to), 5000)
 
+  // Closed trades are counted like on every stats page (copies once in the 'lead' view).
+  // Open positions are all listed: each account's copy has to be closed on its own.
+  const rows = trades ?? []
+  const shown = [
+    ...combineSplitFills(rows.filter(t => isOpenTrade(t))),
+    ...statsTrades(rows.filter(t => !isOpenTrade(t)), selection),
+  ]
+
   return (
     <>
       <Header title="Portfolio" />
       <div className="flex-1 overflow-y-auto p-4 lg:p-8">
-        <PortfolioClient trades={combineSplitFills(trades ?? [])} />
+        <PortfolioClient trades={shown} />
       </div>
     </>
   )
