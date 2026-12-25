@@ -17,7 +17,7 @@ import { suggestMistakes } from '@/lib/behavior'
 import { createClient } from '@/lib/supabase/client'
 import RuleBreaksCard from '@/components/RuleBreaksCard'
 import { RULE_KEYS, RULE_LABEL, checkRules, summarizeBreaks, describeRules, matchesRuleFilter, parseRuleFilter, type RuleBreak, type RuleCheck, type RuleFilter } from '@/lib/planRules'
-import { indexSplitFills, spreadToFills } from '@/lib/splitFills'
+import { countTrades, indexSplitFills, spreadToFills } from '@/lib/splitFills'
 
 export default function TradesClient({ trades, initialFrom = '', initialTo = '', accountNames, ruleCheck, initialRule = '' }: {
   trades: Trade[], initialFrom?: string, initialTo?: string, accountNames?: Record<string, string>
@@ -208,14 +208,15 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
   }
 
   // Stats count CLOSED trades only — an open position has no realized P&L and would
-  // dilute the win rate as a phantom breakeven.
+  // dilute the win rate as a phantom breakeven. A split fill's rows count as one trade,
+  // as on every other page.
   const closed = filtered.filter(t => !isOpenTrade(t))
-  const openCount = filtered.length - closed.length
+  const { trades: closedCount, wins } = countTrades(closed, positionOf)
+  const openCount = countTrades(filtered.filter(isOpenTrade), positionOf).trades
   const netPnl = closed.reduce((s, t) => s + (t.net_pnl ?? 0), 0)
   const grossPnl = closed.reduce((s, t) => s + (t.gross_pnl ?? 0), 0)
   const fees = closed.reduce((s, t) => s + (t.fees ?? 0), 0)
-  const wins = closed.filter(t => (t.net_pnl ?? 0) > 0).length
-  const winRate = closed.length ? ((wins / closed.length) * 100).toFixed(1) : '0.0'
+  const winRate = closedCount ? ((wins / closedCount) * 100).toFixed(1) : '0.0'
 
   const fmt = signedUsd
 
@@ -241,11 +242,11 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
     ].filter(Boolean).join(', ')
     const text = [
       `Trades — ${range}${extra ? ` (${extra})` : ''}`,
-      `Trades: ${closed.length} closed${openCount > 0 ? `, ${openCount} open` : ''}`,
+      `Trades: ${closedCount} closed${openCount > 0 ? `, ${openCount} open` : ''}`,
       `Net P&L: ${fmt(netPnl)}`,
       `Gross P&L: ${fmt(grossPnl)}`,
       `Fees: ${negUsd(fees)}`,
-      `Win rate: ${winRate}% (${wins}/${closed.length})`,
+      `Win rate: ${winRate}% (${wins}/${closedCount})`,
     ].join('\n')
     let ok = true
     try { await navigator.clipboard.writeText(text) } catch { ok = false }
@@ -437,7 +438,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
       {/* Stats row */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px rounded-xl overflow-hidden" style={{ border: '1px solid var(--border)' }}>
         {[
-          { label: 'Trades', value: openCount > 0 ? `${closed.length} +${openCount} open` : String(closed.length), color: 'var(--text)' },
+          { label: 'Trades', value: openCount > 0 ? `${closedCount} +${openCount} open` : String(closedCount), color: 'var(--text)' },
           { label: 'Net P&L', value: fmt(netPnl), color: netPnl >= 0 ? 'var(--green)' : 'var(--red)' },
           { label: 'Gross P&L', value: fmt(grossPnl), color: grossPnl >= 0 ? 'var(--green)' : 'var(--red)' },
           { label: 'Fees', value: negUsd(fees), color: 'var(--red)' },

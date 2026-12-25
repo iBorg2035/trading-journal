@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { combineSplitFills, indexSplitFills, statsRows, statsTrades, spreadToFills } from '@/lib/splitFills'
+import { combineSplitFills, countTrades, indexSplitFills, statsRows, statsTrades, spreadToFills } from '@/lib/splitFills'
 
 // Shaped like the journal's rows. Values from real split positions (fills a tick apart).
 const IMPORT = '2026-12-01T10:49:04.123456+00:00'
@@ -205,6 +205,31 @@ describe('every page counts the same trades', () => {
     const copies = new Set(list.flatMap(r => (r as unknown as { copy_ids: string[] }).copy_ids))
     expect(list.length + copies.size).toBe(rows.length)
     expect(statsRows(newestFirst, 'all')).toBe(newestFirst)
+  })
+
+  it('and its totals count a split position once, like the other pages', () => {
+    for (const view of ['lead', 'all']) {
+      const list = statsRows(newestFirst, view), kept = statsTrades(newestFirst, view)
+      expect(list.length).toBeGreaterThan(kept.length) // some positions are saved as two rows
+      expect(countTrades(list, indexSplitFills(list).positionOf)).toEqual({ trades: kept.length, wins: kept.filter(p => p.net_pnl > 0).length })
+    }
+  })
+})
+
+describe('countTrades', () => {
+  const win = row({ net_pnl: 100 }), loss = row({ id: 'b', net_pnl: -40 }), other = row({ id: 'c', time: '12:50:11', net_pnl: -5 })
+  const { positionOf } = indexSplitFills([win, loss, other])
+
+  it('judges a split position on all its rows', () => {
+    expect(countTrades([win, loss, other], positionOf)).toEqual({ trades: 2, wins: 1 })
+  })
+  it('or on the ones shown, when a filter leaves a piece out', () => {
+    expect(countTrades([loss, other], positionOf)).toEqual({ trades: 2, wins: 0 })
+    expect(countTrades([], positionOf)).toEqual({ trades: 0, wins: 0 })
+  })
+  it('does not call a breakeven a win over a rounding crumb', () => {
+    const pieces = [row({ net_pnl: 0.1 }), row({ id: 'b', net_pnl: 0.2 }), row({ id: 'c', net_pnl: -0.3 })]
+    expect(countTrades(pieces, indexSplitFills(pieces).positionOf)).toEqual({ trades: 1, wins: 0 })
   })
 })
 

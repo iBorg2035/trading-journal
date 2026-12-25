@@ -150,6 +150,17 @@ export function statsRows<T extends SplitCandidate & CopyCandidate>(rows: T[], s
   })
 }
 
+// How many trades some saved rows stand for, and how many of them made money: the rows of
+// a split position are one trade, judged on the rows given (a filter can leave one out).
+export function countTrades<T extends { net_pnl?: number | null }>(rows: T[], positionOf: Map<T, unknown>): { trades: number; wins: number } {
+  const nets = new Map<unknown, number>()
+  for (const r of rows) {
+    const position = positionOf.get(r) ?? r
+    nets.set(position, cents((nets.get(position) ?? 0) + Number(r.net_pnl ?? 0)))
+  }
+  return { trades: nets.size, wins: [...nets.values()].filter(n => n > 0).length }
+}
+
 // A per-position result keyed by trade id, copied to each other piece's id too — so a
 // list of saved rows can look up any of them.
 export function spreadToFills<V>(byId: Map<string, V>, positions: { id?: string; fill_ids: string[] }[]): Map<string, V> {
