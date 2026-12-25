@@ -327,6 +327,8 @@ describe('setup statuses (Stats and Settings)', () => {
 
 describe('contract switches', () => {
   const LEVELS = ['overnight_took_high', 'open_outside_range', 'open_above_pdh', 'other_side_holds', 'gap_given_back']
+  const RANGES = ['big_day_smaller', 'quiet_day_bigger']
+  const PAUSED = [...LEVELS, ...RANGES].sort()
   // The trading days of all 23 switches since June 2021 (data/MNQ_rolls.csv in the back-test project).
   const SWITCHES = ['2021-06-11', '2021-09-10', '2021-12-10', '2022-03-14', '2022-06-13', '2022-09-12', '2022-12-12', '2023-03-13',
     '2023-06-12', '2023-09-11', '2023-12-11', '2024-03-11', '2024-06-17', '2024-09-16', '2024-12-17', '2025-03-18', '2025-06-16',
@@ -342,21 +344,22 @@ describe('contract switches', () => {
     for (const d of ['2027-03-11', '2027-03-23', '2026-12-10', '2026-12-22', '2026-10-16']) expect(rollWindow(d), d).toBeNull()
   })
 
-  it('pauses only the signals that use yesterday\'s levels, all morning', () => {
+  it('pauses only the signals that use yesterday\'s levels or range, all morning', () => {
     for (const now of [etToUtc('2027-03-15', 5, 0), etToUtc('2027-03-15', 11, 0)]) {
       const outs = evalOn('2027-03-15', now)
-      expect(outs.filter(o => o.state === 'skipped').map(o => o.id).sort()).toEqual([...LEVELS].sort())
+      expect(outs.filter(o => o.state === 'skipped').map(o => o.id).sort()).toEqual(PAUSED)
       expect((get(outs, 'open_outside_range') as { reason: string }).reason).toContain('paused Mar 12 to Mar 22')
+      for (const id of RANGES) expect((get(outs, id) as { reason: string }).reason).toContain('yesterday\'s range')
     }
-    expect(evalOn('2027-03-15').filter(o => o.state === 'decided')).toHaveLength(5)
+    expect(evalOn('2027-03-15').filter(o => o.state === 'decided')).toHaveLength(3)
     expect(evalOn('2027-03-24').filter(o => o.state === 'decided')).toHaveLength(10)
   })
 
   it('says so on Stats and Settings', () => {
     const now = etToUtc('2027-03-15', 9, 50)
     const st = setupStatuses([], now)
-    expect(st.filter(s => s.text.startsWith('Paused Mar 12 to Mar 22')).map(s => s.id).sort()).toEqual([...LEVELS].sort())
-    expect(signalsSummary([], now)).toContain('5 are paused while MNQ switches contracts.')
+    expect(st.filter(s => s.text.startsWith('Paused Mar 12 to Mar 22')).map(s => s.id).sort()).toEqual(PAUSED)
+    expect(signalsSummary([], now)).toContain('7 are paused while MNQ switches contracts.')
     expect(signalsSummary([], etToUtc('2027-03-24', 9, 50))).not.toContain('paused')
   })
 })
