@@ -210,9 +210,12 @@ export function quietLines(row: SignalRow): AlertLines {
   }
 }
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 export interface AlertLines { headline: string; facts: string[]; advice: string }
+
+// Something that goes above the signals in an email: the day's trade levels (planEmail.ts).
+export interface EmailLead { title: string; text: string[]; html: string }
 
 export function buildEmail(row: SignalRow, appUrl: string, test = false): { subject: string; text: string; html: string } {
   return buildAlertEmail(quietLines(row), row.trading_day, appUrl, test)
@@ -225,19 +228,21 @@ export function buildAlertEmail(lines: AlertLines, day: string, appUrl: string, 
 
 // One email for everything a check found. With one alert its headline is the subject;
 // with several, the subject names them (`names`, e.g. the Calendar badges) and each
-// gets its own section.
-export function buildAlertsEmail(sections: AlertLines[], names: string[], day: string, appUrl: string, test = false): { subject: string; text: string; html: string } {
+// gets its own section. A `lead` goes first, with or without signals after it.
+export function buildAlertsEmail(sections: AlertLines[], names: string[], day: string, appUrl: string, test = false, lead: EmailLead | null = null): { subject: string; text: string; html: string } {
   const tag = test ? '[TEST] ' : ''
-  const many = sections.length > 1
-  const title = many ? `MNQ: ${sections.length} signals` : sections[0].headline
+  const n = sections.length
+  const many = n > 1 || (lead !== null && n > 0)
+  const title = lead ? `${lead.title}${n ? ` and ${n} signal${n > 1 ? 's' : ''}` : ''}` : many ? `MNQ: ${n} signals` : sections[0].headline
   const subject = `${tag}${title}${many ? `: ${names.join(', ')}` : ''} (${dayLabel(day)})`
   const footer = test
     ? 'This is a test you sent from the journal\'s Settings. The numbers are from the last day a signal fired.'
     : 'You get this because signal emails are on in the journal\'s Settings.'
   const text = [
     `${tag}${title}, ${dayLabel(day)}`, '',
+    ...(lead?.text ?? []),
     ...sections.flatMap((s, i) => [
-      ...(i ? ['---', ''] : []),
+      ...(i || lead ? ['---', ''] : []),
       ...(many ? [s.headline, ''] : []),
       ...s.facts.flatMap(f => [f, '']),
       `How to use it: ${s.advice}`, '',
@@ -246,14 +251,14 @@ export function buildAlertsEmail(sections: AlertLines[], names: string[], day: s
     footer,
   ].join('\n')
   const section = (s: AlertLines, i: number) => [
-    i ? '<div style="border-top:1px solid #ddd;margin:14px 0 12px"></div>' : '',
+    i || lead ? '<div style="border-top:1px solid #ddd;margin:14px 0 12px"></div>' : '',
     many ? `<h3 style="font-size:15px;margin:0 0 8px">${esc(s.headline)}</h3>` : '',
     ...s.facts.map(f => `<p style="margin:0 0 10px">${esc(f)}</p>`),
     `<p style="margin:0 0 10px"><b>How to use it:</b> ${esc(s.advice)}</p>`,
   ].filter(Boolean).join('\n')
   const html = `<div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;color:#111;max-width:560px">
 <h2 style="font-size:17px;margin:0 0 12px">${esc(tag + title)}, ${esc(dayLabel(day))}</h2>
-${sections.map(section).join('\n')}
+${[...(lead ? [lead.html] : []), ...sections.map(section)].join('\n')}
 <p style="margin:16px 0"><a href="${esc(appUrl)}" style="color:#2563eb">Open the journal</a></p>
 <p style="margin:0;color:#666;font-size:12px">${esc(footer)}</p>
 </div>`

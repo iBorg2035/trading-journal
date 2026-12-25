@@ -10,9 +10,13 @@
 // invite for the day's single "MNQ signals" event, which each later email updates
 // (signal_alert_sends records which signals each person has had).
 //
+// The day's trade levels (./planEmail.ts, the Dashboard's trade plan) go to the same people
+// once a day, in the first email from 9:45 ET that has the 9:30 open, above any signals.
+//
 // Other ways in:
 //   POST {"date":"YYYY-MM-DD"} - recompute a past day from stored bars as of 11:00 ET;
-//                                returns every setup's result, writes and sends nothing.
+//                                returns every setup's result and the trade levels as of
+//                                9:45, writes and sends nothing.
 //   POST {"test":true}         - signed-in users only (Settings' "Send a test email"):
 //                                emails the caller the last day's signals. Once per 2 minutes.
 //
@@ -22,11 +26,12 @@
 //   APP_URL            optional; the journal's address for links
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
-import { addDays, base64Utf8, buildAlertsEmail, buildAlertInvite, etDate, etToUtc, type Bar } from './signal.ts'
+import { addDays, base64Utf8, buildAlertsEmail, buildAlertInvite, etDate, etToUtc, type Bar, type EmailLead } from './signal.ts'
 import {
   alertBundle, dayDetail, evaluateSetups, inScanWindow, notFiredText, setupLines, SETUP_IDS,
   type SetupId, type SetupRow,
 } from './setups.ts'
+import { inPlanWindow, planLead, PLAN_SEND } from './planEmail.ts'
 
 const SYMBOL = 'MNQ'
 const TICKER = 'MNQ=F'
@@ -79,15 +84,15 @@ function prevWeekday(day: string): string {
 
 // One email with every signal in `fresh`. Its invite is the day's one signals event,
 // listing everything in `today`; `sequence` grows with each email of the day so
-// calendars update that event instead of adding another.
-async function sendAlerts(fresh: SetupRow[], today: SetupRow[], to: string, test: boolean, sequence: number): Promise<void> {
+// calendars update that event instead of adding another. `lead` (the trade levels) goes
+// first; an email with nothing else carries no invite.
+async function sendAlerts(day: string, fresh: SetupRow[], today: SetupRow[], to: string, test: boolean, sequence: number, lead: EmailLead | null = null): Promise<void> {
   const key = Deno.env.get('AGENTMAIL_API_KEY')
   const inbox = Deno.env.get('AGENTMAIL_INBOX')
   if (!key || !inbox) throw new Error('email is not set up (AGENTMAIL_API_KEY / AGENTMAIL_INBOX secrets)')
-  const day = fresh[0].trading_day
-  const b = alertBundle(fresh, today)
-  const { subject, text, html } = buildAlertsEmail(b.sections, b.names, day, APP_URL, test)
-  const ics = buildAlertInvite({
+  const b = fresh.length ? alertBundle(fresh, today) : null
+  const { subject, text, html } = buildAlertsEmail(b?.sections ?? [], b?.names ?? [], day, APP_URL, test, lead)
+  const ics = b && buildAlertInvite({
     uid: 'market-signals', day, lines: b.invite.lines, summary: b.invite.summary, start: b.invite.start, end: b.invite.end,
     organizer: inbox, attendee: to, appUrl: APP_URL, now: new Date(), test, sequence,
   })
@@ -96,17 +101,17 @@ async function sendAlerts(fresh: SetupRow[], today: SetupRow[], to: string, test
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       to: [to], subject, text, html, labels: ['market-signal'],
-      attachments: [{ filename: 'invite.ics', content_type: 'text/calendar; method=REQUEST; charset=UTF-8', content: base64Utf8(ics) }],
+      ...(ics ? { attachments: [{ filename: 'invite.ics', content_type: 'text/calendar; method=REQUEST; charset=UTF-8', content: base64Utf8(ics) }] } : {}),
     }),
   })
   if (!res.ok) throw new Error(`AgentMail ${res.status}: ${(await res.text()).slice(0, 200)}`)
 }
 
 // Email each opted-in user, at most once per run, every signal that fired today that
-// they haven't had yet.
-async function emailOptedIn(supabase: SupabaseClient, day: string, fired: SetupRow[]) {
+// they haven't had yet, and the trade levels (`lead`) once.
+async function emailOptedIn(supabase: SupabaseClient, day: string, fired: SetupRow[], lead: EmailLead | null) {
   const errors: string[] = []
-  if (!fired.length) return { emailed: 0, errors }
+  if (!fired.length && !lead) return { emailed: 0, plans: 0, errors }
   const [{ data: prefs, error: pe }, { data: sent, error: se }] = await Promise.all([
     supabase.from('signal_alert_prefs').select('user_id').eq('email', true),
     supabase.from('signal_alert_sends').select('user_id, signal').eq('trading_day', day),
@@ -118,25 +123,27 @@ async function emailOptedIn(supabase: SupabaseClient, day: string, fired: SetupR
     if (!had.has(u)) had.set(u, new Set())
     had.get(u)!.add(s.signal as string)
   }
-  let emailed = 0
+  let emailed = 0, plans = 0
   for (const { user_id } of prefs ?? []) {
     const got = had.get(user_id) ?? new Set<string>()
     const fresh = fired.filter(r => !got.has(r.signal))
-    if (!fresh.length) continue
+    const plan = got.has(PLAN_SEND) ? null : lead
+    if (!fresh.length && !plan) continue
     try {
       const { data, error } = await supabase.auth.admin.getUserById(user_id)
       const email = data?.user?.email
       if (error || !email) throw new Error(error?.message ?? 'user has no email')
-      await sendAlerts(fresh, fired, email, false, got.size)
+      await sendAlerts(day, fresh, fired, email, false, got.size, plan)
       const { error: ie } = await supabase.from('signal_alert_sends')
-        .insert(fresh.map(r => ({ trading_day: day, signal: r.signal, user_id })))
+        .insert([...fresh.map(r => r.signal as string), ...(plan ? [PLAN_SEND] : [])].map(signal => ({ trading_day: day, signal, user_id })))
       if (ie) throw new Error(`sent, but not recorded: ${ie.message}`)
       emailed++
+      if (plan) plans++
     } catch (e) {
       errors.push(e instanceof Error ? e.message : String(e))
     }
   }
-  return { emailed, errors }
+  return { emailed, plans, errors }
 }
 
 const num = (v: unknown) => (typeof v === 'number' ? v : Number(v))
@@ -176,7 +183,7 @@ Deno.serve(async (req: Request) => {
     const rows = (lastRows?.length ? lastRows.map(toRow) : [sample]).map(r => ({ ...r, trading_day: etDate(now) }))
     const what = rows.length === 1 ? rows[0].signal : 'several'
     try {
-      await sendAlerts(rows, rows, user.email, true, 0)
+      await sendAlerts(etDate(now), rows, rows, user.email, true, 0)
       await log(etDate(now), what, 'test', `test to ${user.id}`)
       return json({ status: 'sent', to: user.email, signals: rows.map(r => r.signal) })
     } catch (e) {
@@ -199,6 +206,7 @@ Deno.serve(async (req: Request) => {
     const open = SETUP_IDS.filter(id => !saved.has(id))
 
     const results: Record<string, string> = {}
+    let lead: EmailLead | null = null
     if (open.length || past) {
       const { data: hist, error } = await supabase.from('market_days').select('trading_day, bars')
         .eq('symbol', SYMBOL).lt('trading_day', day).gte('trading_day', addDays(day, -45)).order('trading_day')
@@ -223,11 +231,30 @@ Deno.serve(async (req: Request) => {
         }
       }
       const outcomes = evaluateSetups(day, dayDetail(day, todayBars), history, asOf)
-      if (past) return json({ day, as_of: asOf.toISOString(), outcomes })
+      if (past) {
+        const early = etToUtc(day, 9, 35).getTime() / 1000 // what the feed has at 9:45
+        const plan = planLead(day, history, todayBars.filter(b => b[0] < early), etToUtc(day, 9, 45))
+        return json({ day, as_of: asOf.toISOString(), outcomes, plan })
+      }
 
       const { data: loggedSkips } = await supabase.from('market_signal_runs').select('signal')
         .eq('trading_day', day).eq('status', 'skipped')
       const skippedBefore = new Set((loggedSkips ?? []).map(r => r.signal as string))
+
+      // The trade levels, 9:45 to 10:15 (the first-hour setups are always still open then, so
+      // today's bars are here). A failure is logged and never holds up the signals.
+      if (inPlanWindow(now)) {
+        try {
+          const p = planLead(day, history, todayBars, now)
+          results[PLAN_SEND] = p.state === 'ready' ? 'ready' : `${p.state}: ${p.reason}`
+          if (p.state === 'ready') lead = p.lead
+          else if (p.state === 'none' && !skippedBefore.has(PLAN_SEND)) await log(day, PLAN_SEND, 'skipped', p.reason)
+        } catch (e) {
+          results[PLAN_SEND] = 'error'
+          await log(day, PLAN_SEND, 'error', e instanceof Error ? e.message : String(e))
+        }
+      }
+
       for (const o of outcomes) {
         if (!open.includes(o.id)) continue
         if (o.state === 'pending') { results[o.id] = 'pending'; continue }
@@ -250,9 +277,10 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    // One email per opted-in user with whatever fired today that they haven't had.
+    // One email per opted-in user with whatever fired today that they haven't had, and the levels.
     const fired = [...saved.values()].filter(r => r.triggered).map(toRow)
-    const { emailed, errors } = await emailOptedIn(supabase, day, fired)
+    const { emailed, plans, errors } = await emailOptedIn(supabase, day, fired, lead)
+    if (plans) await log(day, PLAN_SEND, 'ok', `trade levels emailed to ${plans}`)
     if (errors.length) await log(day, 'email', 'error', `email: ${errors.join('; ')}`)
     return json({ status: 'ok', day, results, fired: fired.map(r => r.signal), emailed, errors })
   } catch (e) {

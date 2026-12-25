@@ -79,10 +79,11 @@ export default function SignalAlertSettings({ userId, email, initialOn, ready, s
           <label className="flex items-start gap-3 text-sm cursor-pointer">
             <input type="checkbox" className="mt-0.5" checked={on} disabled={busy} onChange={e => toggle(e.target.checked)} />
             <span>
-              Email me when a signal fires
+              Email me signals and the day&apos;s trade levels
               <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
                 To {email}: one email per check, listing every signal that fired since the last one, plus a
-                calendar event for the day that each email updates.
+                calendar event for the day that each email updates. The trade plan&apos;s levels come at about
+                9:45 ET, in the same email as any signals, on days the plan is on.
               </span>
             </span>
           </label>
