@@ -8,12 +8,20 @@
 --    "tj2-*" keys). RLS stays enabled, so with no policy it is deny-all for
 --    anon/authenticated; the data is kept and still reachable via the dashboard.
 -- ---------------------------------------------------------------------------
-drop policy if exists "Allow all operations" on journal_data;
+do $$ begin
+  if to_regclass('public.journal_data') is not null then
+    drop policy if exists "Allow all operations" on journal_data;
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------------------
 -- 2. Pin the trigger function's search_path (lint 0011).
 -- ---------------------------------------------------------------------------
-alter function public.update_timestamp() set search_path = '';
+do $$ begin
+  if to_regprocedure('public.update_timestamp()') is not null then
+    alter function public.update_timestamp() set search_path = '';
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------------------
 -- 3. Evaluate auth.uid() once per query instead of once per row (lint 0003).

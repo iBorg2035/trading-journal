@@ -2,18 +2,37 @@
 
 ## 1. Supabase
 
-1. Create a new project at supabase.com
-2. Go to **SQL Editor** and run the contents of `supabase/schema.sql`
-3. Go to **Authentication → Email** and enable **Magic Links** (disable email confirmation if you want instant login)
-4. Copy your project URL and anon key from **Settings → API**
+From an empty project to a working journal, in this order:
+
+1. Create a new project at supabase.com. You need its **ref** (the `xxxx` in `https://xxxx.supabase.co`) and its **publishable key** (**Settings → API Keys**, starts with `sb_publishable_`).
+2. Create the tables. In this folder, with your ref and key filled in, run:
+
+   ```bash
+   cat supabase/migrations/*.sql | sed -e 's/wdtcsoowgqpuirazapvw/YOUR-REF/g' -e 's/__PUBLISHABLE_KEY__/YOUR-KEY/g' | pbcopy
+   ```
+
+   That puts every migration on the clipboard as one script (`pbcopy` is for a Mac). Paste it into the **SQL Editor** and press **Run**. If it asks you to confirm, go ahead: the project is empty. Leave out `supabase/schema.sql`, an old copy of the first migration.
+3. In **Authentication → URL Configuration**, set **Site URL** to the journal's address and add that address plus `/auth/callback` to **Redirect URLs**. Otherwise the sign-in link opens `localhost`.
+4. Deploy the online functions (market data, calendar, signals, weekly backup), then add `AGENTMAIL_API_KEY` and `AGENTMAIL_INBOX` under **Edge Functions → Secrets** so they can send email:
+
+   ```bash
+   npx supabase@3 login
+   npx supabase@3 functions deploy --project-ref YOUR-REF
+   ```
+
+   **Known gap:** the functions still read Supabase's older `service_role` key. In a project that doesn't have one, they need changing to the new secret key first.
+5. Point the site at the new project (section 2) and sign in, with an email address that's on your Supabase team: Supabase's own mail only goes to those.
+6. In **Authentication → Sign In / Providers**, turn off **Allow new users to sign up**, so nobody else can make an account.
 
 ## 2. Environment variables
 
 Edit `.env.local`:
 ```
 NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_anon_key
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_publishable_key
 ```
+
+The live site needs the same two in Vercel (**Settings → Environment Variables**), then a new deployment.
 
 ## 3. Local dev
 
@@ -37,9 +56,11 @@ npx supabase migration new <description>
 
 # 3. Write your SQL in the generated file under supabase/migrations/
 
-# 4. Apply to your remote Supabase project
-npx supabase db push --linked
+# 4. Apply it: paste the file into the SQL Editor and press Run. Not `supabase db push`:
+#    the database's own list of migrations doesn't match these file names.
 ```
+
+A new project is built from these files alone, so everything the database needs has to be in them. `npm test` runs them all on an empty database and restores a backup into it.
 
 **Rules to avoid data loss:**
 - Always back up before running migrations on production (**Settings → Weekly backup → Send one now**, or the script above)
@@ -59,7 +80,7 @@ To set it up, run `20261224000200_weekly_backup.sql` and deploy the `weekly-back
 - It ends with a table comparing the file with what's in the journal now.
 - If the file is too big for the SQL Editor, `psql "$SUPABASE_DB_URL" -f the-file.sql` does the same (unpack a `.gz` file first).
 
-**Into a new Supabase project:** do steps 1, 2 and 4 there first and sign in to the journal once. Then replace the old user id (named at the top of the file) with your new one everywhere in the file, and run it.
+**Into a new Supabase project:** do section 1 there first, including signing in once. Then replace the old user id (named at the top of the file) with your new one (**Authentication → Users**) everywhere in the file, and run it.
 
 **Not in the file:** the screenshot pictures (Storage bucket `journal-screenshots`; only the list of them is included), market prices and signals, and two tables the journal doesn't use (`journal_data`, `edge_signals`). `./scripts/backup-db.sh` copies the whole database, all of those tables included.
 
