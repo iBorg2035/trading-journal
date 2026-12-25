@@ -19,8 +19,6 @@ From an empty project to a working journal, in this order:
    npx supabase@3 login
    npx supabase@3 functions deploy --project-ref YOUR-REF
    ```
-
-   **Known gap:** the functions still read Supabase's older `service_role` key. In a project that doesn't have one, they need changing to the new secret key first.
 5. Point the site at the new project (section 2) and sign in, with an email address that's on your Supabase team: Supabase's own mail only goes to those.
 6. In **Authentication → Sign In / Providers**, turn off **Allow new users to sign up**, so nobody else can make an account.
 
