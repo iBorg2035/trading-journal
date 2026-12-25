@@ -9,7 +9,7 @@ import { sharedCache } from './sharedCache'
 import { etCalendarDate } from './risk'
 import { QUIET_RATIO, QUIET_STATS, quietLines } from '@/supabase/functions/market-signals/signal'
 import {
-  SETUPS, SETUP_IDS, setupMeta, setupLabel, setupLines, notFiredText, SCAN_START, SCAN_END,
+  SETUPS, SETUP_IDS, setupMeta, setupLabel, setupLines, notFiredText, pausedReason, SCAN_START, SCAN_END,
   type SetupId, type SetupMeta, type SetupRow,
 } from '@/supabase/functions/market-signals/setups'
 
@@ -130,6 +130,8 @@ export function setupStatuses(rows: TodaySignal[], now: Date = new Date()): Setu
     if (s?.triggered) return { id: meta.id, meta, state: 'fired', text: `Fired today${at}. ${setupLines(s).facts[0]}` }
     if (s) return { id: meta.id, meta, state: 'not', text: `Checked today${at}: not today (${notFiredText(s)}).` }
     if (dow === 0 || dow === 6) return { id: meta.id, meta, state: 'none', text: 'No checks on weekends.' }
+    const paused = pausedReason(meta.id, today)
+    if (paused) return { id: meta.id, meta, state: 'none', text: `${paused[0].toUpperCase()}${paused.slice(1)}.` }
     if (mins <= SCAN_END + 15) return { id: meta.id, meta, state: 'waiting', text: `Not decided yet: checked ${meta.when}.` }
     return { id: meta.id, meta, state: 'none', text: 'No check recorded today (market holiday or missing data).' }
   })
@@ -141,8 +143,10 @@ export function signalsSummary(rows: TodaySignal[], now: Date = new Date()): str
   const fired = st.filter(s => s.state === 'fired')
   const decided = st.filter(s => s.state === 'fired' || s.state === 'not').length
   const dow = new Date(`${etCalendarDate(now)}T12:00:00Z`).getUTCDay()
-  const when = `Checked every 15 minutes, ${fmtMin(SCAN_START)}–${fmtMin(SCAN_END)} ET on weekdays.`
-  if (dow === 0 || dow === 6) return `${when} No checks on weekends.`
+  const checks = `Checked every 15 minutes, ${fmtMin(SCAN_START)}–${fmtMin(SCAN_END)} ET on weekdays.`
+  if (dow === 0 || dow === 6) return `${checks} No checks on weekends.`
+  const paused = SETUPS.filter(m => pausedReason(m.id, etCalendarDate(now))).length
+  const when = paused ? `${checks} ${paused} are paused while MNQ switches contracts.` : checks
   const list = fired.map(s => {
     const r = rows.find(x => x.signal === s.id)
     return `${s.meta.badge}${r?.checkedAt ? ` (${etClock(r.checkedAt)})` : ''}`
