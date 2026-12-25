@@ -5,6 +5,7 @@ import { ListChecks } from 'lucide-react'
 import { clockOf } from '@/lib/orbLive'
 import { edgeLabel } from '@/lib/edges'
 import { DIP, DIP_STOP, DIP_TARGET, dipLevels, MOVE, moveLevels, RULES, toTick, usd, type Fill, type PlanView, type RuleId, type RuleState } from '@/lib/tradePlan'
+import { moveRisk, overLimit, riskLabel, sizeOf, type Limits } from '@/supabase/functions/market-signals/planRisk'
 
 // The two back-tested MNQ trades (lib/tradePlan.ts) with today's levels, for trading live. The
 // journal's prices run about 10 minutes behind, so the levels come from the 9:30 open, which can
@@ -18,7 +19,7 @@ const plain = (x: number) => `$${Math.round(x).toLocaleString('en-US')}`
 const dayName = (d: string, weekday = true) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { ...(weekday ? { weekday: 'short' as const } : {}), month: 'short', day: 'numeric', timeZone: 'UTC' })
 const KEY = 'tj_plan_open'
 
-export type PlanResponse = PlanView & { feedError?: string | null }
+export type PlanResponse = PlanView & { feedError?: string | null; limits?: Limits }
 
 function Levels({ rows }: { rows: [string, ReactNode][] }) {
   return (
@@ -32,14 +33,23 @@ function Levels({ rows }: { rows: [string, ReactNode][] }) {
   )
 }
 
+function Warning({ text }: { text: string | null }) {
+  return text && (
+    <p className="text-sm mt-2 rounded-md px-3 py-2" role="alert" style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid var(--red)' }}>
+      <b style={{ color: 'var(--red)' }}>Warning:</b> {text}
+    </p>
+  )
+}
+
 const HOW = { stop: 'stopped out', target: 'hit the target', time: 'out on time' }
-function FillText({ fill, lastBar }: { fill: Fill; lastBar: number | null }) {
+function FillText({ fill, lastBar, limits }: { fill: Fill; lastBar: number | null; limits: Limits }) {
   const head = `${fill.side > 0 ? 'Long' : 'Short'} ${px(fill.entry)} at ${clockOf(fill.entryT)}`
   const m = usd(fill.points)
   return fill.exit
     ? <p className="text-sm mt-2">{head}, {HOW[fill.exit]} at {clockOf(fill.exitT!)} ({px(fill.price)}): <b>{money(m)}</b> per contract after costs.</p>
     : (
       <>
+        <Warning text={overLimit(fill.entry, fill.stop, limits)} />
         <p className="text-sm mt-2">On: {head}. <b>{money(m)}</b> per contract as of {lastBar ? clockOf(lastBar) : ''}.</p>
         <Levels rows={[['Stop', px(fill.stop)], ...(fill.target !== null ? [['Target', px(fill.target)] as [string, ReactNode]] : []), ['Out by', fill.target !== null ? 'noon' : '4:00 pm']]} />
       </>
@@ -53,15 +63,15 @@ function Rule({ id, when, children }: { id: RuleId; when: string; children: Reac
       <div className="flex items-baseline justify-between gap-2"><h4 className="font-medium text-sm">{r.name}</h4><span className="text-xs" style={muted}>{when}</span></div>
       {children}
       <p className="text-xs mt-3" style={muted}>
-        Back test since 2021: {money(r.avgUsd)} a trade, won {r.winPct}% of {r.trades}, worst losing stretch {plain(r.worstDropUsd)}.
+        Back test since 2021, per contract: {money(r.avgUsd)} a trade, won {r.winPct}% of {r.trades}, worst losing stretch {plain(r.worstDropUsd)}.
       </p>
     </div>
   )
 }
 
-const closed = (s: RuleState, view: PlanView) =>
+const closed = (s: RuleState, view: PlanResponse) =>
   s.state === 'off' || s.state === 'none' ? <p className="text-sm mt-2"><b>No trade:</b> {s.reason}.</p>
-    : s.state === 'on' || s.state === 'done' ? <FillText fill={s.fill} lastBar={view.lastBar} /> : null
+    : s.state === 'on' || s.state === 'done' ? <FillText fill={s.fill} lastBar={view.lastBar} limits={view.limits ?? 'unread'} /> : null
 
 export default function TradePlanPanel() {
   const [view, setView] = useState<PlanResponse | null>(null)
@@ -126,13 +136,16 @@ export function TradePlanCard({ view, error, typed, onType }: { view: PlanRespon
     if (move.state !== 'waiting') return closed(move, view)
     const need = MOVE * b.normal
     const l = open !== null ? moveLevels(open, b.normal) : null
+    const risk = moveRisk(b.normal, open, view.limits ?? 'unread')
     return (
       <>
+        <Warning text={risk.warning} />
         <p className="text-sm mt-2">At 10:30, if price is {pts(need)} or more from the 9:30 open, enter in that direction.</p>
         <Levels rows={l ? [
           ['Long if at or above', px(l.long)], ['Short if at or below', px(l.short)], ['Stop (the 9:30 open)', px(l.stop)],
-          ['Out by', '4:00 pm (no target)'], ['Risk per contract', `${plain(usd(need))} or more`],
-        ] : [['Stop', 'the 9:30 open'], ['Out by', '4:00 pm (no target)'], ['Risk per contract', `${plain(usd(need))} or more`]]} />
+          ['Out by', '4:00 pm (no target)'], [riskLabel(view.limits ?? 'unread'), risk.risk],
+        ] : [['Stop', 'the 9:30 open'], ['Out by', '4:00 pm (no target)'], [riskLabel(view.limits ?? 'unread'), risk.risk]]} />
+        {risk.note && <p className="text-xs mt-2" style={muted}>{risk.note}</p>}
       </>
     )
   }
@@ -144,6 +157,7 @@ export function TradePlanCard({ view, error, typed, onType }: { view: PlanRespon
     const l = open !== null ? dipLevels(open, b.normal) : null
     return (
       <>
+        <Warning text={overLimit(l ? l.entry : DIP_STOP * b.normal, l ? l.stop : 0, view.limits ?? 'unread')} />
         <p className="text-sm mt-2">
           {view.highTaken ? `The overnight has traded above yesterday’s high (${px(b.prevHigh)}).`
             : `Only if the overnight trades above yesterday’s high (${px(b.prevHigh)}).${view.lastBar ? ` It hasn’t as of ${clockOf(view.lastBar)}.` : ''}`}
@@ -151,11 +165,11 @@ export function TradePlanCard({ view, error, typed, onType }: { view: PlanRespon
         </p>
         <Levels rows={l ? [
           ['Buy limit, 9:31 to 11:30', px(l.entry)], ['Stop', px(l.stop)], ['Target', px(l.target)],
-          ['Cancel if it trades above', px(b.prevHigh)], ['Out by', 'noon'], ['Risk per contract', plain(usd(l.entry - l.stop))],
+          ['Cancel if it trades above', px(b.prevHigh)], ['Out by', 'noon'], [riskLabel(view.limits ?? 'unread'), plain(usd(l.entry - l.stop) * sizeOf(view.limits ?? 'unread'))],
         ] : [
           ['Buy limit, 9:31 to 11:30', `${pts(DIP * b.normal)} below the open`], ['Stop', `${pts(DIP_STOP * b.normal)} below entry`],
           ['Target', `${pts(DIP_TARGET * b.normal)} above entry`], ['Cancel if it trades above', px(b.prevHigh)],
-          ['Out by', 'noon'], ['Risk per contract', plain(usd(DIP_STOP * b.normal))],
+          ['Out by', 'noon'], [riskLabel(view.limits ?? 'unread'), plain(usd(DIP_STOP * b.normal) * sizeOf(view.limits ?? 'unread'))],
         ]} />
       </>
     )

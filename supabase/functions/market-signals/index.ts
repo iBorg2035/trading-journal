@@ -32,6 +32,7 @@ import {
   type SetupId, type SetupRow,
 } from './setups.ts'
 import { inPlanWindow, planLead, PLAN_SEND } from './planEmail.ts'
+import { readLimits, type Limits } from './planRisk.ts'
 
 const SYMBOL = 'MNQ'
 const TICKER = 'MNQ=F'
@@ -108,10 +109,11 @@ async function sendAlerts(day: string, fresh: SetupRow[], today: SetupRow[], to:
 }
 
 // Email each opted-in user, at most once per run, every signal that fired today that
-// they haven't had yet, and the trade levels (`lead`) once.
-async function emailOptedIn(supabase: SupabaseClient, day: string, fired: SetupRow[], lead: EmailLead | null) {
+// they haven't had yet, and the trade levels once. `leadFor` writes the levels against one
+// person's own limits.
+async function emailOptedIn(supabase: SupabaseClient, day: string, fired: SetupRow[], leadFor: ((limits: Limits) => EmailLead | null) | null) {
   const errors: string[] = []
-  if (!fired.length && !lead) return { emailed: 0, plans: 0, errors }
+  if (!fired.length && !leadFor) return { emailed: 0, plans: 0, errors }
   const [{ data: prefs, error: pe }, { data: sent, error: se }] = await Promise.all([
     supabase.from('signal_alert_prefs').select('user_id').eq('email', true),
     supabase.from('signal_alert_sends').select('user_id, signal').eq('trading_day', day),
@@ -127,7 +129,7 @@ async function emailOptedIn(supabase: SupabaseClient, day: string, fired: SetupR
   for (const { user_id } of prefs ?? []) {
     const got = had.get(user_id) ?? new Set<string>()
     const fresh = fired.filter(r => !got.has(r.signal))
-    const plan = got.has(PLAN_SEND) ? null : lead
+    const plan = got.has(PLAN_SEND) || !leadFor ? null : leadFor(await readLimits(supabase, user_id, day))
     if (!fresh.length && !plan) continue
     try {
       const { data, error } = await supabase.auth.admin.getUserById(user_id)
@@ -206,7 +208,7 @@ Deno.serve(async (req: Request) => {
     const open = SETUP_IDS.filter(id => !saved.has(id))
 
     const results: Record<string, string> = {}
-    let lead: EmailLead | null = null
+    let leadFor: ((limits: Limits) => EmailLead | null) | null = null
     if (open.length || past) {
       const { data: hist, error } = await supabase.from('market_days').select('trading_day, bars')
         .eq('symbol', SYMBOL).lt('trading_day', day).gte('trading_day', addDays(day, -45)).order('trading_day')
@@ -233,7 +235,7 @@ Deno.serve(async (req: Request) => {
       const outcomes = evaluateSetups(day, dayDetail(day, todayBars), history, asOf)
       if (past) {
         const early = etToUtc(day, 9, 35).getTime() / 1000 // what the feed has at 9:45
-        const plan = planLead(day, history, todayBars.filter(b => b[0] < early), etToUtc(day, 9, 45))
+        const plan = planLead(day, history, todayBars.filter(b => b[0] < early), etToUtc(day, 9, 45), 'unread') // nobody's limits here
         return json({ day, as_of: asOf.toISOString(), outcomes, plan })
       }
 
@@ -245,9 +247,11 @@ Deno.serve(async (req: Request) => {
       // today's bars are here). A failure is logged and never holds up the signals.
       if (inPlanWindow(now)) {
         try {
-          const p = planLead(day, history, todayBars, now)
+          const p = planLead(day, history, todayBars, now, 'unread')
           results[PLAN_SEND] = p.state === 'ready' ? 'ready' : `${p.state}: ${p.reason}`
-          if (p.state === 'ready') lead = p.lead
+          if (p.state === 'ready') {
+            leadFor = limits => { const q = planLead(day, history, todayBars, now, limits); return q.state === 'ready' ? q.lead : null }
+          }
           else if (p.state === 'none' && !skippedBefore.has(PLAN_SEND)) await log(day, PLAN_SEND, 'skipped', p.reason)
         } catch (e) {
           results[PLAN_SEND] = 'error'
@@ -279,7 +283,7 @@ Deno.serve(async (req: Request) => {
 
     // One email per opted-in user with whatever fired today that they haven't had, and the levels.
     const fired = [...saved.values()].filter(r => r.triggered).map(toRow)
-    const { emailed, plans, errors } = await emailOptedIn(supabase, day, fired, lead)
+    const { emailed, plans, errors } = await emailOptedIn(supabase, day, fired, leadFor)
     if (plans) await log(day, PLAN_SEND, 'ok', `trade levels emailed to ${plans}`)
     if (errors.length) await log(day, 'email', 'error', `email: ${errors.join('; ')}`)
     return json({ status: 'ok', day, results, fired: fired.map(r => r.signal), emailed, errors })
