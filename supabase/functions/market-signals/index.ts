@@ -157,7 +157,7 @@ const toRow = (r: Record<string, unknown>): SetupRow => ({
 Deno.serve(async (req: Request) => {
   const cors = corsHeaders(req.headers.get('Origin'))
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
-  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS')!).default)
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
   const log = (day: string, signal: string, status: 'ok' | 'skipped' | 'error' | 'test', detail: string) =>

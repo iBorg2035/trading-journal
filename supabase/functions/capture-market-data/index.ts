@@ -71,7 +71,7 @@ async function fetchTradingDay(day: string): Promise<Bar[]> {
 }
 
 Deno.serve(async (req: Request) => {
-  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS')!).default)
   const params = new URL(req.url).searchParams
   const lookback = Math.min(30, Math.max(1, Number(params.get('days') ?? 5) || 5))
   const json = (body: unknown, status = 200) =>

@@ -12,7 +12,7 @@ import { FOREXFACTORY_URL, FED_FOMC_URL, parseForexFactory, parseFomcCalendar, t
 const HEADERS = { 'User-Agent': 'trading-journal-calendar/1.0 (personal journal; twice daily)', Accept: '*/*' }
 
 Deno.serve(async () => {
-  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS')!).default)
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
   const log = (source: string, status: 'error' | 'throttled', detail: string) =>
