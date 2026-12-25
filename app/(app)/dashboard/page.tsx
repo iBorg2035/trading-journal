@@ -5,6 +5,7 @@ import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import DashboardClient from './DashboardClient'
 import OrbLivePanel from '@/components/OrbLivePanel'
+import TradePlanPanel from '@/components/TradePlanPanel'
 import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { serverCurrentTradingDate } from '@/lib/risk'
@@ -54,6 +55,7 @@ export default async function DashboardPage() {
         {trades.length === 5000 && (
           <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>Showing your most recent 5,000 trades.</p>
         )}
+        <TradePlanPanel />
         <OrbLivePanel />
         <DashboardClient
           trades={statsTrades(trades, selection)}

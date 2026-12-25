@@ -1,6 +1,7 @@
 // Edges a trade can be tagged with. Keys match edge_signals.tool so a tag lines up
 // with the scanner's reports; ATR, VIX and the daily summary are context, not
-// setups you take a trade on, so they aren't taggable.
+// setups you take a trade on, so they aren't taggable. The last two are the Dashboard's
+// trade plan (lib/tradePlan.ts), not scanner tools.
 export const EDGES: { key: string; label: string }[] = [
   { key: 'weekend_gap', label: 'Weekend Gap' },
   { key: 'overnight_gap', label: 'Overnight Gap' },
@@ -10,6 +11,8 @@ export const EDGES: { key: string; label: string }[] = [
   { key: 'tuesday_signal', label: 'Tuesday Signal' },
   { key: 'red_green_reversal', label: 'Red→Green Reversal' },
   { key: 'monthly_seasonality', label: 'Seasonality' },
+  { key: 'big_move_1030', label: 'Big move 10:30' },
+  { key: 'pdh_dip', label: 'Dip under PDH' },
 ]
 
 export const edgeLabel = (key: string) => EDGES.find(e => e.key === key)?.label ?? key.replace(/_/g, ' ')
