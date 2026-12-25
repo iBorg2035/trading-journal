@@ -68,7 +68,7 @@ function tightest(l: { daily: number | null; perTrade: number | null }) {
 
 export const sizeOf = (limits: Limits) => (limits === 'unread' ? 1 : limits.contracts)
 export const riskLabel = (limits: Limits) => (sizeOf(limits) > 1 ? `Risk with your ${sizeOf(limits)} contracts` : 'Risk per contract')
-const withSize = (n: number) => (n > 1 ? `with your ${n} contracts` : 'per contract')
+export const withSize = (n: number) => (n > 1 ? `with your ${n} contracts` : 'per contract')
 // Whether trading just one would fix it.
 const single = (n: number, one: number, cap: number) => (n <= 1 ? '' : one > cap ? ` Even 1 contract (${cash(one)}) is over it.` : ` 1 contract (${cash(one)}) fits.`)
 

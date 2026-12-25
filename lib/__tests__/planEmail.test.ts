@@ -23,17 +23,18 @@ describe('the trade levels email', () => {
   it('gives the big move’s levels and an open dip order', () => {
     const t = text([...night(1060), ...span(at(9, 30), at(9, 35), 1040)])
     for (const s of ['9:30 open: 1,040.00', 'Long at 10:30 if at or above: 1,090.00', 'Short at 10:30 if at or below: 990.00', 'Stop (the 9:30 open): 1,040.00',
-      'Risk per contract: $100 at least, about $132 typically', 'Buy limit, until 11:30: 1,030.00', 'Stop: 1,005.00', 'Target: 1,130.00', 'Cancel if it trades above: 1,050.00', 'Risk per contract: $50', 'It hadn’t by 9:34']) expect(t).toContain(s)
+      'Risk per contract: $100 at least, about $132 typically', 'Buy limit, until 11:30: 1,030.00', 'Stop: 986.25', 'Target: 1,098.75', 'Cancel if it trades above: 1,050.00', 'Risk per contract: $88', 'It hadn’t by 9:34']) expect(t).toContain(s)
   })
   it('warns at the top of a trade that breaks the reader’s limits', () => {
     const bars = [...night(1060), ...span(at(9, 30), at(9, 35), 1040)]
     const t = text(bars, { daily: 120, perTrade: 45, contracts: 1 })
     expect(t).toContain('BIG MOVE BY 10:30\nWARNING: Over your own $45 max loss per trade: even the smallest version risks $100 per contract. It’s usually over your $120 daily limit too.')
-    expect(t).toContain('DIP UNDER YESTERDAY’S HIGH\nWARNING: Over your own $45 max loss per trade: this risks $50 per contract.')
+    expect(t).toContain('DIP UNDER YESTERDAY’S HIGH\nWARNING: Over your own $45 max loss per trade: this risks $88 per contract.')
     expect(text(bars, { daily: 600, perTrade: null, contracts: 1 })).not.toContain('WARNING')
     const two = text(bars, { daily: 600, perTrade: null, contracts: 2 })
     expect(two).toContain('Risk with your 2 contracts: $200 at least, about $264 typically')
-    expect(two).toContain('Risk with your 2 contracts: $100')
+    expect(two).toContain('Risk with your 2 contracts: $175')
+    expect(two).toContain('with your 2 contracts after costs: +$43 a trade on average, won 51% of 156, worst losing stretch $1,620.')
   })
   it('gives no dip levels once it has triggered, been cancelled or is off', () => {
     const o = span(at(9, 30), at(9, 32), 1040)

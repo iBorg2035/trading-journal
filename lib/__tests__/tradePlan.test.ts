@@ -47,16 +47,17 @@ describe('the big move', () => {
 
 describe('the dip under yesterday’s high', () => {
   const open = span(at(9, 30), at(9, 40), 1040)
-  it('buys 10 points down, stops 25 under and targets 100 over', () => {
-    expect(dipLevels(1040, 100)).toEqual({ entry: 1030, stop: 1005, target: 1130 })
+  it('buys 10 points down, stops 43.75 under and targets 68.75 over, whatever the day’s size', () => {
+    expect(dipLevels(1040, 100)).toEqual({ entry: 1030, stop: 986.25, target: 1098.75 })
+    expect(dipLevels(28000, 552)).toEqual({ entry: 27944.75, stop: 27901, target: 28013.5 })
     const r = run([...night(1060), ...open, ...span(at(9, 40), at(10, 0), 1029), ...span(at(10, 0), at(16, 0), 1140)]).high_dip
-    expect(r).toMatchObject({ state: 'done', fill: { entry: 1029, entryT: at(9, 40), stop: 1004, target: 1129, exit: 'target', points: 98.75 } })
+    expect(r).toMatchObject({ state: 'done', fill: { entry: 1029, entryT: at(9, 40), stop: 985.25, target: 1097.75, exit: 'target', points: 67.5 } })
   })
   it('needs one tick through the limit, and counts a stop first', () => {
     const touch = run([...night(1060), ...open, ...span(at(9, 40), at(16, 0), 1030.5)]).high_dip // low 1030.00
     expect(touch.state).toBe('none')
-    const r = run([...night(1060), ...open, [at(9, 40), 1031, 1040, 1000, 1035, 1], ...span(at(9, 41), at(16, 0), 1035)]).high_dip
-    expect(r).toMatchObject({ state: 'done', fill: { entry: 1030, exit: 'stop', price: 1005, points: -26.25 } })
+    const r = run([...night(1060), ...open, [at(9, 40), 1031, 1040, 1029, 1035, 1], [at(9, 41), 1031, 1100, 980, 1035, 1], ...span(at(9, 42), at(16, 0), 1035)]).high_dip
+    expect(r).toMatchObject({ state: 'done', fill: { entry: 1030, exit: 'stop', price: 986.25, points: -45 } })
   })
   it('is cancelled when yesterday’s high trades first, and needs the overnight above it', () => {
     expect(run([...night(1060), ...open, ...span(at(9, 40), at(9, 50), 1052), ...span(at(9, 50), at(16, 0), 1020)]).high_dip).toMatchObject({ state: 'none', reason: expect.stringContaining('cancelled') })
@@ -100,12 +101,19 @@ describe('the card', () => {
     const typed = show(early, '1,040')
     expect(typed).toMatch(/Long if at or above 1,090\.00/)
     expect(typed).toMatch(/Buy limit, 9:31 to 11:30 1,030\.00/)
-    expect(typed).toMatch(/Risk per contract \$50/)
+    expect(typed).toMatch(/Stop 986\.25 Target 1,098\.75/)
+    expect(typed).toMatch(/Risk per contract \$88/)
+    expect(pre).toContain('43.75 points below entry')
   })
   it('warns in red when a trade is over the reader’s limits', () => {
     expect(show(early, '1,040', { limits: { daily: 120, perTrade: null, contracts: 1 } })).toMatch(/Warning: Usually over your \$120 daily limit\. It fits only if the 10:30 price is 1,090\.00 to 1,100\.00 for a long/)
     expect(show(early, '', { limits: { daily: 120, perTrade: 45, contracts: 1 } }).match(/Warning:/g)).toHaveLength(2) // both trades
     expect(show(early, '1,040', { limits: { daily: 600, perTrade: null, contracts: 1 } })).not.toContain('Warning:')
+    // The owner's size and limits: the dip fits, and every dollar figure is for two contracts.
+    const two = show(early, '1,040', { limits: { daily: 600, perTrade: 185, contracts: 2 } })
+    expect(two).toMatch(/Risk with your 2 contracts \$175 Back test since 2021, with your 2 contracts: \+\$43 a trade, won 51% of 156, worst losing stretch \$1,620/)
+    expect(two.match(/Warning:/g)).toHaveLength(1) // the big move only
+    expect(two).not.toContain('per contract')
     const on = show([...night(1010), ...span(at(9, 30), at(10, 0), 1000), ...span(at(10, 0), at(11, 0), 1050)], '', { limits: { daily: 90, perTrade: null, contracts: 1 } })
     expect(on).toContain('Over your $90 daily limit: this risks $100 per contract.')
   })

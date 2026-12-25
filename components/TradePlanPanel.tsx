@@ -5,7 +5,7 @@ import { ListChecks } from 'lucide-react'
 import { clockOf } from '@/lib/orbLive'
 import { edgeLabel } from '@/lib/edges'
 import { DIP, DIP_STOP, DIP_TARGET, dipLevels, MOVE, moveLevels, RULES, toTick, usd, type Fill, type PlanView, type RuleId, type RuleState } from '@/lib/tradePlan'
-import { moveRisk, overLimit, riskLabel, sizeOf, type Limits } from '@/supabase/functions/market-signals/planRisk'
+import { moveRisk, overLimit, riskLabel, sizeOf, withSize, type Limits } from '@/supabase/functions/market-signals/planRisk'
 
 // The two back-tested MNQ trades (lib/tradePlan.ts) with today's levels, for trading live. The
 // journal's prices run about 10 minutes behind, so the levels come from the 9:30 open, which can
@@ -44,26 +44,26 @@ function Warning({ text }: { text: string | null }) {
 const HOW = { stop: 'stopped out', target: 'hit the target', time: 'out on time' }
 function FillText({ fill, lastBar, limits }: { fill: Fill; lastBar: number | null; limits: Limits }) {
   const head = `${fill.side > 0 ? 'Long' : 'Short'} ${px(fill.entry)} at ${clockOf(fill.entryT)}`
-  const m = usd(fill.points)
+  const n = sizeOf(limits), m = usd(fill.points, n)
   return fill.exit
-    ? <p className="text-sm mt-2">{head}, {HOW[fill.exit]} at {clockOf(fill.exitT!)} ({px(fill.price)}): <b>{money(m)}</b> per contract after costs.</p>
+    ? <p className="text-sm mt-2">{head}, {HOW[fill.exit]} at {clockOf(fill.exitT!)} ({px(fill.price)}): <b>{money(m)}</b> {withSize(n)} after costs.</p>
     : (
       <>
         <Warning text={overLimit(fill.entry, fill.stop, limits)} />
-        <p className="text-sm mt-2">On: {head}. <b>{money(m)}</b> per contract as of {lastBar ? clockOf(lastBar) : ''}.</p>
+        <p className="text-sm mt-2">On: {head}. <b>{money(m)}</b> {withSize(n)} as of {lastBar ? clockOf(lastBar) : ''}.</p>
         <Levels rows={[['Stop', px(fill.stop)], ...(fill.target !== null ? [['Target', px(fill.target)] as [string, ReactNode]] : []), ['Out by', fill.target !== null ? 'noon' : '4:00 pm']]} />
       </>
     )
 }
 
-function Rule({ id, when, children }: { id: RuleId; when: string; children: ReactNode }) {
+function Rule({ id, when, contracts: n, children }: { id: RuleId; when: string; contracts: number; children: ReactNode }) {
   const r = RULES[id]
   return (
     <div className="rounded-lg p-4" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
       <div className="flex items-baseline justify-between gap-2"><h4 className="font-medium text-sm">{r.name}</h4><span className="text-xs" style={muted}>{when}</span></div>
       {children}
       <p className="text-xs mt-3" style={muted}>
-        Back test since 2021, per contract: {money(r.avgUsd)} a trade, won {r.winPct}% of {r.trades}, worst losing stretch {plain(r.worstDropUsd)}.
+        Back test since 2021, {withSize(n)}: {money(Math.round(r.avgUsd * n))} a trade, won {r.winPct}% of {r.trades}, worst losing stretch {plain(r.worstDropUsd * n)}.
       </p>
     </div>
   )
@@ -129,6 +129,7 @@ export function TradePlanCard({ view, error, typed, onType }: { view: PlanRespon
   const far = mine !== null && ref !== null && Math.abs(mine - ref) > 0.03 * ref
   const open = mine !== null && !far ? mine : view?.open ?? null
   const live = !!view?.today && !b?.off
+  const contracts = sizeOf(view?.limits ?? 'unread')
   const pending = move?.state === 'waiting' || dip?.state === 'waiting' || dip?.state === 'armed'
 
   const moveBody = () => {
@@ -157,7 +158,7 @@ export function TradePlanCard({ view, error, typed, onType }: { view: PlanRespon
     const l = open !== null ? dipLevels(open, b.normal) : null
     return (
       <>
-        <Warning text={overLimit(l ? l.entry : DIP_STOP * b.normal, l ? l.stop : 0, view.limits ?? 'unread')} />
+        <Warning text={overLimit(DIP_STOP, 0, view.limits ?? 'unread')} />
         <p className="text-sm mt-2">
           {view.highTaken ? `The overnight has traded above yesterday’s high (${px(b.prevHigh)}).`
             : `Only if the overnight trades above yesterday’s high (${px(b.prevHigh)}).${view.lastBar ? ` It hasn’t as of ${clockOf(view.lastBar)}.` : ''}`}
@@ -165,11 +166,11 @@ export function TradePlanCard({ view, error, typed, onType }: { view: PlanRespon
         </p>
         <Levels rows={l ? [
           ['Buy limit, 9:31 to 11:30', px(l.entry)], ['Stop', px(l.stop)], ['Target', px(l.target)],
-          ['Cancel if it trades above', px(b.prevHigh)], ['Out by', 'noon'], [riskLabel(view.limits ?? 'unread'), plain(usd(l.entry - l.stop) * sizeOf(view.limits ?? 'unread'))],
+          ['Cancel if it trades above', px(b.prevHigh)], ['Out by', 'noon'], [riskLabel(view.limits ?? 'unread'), plain(usd(DIP_STOP, contracts))],
         ] : [
-          ['Buy limit, 9:31 to 11:30', `${pts(DIP * b.normal)} below the open`], ['Stop', `${pts(DIP_STOP * b.normal)} below entry`],
-          ['Target', `${pts(DIP_TARGET * b.normal)} above entry`], ['Cancel if it trades above', px(b.prevHigh)],
-          ['Out by', 'noon'], [riskLabel(view.limits ?? 'unread'), plain(usd(DIP_STOP * b.normal) * sizeOf(view.limits ?? 'unread'))],
+          ['Buy limit, 9:31 to 11:30', `${pts(DIP * b.normal)} below the open`], ['Stop', `${DIP_STOP} points below entry`],
+          ['Target', `${DIP_TARGET} points above entry`], ['Cancel if it trades above', px(b.prevHigh)],
+          ['Out by', 'noon'], [riskLabel(view.limits ?? 'unread'), plain(usd(DIP_STOP, contracts))],
         ]} />
       </>
     )
@@ -205,21 +206,21 @@ export function TradePlanCard({ view, error, typed, onType }: { view: PlanRespon
             </div>
           )}
           <div className="grid gap-3 mt-3 md:grid-cols-2">
-            <Rule id="big_move" when="10:30 to 4:00 ET">{moveBody()}</Rule>
-            <Rule id="high_dip" when="9:31 to noon ET">{dipBody()}</Rule>
+            <Rule id="big_move" when="10:30 to 4:00 ET" contracts={contracts}>{moveBody()}</Rule>
+            <Rule id="high_dip" when="9:31 to noon ET" contracts={contracts}>{dipBody()}</Rule>
           </div>
         </>
       )}
 
       {view && (
         <details className="mt-3 text-sm">
-          <summary className="cursor-pointer" style={muted}>What the rules did{view.past.from ? ` since ${dayName(view.past.from, false)}` : ''} ({view.past.trades.length} {view.past.trades.length === 1 ? 'trade' : 'trades'})</summary>
+          <summary className="cursor-pointer" style={muted}>What the rules did{view.past.from ? ` since ${dayName(view.past.from, false)}` : ''} ({view.past.trades.length} {view.past.trades.length === 1 ? 'trade' : 'trades'}, {withSize(contracts)})</summary>
           {view.past.trades.length ? (
             <ul className="mt-1">
               {view.past.trades.map(t => (
                 <li key={t.day + t.rule} className="flex justify-between gap-3 py-1" style={{ borderTop: '1px solid var(--border)' }}>
                   <span>{dayName(t.day)} · {RULES[t.rule].name} · {t.fill.side > 0 ? 'long' : 'short'}, {HOW[t.fill.exit!]}</span>
-                  <span className="tabular-nums font-medium">{money(usd(t.fill.points))}</span>
+                  <span className="tabular-nums font-medium">{money(usd(t.fill.points, contracts))}</span>
                 </li>
               ))}
             </ul>

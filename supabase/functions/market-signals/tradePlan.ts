@@ -6,8 +6,9 @@
 //     way at 10:30, stop at the 9:30 open, no target, out at 16:00.
 //   High dip (Hit 7): the overnight traded above yesterday's 9:30-16:00 high, but 9:30 opens at or
 //     below it and the first minute stays there. Buy a dip of 0.1 of a normal day below the open,
-//     9:31-11:30, cancelled once yesterday's high trades. Stop 0.25 and target 1 normal day from
-//     the entry, out at noon.
+//     9:31-11:30, cancelled once yesterday's high trades. Stop 43.75 and target 68.75 points from
+//     the entry ($175 and $275 on two MNQ, the owner's own bracket; the first version used 0.25 and
+//     1 normal day), out at noon.
 // "Normal day" = the average 9:30-16:00 range of the prior 20 trading days (full sessions only).
 // The feed is about 10 minutes behind, so levels come first (they need only the 9:30 open, which
 // can be typed from a live chart); what the rule then did follows from the feed.
@@ -21,7 +22,8 @@ export type { Bar }
 export const TICK = 0.25
 export const POINT_USD = 2 // one MNQ contract
 export const COST_POINTS = 1.25 // per round trip, as in the back test
-export const MOVE = 0.5, DIP = 0.1, DIP_STOP = 0.25, DIP_TARGET = 1
+export const MOVE = 0.5, DIP = 0.1 // of a normal day
+export const DIP_STOP = 43.75, DIP_TARGET = 68.75 // points from the entry
 export const MIN_ON_BARS = 800 // of 930 overnight minutes
 
 const OPEN = 9 * 60 + 30
@@ -33,7 +35,7 @@ export type RuleId = 'big_move' | 'high_dip'
 // From findings/stat-trades.md: MNQ 2021-06 to 2026-12-14, one contract, after costs.
 export const RULES: Record<RuleId, { name: string; edge: string; avgUsd: number; winPct: number; trades: number; worstDropUsd: number }> = {
   big_move: { name: 'Big move by 10:30', edge: 'big_move_1030', avgUsd: 45, winPct: 56, trades: 235, worstDropUsd: 2516 },
-  high_dip: { name: 'Dip under yesterday’s high', edge: 'pdh_dip', avgUsd: 35, winPct: 46, trades: 156, worstDropUsd: 1582 },
+  high_dip: { name: 'Dip under yesterday’s high', edge: 'pdh_dip', avgUsd: 21.61, winPct: 51, trades: 156, worstDropUsd: 810 },
 }
 
 // ---- Levels ----
@@ -49,7 +51,7 @@ export const moveLevels = (open: number, normal: number) => ({ long: up(open + M
 // The resting buy order, with its stop and target if it fills at that price.
 export function dipLevels(open: number, normal: number, round: Round = toTick) {
   const entry = round(open - DIP * normal)
-  return { entry, stop: round(entry - DIP_STOP * normal), target: round(entry + DIP_TARGET * normal) }
+  return { entry, stop: entry - DIP_STOP, target: entry + DIP_TARGET }
 }
 
 // ---- What a trade did ----
@@ -133,7 +135,7 @@ export function runDip(rth: Bar[], day: string, normal: number, prevHigh: number
     if (b[2] >= prevHigh + TICK) return { state: 'none', reason: 'yesterday’s high traded before the dip, so the order was cancelled' }
     if (b[3] <= entry - TICK) {
       const price = Math.min(entry, b[1])
-      const fill = run(rth, day, { side: 1, entry: price, entryT: b[0], stop: round(price - DIP_STOP * normal), target: round(price + DIP_TARGET * normal), limit: true, end: NOON })
+      const fill = run(rth, day, { side: 1, entry: price, entryT: b[0], stop: price - DIP_STOP, target: price + DIP_TARGET, limit: true, end: NOON })
       return { state: fill.exit ? 'done' : 'on', fill }
     }
   }
@@ -243,4 +245,5 @@ export function planView(day: string, today: boolean, bars: Bar[], final: boolea
   }
 }
 
-export const usd = (points: number) => Math.round(points * POINT_USD)
+// Dollars for this many contracts.
+export const usd = (points: number, contracts = 1) => Math.round(points * POINT_USD * contracts)

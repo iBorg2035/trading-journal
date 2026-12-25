@@ -6,7 +6,7 @@
 import { esc, etMinutes, etToUtc, type Bar, type EmailLead } from './signal.ts'
 import { dayDetail } from './setups.ts'
 import { dipLevels, moveLevels, planBase, RULES, runRules, usd, type PlanDay, type RuleId } from './tradePlan.ts'
-import { moveRisk, overLimit, riskLabel, sizeOf, type Limits } from './planRisk.ts'
+import { moveRisk, overLimit, riskLabel, sizeOf, withSize, type Limits } from './planRisk.ts'
 
 export const PLAN_SEND = 'trade_plan' // its name in signal_alert_sends and market_signal_runs
 export const PLAN_FROM = 9 * 60 + 41, PLAN_LAST = 10 * 60 + 15, PLAN_UNTIL = 10 * 60 + 30
@@ -20,9 +20,9 @@ export type PlanLead =
 const px = (x: number) => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const dollars = (x: number) => `$${Math.round(x).toLocaleString('en-US')}`
 const clock = (t: number) => { const m = etMinutes(new Date(t * 1000)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` }
-const record = (id: RuleId) => {
+const record = (id: RuleId, n: number) => {
   const r = RULES[id]
-  return `Back test since 2021, per contract after costs: +${dollars(r.avgUsd)} a trade on average, won ${r.winPct}% of ${r.trades}, worst losing stretch ${dollars(r.worstDropUsd)}.`
+  return `Back test since 2021, ${withSize(n)} after costs: +${dollars(r.avgUsd * n)} a trade on average, won ${r.winPct}% of ${r.trades}, worst losing stretch ${dollars(r.worstDropUsd * n)}.`
 }
 
 interface Block { name: string; warning?: string | null; before: string[]; rows: [string, string][]; after: string[] }
@@ -52,7 +52,7 @@ export function planLead(day: string, history: PlanDay[], bars: Bar[], now: Date
       ['Get out by', '4:00pm, no target'],
       [riskLabel(limits), risk.risk],
     ],
-    after: [...(risk.note ? [risk.note] : []), record('big_move')],
+    after: [...(risk.note ? [risk.note] : []), record('big_move', sizeOf(limits))],
   }]
 
   const dip = runRules(base, bars, false).high_dip
@@ -69,9 +69,9 @@ export function planLead(day: string, history: PlanDay[], bars: Bar[], now: Date
         ['Target', px(l.target)],
         ['Cancel if it trades above', px(base.prevHigh)],
         ['Get out by', 'noon'],
-        [riskLabel(limits), dollars(usd(l.entry - l.stop) * sizeOf(limits))],
+        [riskLabel(limits), dollars(usd(l.entry - l.stop, sizeOf(limits)))],
       ],
-      after: [record('high_dip')],
+      after: [record('high_dip', sizeOf(limits))],
     })
   } else {
     const why = 'fill' in dip ? `Too late: it already triggered at ${clock(dip.fill.entryT)}, at ${px(dip.fill.entry)}. Don’t chase it.`
