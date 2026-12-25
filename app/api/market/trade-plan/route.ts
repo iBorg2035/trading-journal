@@ -5,6 +5,7 @@ import { sessionUser } from '@/lib/supabase/sessionUser'
 import { yahooBars } from '@/lib/yahooBars'
 import { isTradingDay, nextTradingDay, pastTrades, planView, prevTradingDay, type Bar, type PlanDay, type PlanView } from '@/lib/tradePlan'
 import { dayDetail } from '@/supabase/functions/market-signals/setups'
+import { readLimits } from '@/supabase/functions/market-signals/planRisk'
 import { addDays, etDate, etMinutes, etToUtc } from '@/supabase/functions/market-signals/signal'
 
 // The Dashboard's trade plan (components/TradePlanPanel.tsx, lib/tradePlan.ts). Past days come from
@@ -62,11 +63,12 @@ export async function GET() {
 
   const from = secs(addDays(day, -1), 18), to = Math.min(now, secs(day, 16))
   let feedError: string | null = null
-  const [hist, bars] = await Promise.all([
+  const [hist, bars, limits] = await Promise.all([
     history(supabase, day).catch((e: unknown) => (e instanceof Error ? e.message : String(e))),
     to > from ? yahooBars(from, to).catch((e: unknown) => { feedError = e instanceof Error ? e.message : String(e); return [] as Bar[] }) : [],
+    readLimits(supabase, user.id, day), // this user's own, so never in the shared cache
   ])
   if (typeof hist === 'string') return NextResponse.json({ error: hist }, { status: 502 })
   const final = now >= secs(day, 16, 15)
-  return NextResponse.json({ ...planView(day, today, bars, final, hist.days, hist.past), feedError }, { headers: { 'Cache-Control': 'private, max-age=30' } })
+  return NextResponse.json({ ...planView(day, today, bars, final, hist.days, hist.past), feedError, limits }, { headers: { 'Cache-Control': 'private, max-age=30' } })
 }

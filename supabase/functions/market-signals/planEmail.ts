@@ -5,7 +5,8 @@
 
 import { esc, etMinutes, etToUtc, type Bar, type EmailLead } from './signal.ts'
 import { dayDetail } from './setups.ts'
-import { dipLevels, MOVE, moveLevels, planBase, RULES, runRules, usd, type PlanDay, type RuleId } from './tradePlan.ts'
+import { dipLevels, moveLevels, planBase, RULES, runRules, usd, type PlanDay, type RuleId } from './tradePlan.ts'
+import { moveRisk, overLimit, riskLabel, sizeOf, type Limits } from './planRisk.ts'
 
 export const PLAN_SEND = 'trade_plan' // its name in signal_alert_sends and market_signal_runs
 export const PLAN_FROM = 9 * 60 + 41, PLAN_LAST = 10 * 60 + 15, PLAN_UNTIL = 10 * 60 + 30
@@ -24,10 +25,11 @@ const record = (id: RuleId) => {
   return `Back test since 2021, per contract after costs: +${dollars(r.avgUsd)} a trade on average, won ${r.winPct}% of ${r.trades}, worst losing stretch ${dollars(r.worstDropUsd)}.`
 }
 
-interface Block { name: string; before: string[]; rows: [string, string][]; after: string[] }
+interface Block { name: string; warning?: string | null; before: string[]; rows: [string, string][]; after: string[] }
 
-// `bars`: today's so far (18:00 the evening before onward); `history`: the trading days before.
-export function planLead(day: string, history: PlanDay[], bars: Bar[], now: Date): PlanLead {
+// `bars`: today's so far (18:00 the evening before onward); `history`: the trading days before;
+// `limits`: the reader's own.
+export function planLead(day: string, history: PlanDay[], bars: Bar[], now: Date, limits: Limits): PlanLead {
   const base = planBase(day, history)
   if (base.off || base.normal === null || base.prevHigh === null) return { state: 'none', reason: base.off ?? 'no data' }
   const d = dayDetail(day, bars)
@@ -38,18 +40,19 @@ export function planLead(day: string, history: PlanDay[], bars: Bar[], now: Date
   if (d.openT > etToUtc(day, 9, 34).getTime() / 1000) return { state: 'none', reason: 'the feed is missing the 9:30 open' }
 
   const open = d.open, normal = base.normal
-  const m = moveLevels(open, normal)
+  const m = moveLevels(open, normal), risk = moveRisk(normal, open, limits)
   const blocks: Block[] = [{
     name: 'Big move by 10:30',
+    warning: risk.warning,
     before: ['Look at the price at 10:30, not before. If it’s between the two entry levels, there’s no trade.'],
     rows: [
       ['Long at 10:30 if at or above', px(m.long)],
       ['Short at 10:30 if at or below', px(m.short)],
       ['Stop (the 9:30 open)', px(m.stop)],
       ['Get out by', '4:00pm, no target'],
-      ['Risk per contract', `${dollars(usd(MOVE * normal))} or more`],
+      [riskLabel(limits), risk.risk],
     ],
-    after: [record('big_move')],
+    after: [...(risk.note ? [risk.note] : []), record('big_move')],
   }]
 
   const dip = runRules(base, bars, false).high_dip
@@ -58,6 +61,7 @@ export function planLead(day: string, history: PlanDay[], bars: Bar[], now: Date
     const l = dipLevels(open, normal)
     blocks.push({
       name,
+      warning: overLimit(l.entry, l.stop, limits),
       before: [`Check your chart first: this one usually triggers before 9:45. If price has already traded below ${px(l.entry)} or above ${px(base.prevHigh)} since 9:31, skip it. It hadn’t by ${clock(last)}.`],
       rows: [
         ['Buy limit, until 11:30', px(l.entry)],
@@ -65,7 +69,7 @@ export function planLead(day: string, history: PlanDay[], bars: Bar[], now: Date
         ['Target', px(l.target)],
         ['Cancel if it trades above', px(base.prevHigh)],
         ['Get out by', 'noon'],
-        ['Risk per contract', dollars(usd(l.entry - l.stop))],
+        [riskLabel(limits), dollars(usd(l.entry - l.stop) * sizeOf(limits))],
       ],
       after: [record('high_dip')],
     })
@@ -82,7 +86,7 @@ export function planLead(day: string, history: PlanDay[], bars: Bar[], now: Date
   const end = 'Both trades have only a small edge in testing. This is a plan to check, not a reason to trade. The journal places no orders.'
   const text = [
     ...intro.flatMap(s => [s, '']),
-    ...blocks.flatMap(b => [b.name.toUpperCase(), ...b.before, ...b.rows.map(([k, v]) => `  ${k}: ${v}`), ...b.after, '']),
+    ...blocks.flatMap(b => [b.name.toUpperCase(), ...(b.warning ? [`WARNING: ${b.warning}`] : []), ...b.before, ...b.rows.map(([k, v]) => `  ${k}: ${v}`), ...b.after, '']),
     end, '',
   ]
   const p = (s: string, style = '') => `<p style="margin:0 0 10px;${style}">${esc(s)}</p>`
@@ -90,9 +94,10 @@ export function planLead(day: string, history: PlanDay[], bars: Bar[], now: Date
     ...intro.map(s => p(s)),
     ...blocks.map(b => [
       `<h3 style="font-size:15px;margin:16px 0 6px">${esc(b.name)}</h3>`,
+      b.warning ? `<p style="margin:0 0 10px;padding:8px 10px;border-left:4px solid #b91c1c;background:#fef2f2;color:#7f1d1d"><b>Warning:</b> ${esc(b.warning)}</p>` : '',
       ...b.before.map(s => p(s)),
       b.rows.length ? `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin:0 0 10px">${b.rows.map(([k, v]) =>
-        `<tr><td style="padding:6px 0;border-top:1px solid #ddd;color:#555">${esc(k)}</td><td style="padding:6px 0;border-top:1px solid #ddd;text-align:right;font-weight:bold;white-space:nowrap">${esc(v)}</td></tr>`).join('')}</table>` : '',
+        `<tr><td style="padding:6px 0;border-top:1px solid #ddd;color:#555">${esc(k)}</td><td style="padding:6px 0;border-top:1px solid #ddd;text-align:right;font-weight:bold">${esc(v)}</td></tr>`).join('')}</table>` : '',
       ...b.after.map(s => p(s, 'color:#666;font-size:12px')),
     ].filter(Boolean).join('\n')),
     p(end),

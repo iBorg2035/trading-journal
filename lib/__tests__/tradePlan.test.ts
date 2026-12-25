@@ -102,6 +102,13 @@ describe('the card', () => {
     expect(typed).toMatch(/Buy limit, 9:31 to 11:30 1,030\.00/)
     expect(typed).toMatch(/Risk per contract \$50/)
   })
+  it('warns in red when a trade is over the reader’s limits', () => {
+    expect(show(early, '1,040', { limits: { daily: 120, perTrade: null, contracts: 1 } })).toMatch(/Warning: Usually over your \$120 daily limit\. It fits only if the 10:30 price is 1,090\.00 to 1,100\.00 for a long/)
+    expect(show(early, '', { limits: { daily: 120, perTrade: 45, contracts: 1 } }).match(/Warning:/g)).toHaveLength(2) // both trades
+    expect(show(early, '1,040', { limits: { daily: 600, perTrade: null, contracts: 1 } })).not.toContain('Warning:')
+    const on = show([...night(1010), ...span(at(9, 30), at(10, 0), 1000), ...span(at(10, 0), at(11, 0), 1050)], '', { limits: { daily: 90, perTrade: null, contracts: 1 } })
+    expect(on).toContain('Over your $90 daily limit: this risks $100 per contract.')
+  })
   it('refuses a mistyped open and still works with no feed', () => {
     expect(show(early, '104')).toContain('more than 3% from the last price')
     expect(show([], '1040', { feedError: 'Yahoo 429' })).toMatch(/aren’t loading \(Yahoo 429\).*Long if at or above 1,090\.00/)
