@@ -26,10 +26,11 @@ export interface TodaySignal extends SetupRow {
 
 const num = (v: unknown) => (typeof v === 'number' ? v : Number(v))
 
-// Postgres numerics come back as strings or numbers depending on the driver path.
-export function toSignalRow(r: {
+// A market_signals row. Postgres numerics come back as strings or numbers depending on the driver path.
+export interface SignalRow {
   trading_day: string; signal?: string; triggered: boolean; value: unknown; baseline: unknown; ratio: unknown; detail: unknown; created_at?: string
-}): TodaySignal {
+}
+export function toSignalRow(r: SignalRow): TodaySignal {
   const detail = { ...((r.detail ?? {}) as TodaySignal['detail']) }
   for (const k of ['rthAvg', 'typicalRange'] as const) if (detail[k] != null) detail[k] = num(detail[k])
   return {

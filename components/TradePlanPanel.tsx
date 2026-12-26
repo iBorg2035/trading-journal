@@ -5,7 +5,7 @@ import { ListChecks } from 'lucide-react'
 import { clockOf } from '@/lib/orbLive'
 import { edgeLabel } from '@/lib/edges'
 import { DIP, DIP_STOP, DIP_TARGET, dipLevels, MOVE, moveLevels, RULES, toTick, usd, type Fill, type PlanView, type RuleId, type RuleState } from '@/lib/tradePlan'
-import { moveRisk, overLimit, riskLabel, sizeOf, withSize, type Limits } from '@/supabase/functions/market-signals/planRisk'
+import { limitsFrom, moveRisk, overLimit, riskLabel, sizeOf, withSize, type Limits } from '@/supabase/functions/market-signals/planRisk'
 
 // The two back-tested MNQ trades (lib/tradePlan.ts) with today's levels, for trading live. The
 // journal's prices run about 10 minutes behind, so the levels come from the 9:30 open, which can
@@ -73,7 +73,9 @@ const closed = (s: RuleState, view: PlanResponse) =>
   s.state === 'off' || s.state === 'none' ? <p className="text-sm mt-2"><b>No trade:</b> {s.reason}.</p>
     : s.state === 'on' || s.state === 'done' ? <FillText fill={s.fill} lastBar={view.lastBar} limits={view.limits ?? 'unread'} /> : null
 
-export default function TradePlanPanel() {
+type LimitArgs = Parameters<typeof limitsFrom>
+// `limits`: what the levels are checked against, as the page loaded it (null: it couldn't be read).
+export default function TradePlanPanel({ limits }: { limits: { accounts: LimitArgs[0]; plan: LimitArgs[1]; trades: LimitArgs[2] } | null }) {
   const [view, setView] = useState<PlanResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [typed, setTyped] = useState('')
@@ -110,7 +112,8 @@ export default function TradePlanPanel() {
     try { localStorage.setItem(KEY, JSON.stringify({ day, value })) } catch { /* storage off */ }
   }
 
-  return <TradePlanCard view={view} error={error} typed={typed} onType={onType} />
+  const checked = view && { ...view, limits: limits ? limitsFrom(limits.accounts, limits.plan, limits.trades, view.base.day) : 'unread' as const }
+  return <TradePlanCard view={checked} error={error} typed={typed} onType={onType} />
 }
 
 // '26,010.25' -> 26010.25; null when it isn't a price.

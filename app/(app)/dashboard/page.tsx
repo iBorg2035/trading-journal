@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { getServerSupabase, getUser, getAccountContext, getRuleCheck, getMarketCalendar } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getGoals, getRuleCheck, getMarketCalendar, getTradeLimits } from '@/lib/session'
 import { newsOnly } from '@/lib/marketCalendar'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
@@ -14,7 +14,8 @@ import { goalsByPeriod, isMissingGoalsTable } from '@/lib/goals'
 export default async function DashboardPage() {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const [{ accounts, selection }, ruleCheck, { calendar }] = await Promise.all([getAccountContext(user!.id), getRuleCheck(user!.id), getMarketCalendar()])
+  const [{ accounts, selection }, ruleCheck, { calendar }, limits] = await Promise.all([
+    getAccountContext(user!.id), getRuleCheck(user!.id), getMarketCalendar(), getTradeLimits(user!.id)])
 
   // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare
   // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
@@ -39,7 +40,7 @@ export default async function DashboardPage() {
       if (res.error && /mistakes|followed_plan/.test(res.error.message)) res = await load(BASE)
       return res
     })(),
-    supabase.from('trading_goals').select('period, profit_target, loss_limit').eq('user_id', user!.id).eq('scope', selection),
+    getGoals(user!.id, selection),
   ])
   // A select built from a variable string can't be typed by supabase-js.
   const trades = (tradesRes.data ?? []) as unknown as ComponentProps<typeof DashboardClient>['trades']
@@ -55,7 +56,7 @@ export default async function DashboardPage() {
         {trades.length === 5000 && (
           <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>Showing your most recent 5,000 trades.</p>
         )}
-        <TradePlanPanel />
+        <TradePlanPanel limits={limits} />
         <OrbLivePanel />
         <DashboardClient
           trades={statsTrades(trades, selection)}

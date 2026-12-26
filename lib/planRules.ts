@@ -264,11 +264,16 @@ export async function loadPlanRules(supabase: SupabaseClient, userId: string): P
       ? { rules: null, unavailable: true, extrasUnavailable: true, error: null }
       : { rules: null, unavailable: false, extrasUnavailable: false, error: error.message }
   }
-  if (data && !('blocked_sessions' in data)) return { rules: null, unavailable: true, extrasUnavailable: true, error: null }
+  return planRulesOf(data)
+}
+
+// What a saved trading_plan row means (null: none saved yet).
+export function planRulesOf(row: Record<string, unknown> | null): LoadedPlanRules {
+  if (row && !('blocked_sessions' in row)) return { rules: null, unavailable: true, extrasUnavailable: true, error: null }
   return {
-    rules: data ? parsePlanRules(data) : null,
+    rules: row ? parsePlanRules(row) : null,
     unavailable: false,
-    extrasUnavailable: !!data && !('max_loss_per_trade' in data),
+    extrasUnavailable: !!row && !('max_loss_per_trade' in row),
     error: null,
   }
 }
