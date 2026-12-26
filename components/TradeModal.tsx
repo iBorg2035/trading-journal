@@ -6,6 +6,7 @@ import { SESSIONS, sessionFor } from '@/lib/sessions'
 import { EDGES } from '@/lib/edges'
 import { MISTAKES, REVIEW_MIGRATION, mistakeLabel, SUGGESTION_REASON } from '@/lib/mistakes'
 import { RATING_HINTS, RATING_MIGRATION } from '@/lib/rating'
+import { isRecorded, pretradeToSave } from '@/lib/pretrade'
 import { X, Trash2, AlertTriangle, Upload, Image as ImageIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { computePositionSize, localISO, FUTURES_POINT_VALUES, tradingDate, currentTradingDate } from '@/lib/risk'
@@ -242,10 +243,11 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
         const active = acct.filter(a => a.status === 'active')
         if (active.length === 1) setForm(f => (f.account_id ? f : { ...f, account_id: active[0].id }))
       }
-      // Pre-trade checklist from the Trading Plan. A trade that already has a snapshot
-      // keeps it (what was true when it was logged); otherwise start unticked.
+      // Pre-trade checklist from the Trading Plan. A trade that already has a recorded
+      // snapshot (a box ticked) keeps it: what was true when it was logged. Otherwise,
+      // including an old snapshot nobody ticked, start from the current list, unticked.
       if (checkItems && checkItems.length > 0) {
-        setForm(f => (f.pretrade.length > 0 ? f : { ...f, pretrade: checkItems.map(c => ({ id: c.id, name: c.name, checked: false })) }))
+        setForm(f => (isRecorded(f.pretrade) ? f : { ...f, pretrade: checkItems.map(c => ({ id: c.id, name: c.name, checked: false })) }))
       }
       setTodaysTrades((todays ?? [])
         .filter(r => !trade || r.id !== trade.id) // exclude the trade being edited
@@ -504,7 +506,8 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
       // Normalize: trim each tag, drop empties (chip clicks leave a trailing comma).
       setup_tags: form.setup_tags.split(',').map(s => s.trim()).filter(Boolean).join(', ') || null,
       edges: form.edges,
-      pretrade: form.pretrade.length > 0 ? form.pretrade : null,
+      // Saved only once a box is ticked: an untouched list says nothing about the trade.
+      pretrade: pretradeToSave(form.pretrade),
       account_id: form.account_id || null,
       strategy: form.strategy || null,
       emotion: form.emotion || null,
@@ -688,6 +691,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
                   </label>
                 ))}
                 {!all && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Unticked items are recorded — Analytics compares trades that passed every check against ones that didn&apos;t.</p>}
+                {done === 0 && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Nothing is saved until you tick at least one box.</p>}
               </div>
             )
           })()}
