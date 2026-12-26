@@ -1,7 +1,8 @@
 // Today's two rule-based MNQ trades, with their levels, for trading live (Dashboard, components/
 // TradePlanPanel.tsx; app/api/market/trade-plan serves it) and the 9:45 email (planEmail.ts). They were back tested in the
 // "back testing MNQ" project (findings/stat-trades.md, scripts/stat_trades.py): rules chosen on
-// NQ 2010-2021, then run once on MNQ 2021-2026.
+// NQ 2010-2021, then run once on MNQ 2021-2026. (Not the dip's $175/$275 bracket: that is the
+// owner's own, and made about nothing on NQ 2010-2021, see scripts/dip_nq_check.py there.)
 //   Big move (Hit 4): at 10:30 price is at least half a normal day from the 9:30 open. Enter that
 //     way at 10:30, stop at the 9:30 open, no target, out at 16:00.
 //   High dip (Hit 7): the overnight traded above yesterday's 9:30-16:00 high, but 9:30 opens at or
@@ -32,10 +33,28 @@ const T1030 = at(10, 30), T1130 = at(11, 30), NOON = at(12), CLOSE = at(16)
 
 export type RuleId = 'big_move' | 'high_dip'
 
-// From findings/stat-trades.md: MNQ 2021-06 to 2026-12-14, one contract, after costs.
-export const RULES: Record<RuleId, { name: string; edge: string; avgUsd: number; winPct: number; trades: number; worstDropUsd: number }> = {
-  big_move: { name: 'Big move by 10:30', edge: 'big_move_1030', avgUsd: 45, winPct: 56, trades: 235, worstDropUsd: 2516 },
-  high_dip: { name: 'Dip under yesterday’s high', edge: 'pdh_dip', avgUsd: 21.61, winPct: 51, trades: 156, worstDropUsd: 810 },
+// MNQ back tests, one contract, after costs ("back testing MNQ" project, scripts/plan_records.py):
+// the last 12 months of the data first, since that's what the owner goes by, then the years before.
+export const RECENT = 'Last 12 months to Dec 14, 2026', BEFORE = '2021 to Dec 2025'
+export interface TestResult { avgUsd: number; winPct: number; trades: number; worstDropUsd: number }
+export const RULES: Record<RuleId, { name: string; edge: string; recent: TestResult; before: TestResult }> = {
+  big_move: {
+    name: 'Big move by 10:30', edge: 'big_move_1030',
+    recent: { avgUsd: 32.09, winPct: 43, trades: 53, worstDropUsd: 2462 },
+    before: { avgUsd: 48.52, winPct: 60, trades: 182, worstDropUsd: 2516 },
+  },
+  high_dip: {
+    name: 'Dip under yesterday’s high', edge: 'pdh_dip',
+    recent: { avgUsd: 66.82, winPct: 70, trades: 33, worstDropUsd: 90 },
+    before: { avgUsd: 9.49, winPct: 46, trades: 123, worstDropUsd: 810 },
+  },
+}
+
+// Those results for `n` contracts, as the card and the email both word them.
+export function recordLines(id: RuleId, n: number): [string, string] {
+  const cash = (x: number) => `$${Math.abs(Math.round(x * n)).toLocaleString('en-US')}`
+  const say = (r: TestResult) => `${r.avgUsd < 0 ? '−' : '+'}${cash(r.avgUsd)} a trade, won ${r.winPct}% of ${r.trades}, worst losing stretch ${cash(r.worstDropUsd)}.`
+  return [`${RECENT}: ${say(RULES[id].recent)}`, `${BEFORE}: ${say(RULES[id].before)}`]
 }
 
 // ---- Levels ----

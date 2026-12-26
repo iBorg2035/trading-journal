@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ListChecks } from 'lucide-react'
 import { clockOf } from '@/lib/orbLive'
 import { edgeLabel } from '@/lib/edges'
-import { DIP, DIP_STOP, DIP_TARGET, dipLevels, MOVE, moveLevels, RULES, toTick, usd, type Fill, type PlanView, type RuleId, type RuleState } from '@/lib/tradePlan'
+import { DIP, DIP_STOP, DIP_TARGET, dipLevels, MOVE, moveLevels, recordLines, RULES, toTick, usd, type Fill, type PlanView, type RuleId, type RuleState } from '@/lib/tradePlan'
 import { moveRisk, overLimit, riskLabel, sizeOf, withSize, type Limits } from '@/supabase/functions/market-signals/planRisk'
 
 // The two back-tested MNQ trades (lib/tradePlan.ts) with today's levels, for trading live. The
@@ -62,9 +62,10 @@ function Rule({ id, when, contracts: n, children }: { id: RuleId; when: string; 
     <div className="rounded-lg p-4" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
       <div className="flex items-baseline justify-between gap-2"><h4 className="font-medium text-sm">{r.name}</h4><span className="text-xs" style={muted}>{when}</span></div>
       {children}
-      <p className="text-xs mt-3" style={muted}>
-        Back test since 2021, {withSize(n)}: {money(Math.round(r.avgUsd * n))} a trade, won {r.winPct}% of {r.trades}, worst losing stretch {plain(r.worstDropUsd * n)}.
-      </p>
+      <div className="text-xs mt-3 space-y-1" style={muted}>
+        <p>Back test {withSize(n)}, after costs:</p>
+        {recordLines(id, n).map(t => <p key={t}>{t}</p>)}
+      </div>
     </div>
   )
 }
@@ -229,7 +230,7 @@ export function TradePlanCard({ view, error, typed, onType }: { view: PlanRespon
       )}
       <p className="text-xs mt-3" style={muted}>
         Prices here run about 10 minutes behind, so time entries and exits from your own chart. The journal places no orders.
-        Neither rule is proven: the better one had about a 13% chance of looking this good by luck. If you take one, tag the trade
+        Neither trade is proven, and one good year can be luck. If you take one, tag the trade
         “{edgeLabel(RULES.big_move.edge)}” or “{edgeLabel(RULES.high_dip.edge)}” under Edge and the Edges page keeps your real results.
       </p>
     </section>

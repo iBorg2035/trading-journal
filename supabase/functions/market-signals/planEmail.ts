@@ -5,7 +5,7 @@
 
 import { esc, etMinutes, etToUtc, type Bar, type EmailLead } from './signal.ts'
 import { dayDetail } from './setups.ts'
-import { dipLevels, moveLevels, planBase, RULES, runRules, usd, type PlanDay, type RuleId } from './tradePlan.ts'
+import { dipLevels, moveLevels, planBase, recordLines, runRules, usd, type PlanDay, type RuleId } from './tradePlan.ts'
 import { moveRisk, overLimit, riskLabel, sizeOf, withSize, type Limits } from './planRisk.ts'
 
 export const PLAN_SEND = 'trade_plan' // its name in signal_alert_sends and market_signal_runs
@@ -20,10 +20,7 @@ export type PlanLead =
 const px = (x: number) => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const dollars = (x: number) => `$${Math.round(x).toLocaleString('en-US')}`
 const clock = (t: number) => { const m = etMinutes(new Date(t * 1000)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` }
-const record = (id: RuleId, n: number) => {
-  const r = RULES[id]
-  return `Back test since 2021, ${withSize(n)} after costs: +${dollars(r.avgUsd * n)} a trade on average, won ${r.winPct}% of ${r.trades}, worst losing stretch ${dollars(r.worstDropUsd * n)}.`
-}
+const record = (id: RuleId, n: number) => [`Back test ${withSize(n)}, after costs:`, ...recordLines(id, n)]
 
 interface Block { name: string; warning?: string | null; before: string[]; rows: [string, string][]; after: string[] }
 
@@ -52,7 +49,7 @@ export function planLead(day: string, history: PlanDay[], bars: Bar[], now: Date
       ['Get out by', '4:00pm, no target'],
       [riskLabel(limits), risk.risk],
     ],
-    after: [...(risk.note ? [risk.note] : []), record('big_move', sizeOf(limits))],
+    after: [...(risk.note ? [risk.note] : []), ...record('big_move', sizeOf(limits))],
   }]
 
   const dip = runRules(base, bars, false).high_dip
@@ -71,7 +68,7 @@ export function planLead(day: string, history: PlanDay[], bars: Bar[], now: Date
         ['Get out by', 'noon'],
         [riskLabel(limits), dollars(usd(l.entry - l.stop, sizeOf(limits)))],
       ],
-      after: [record('high_dip', sizeOf(limits))],
+      after: record('high_dip', sizeOf(limits)),
     })
   } else {
     const why = 'fill' in dip ? `Too late: it already triggered at ${clock(dip.fill.entryT)}, at ${px(dip.fill.entry)}. Don’t chase it.`
@@ -83,7 +80,7 @@ export function planLead(day: string, history: PlanDay[], bars: Bar[], now: Date
     `9:30 open: ${px(open)}. If your chart shows a different open, type yours into the trade plan card and use those levels.`,
     `A normal day is ${Math.round(normal).toLocaleString('en-US')} points right now. All times are ET.`,
   ]
-  const end = 'Both trades have only a small edge in testing. This is a plan to check, not a reason to trade. The journal places no orders.'
+  const end = 'Neither trade is proven, and one good year can be luck. This is a plan to check, not a reason to trade. The journal places no orders.'
   const text = [
     ...intro.flatMap(s => [s, '']),
     ...blocks.flatMap(b => [b.name.toUpperCase(), ...(b.warning ? [`WARNING: ${b.warning}`] : []), ...b.before, ...b.rows.map(([k, v]) => `  ${k}: ${v}`), ...b.after, '']),

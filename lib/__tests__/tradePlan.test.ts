@@ -111,7 +111,7 @@ describe('the card', () => {
     expect(show(early, '1,040', { limits: { daily: 600, perTrade: null, contracts: 1 } })).not.toContain('Warning:')
     // The owner's size and limits: the dip fits, and every dollar figure is for two contracts.
     const two = show(early, '1,040', { limits: { daily: 600, perTrade: 185, contracts: 2 } })
-    expect(two).toMatch(/Risk with your 2 contracts \$175 Back test since 2021, with your 2 contracts: \+\$43 a trade, won 51% of 156, worst losing stretch \$1,620/)
+    expect(two).toMatch(/Risk with your 2 contracts \$175 Back test with your 2 contracts, after costs: ?Last 12 months to Dec 14, 2026: \+\$134 a trade, won 70% of 33, worst losing stretch \$180\. ?2021 to Dec 2025: \+\$19 a trade, won 46% of 123, worst losing stretch \$1,620/)
     expect(two.match(/Warning:/g)).toHaveLength(1) // the big move only
     expect(two).not.toContain('per contract')
     const on = show([...night(1010), ...span(at(9, 30), at(10, 0), 1000), ...span(at(10, 0), at(11, 0), 1050)], '', { limits: { daily: 90, perTrade: null, contracts: 1 } })

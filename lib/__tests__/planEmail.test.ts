@@ -34,7 +34,7 @@ describe('the trade levels email', () => {
     const two = text(bars, { daily: 600, perTrade: null, contracts: 2 })
     expect(two).toContain('Risk with your 2 contracts: $200 at least, about $264 typically')
     expect(two).toContain('Risk with your 2 contracts: $175')
-    expect(two).toContain('with your 2 contracts after costs: +$43 a trade on average, won 51% of 156, worst losing stretch $1,620.')
+    expect(two).toContain('Back test with your 2 contracts, after costs:\nLast 12 months to Dec 14, 2026: +$134 a trade, won 70% of 33, worst losing stretch $180.\n2021 to Dec 2025: +$19 a trade, won 46% of 123, worst losing stretch $1,620.')
   })
   it('gives no dip levels once it has triggered, been cancelled or is off', () => {
     const o = span(at(9, 30), at(9, 32), 1040)
