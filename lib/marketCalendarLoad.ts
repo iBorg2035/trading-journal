@@ -29,11 +29,15 @@ export async function loadMarketCalendar(supabase: SupabaseClient): Promise<{ ca
     supabase.from('market_calendar_syncs').select('ran_at, detail')
       .eq('source', 'forexfactory').eq('status', 'error').order('ran_at', { ascending: false }).limit(1),
   ])
-  if (events.error || syncs.error || events.data.length === 0) {
+  return calendarOf(events.error || syncs.error ? [] : events.data, syncs.data, failed.data?.[0] ?? null)
+}
+
+// `failed`: the newest weekly update that failed. No events: the hand-entered list.
+export function calendarOf(events: EventRow[], syncs: SyncRow[], err: { ran_at: string; detail: string | null } | null): { calendar: MarketCalendar; health: CalendarHealth } {
+  if (events.length === 0) {
     return { calendar: STATIC_CALENDAR, health: { live: false, lastSync: null, lastError: null, stale: false } }
   }
-  const calendar = buildCalendar(events.data, syncs.data)
-  const err = failed.data?.[0] as { ran_at: string; detail: string | null } | undefined
+  const calendar = buildCalendar(events, syncs)
   return {
     calendar,
     health: {

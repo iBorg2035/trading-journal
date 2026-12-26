@@ -2,6 +2,7 @@
 // Settings card and by the banner that shows up when it isn't.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { OpenPage } from './openPage'
 
 interface Run { at: string; bytes: number | null; detail: string | null }
 
@@ -13,23 +14,28 @@ export interface BackupStatus {
   failed: Run | null    // the last try, when it's newer than `sent` and failed
 }
 
+export interface BackupRunRow { started_at: string; bytes: number | null; detail: string | null }
+
 export async function loadBackupStatus(supabase: SupabaseClient, userId: string): Promise<BackupStatus> {
-  const last = async (status: 'sent' | 'error'): Promise<Run | null> => {
-    const { data } = await supabase.from('backup_runs').select('started_at, bytes, detail')
-      .eq('user_id', userId).eq('status', status).order('started_at', { ascending: false }).limit(1).maybeSingle()
-    return data ? { at: data.started_at, bytes: data.bytes, detail: data.detail } : null
-  }
+  const last = async (status: 'sent' | 'error'): Promise<BackupRunRow | null> => (await supabase.from('backup_runs').select('started_at, bytes, detail')
+    .eq('user_id', userId).eq('status', status).order('started_at', { ascending: false }).limit(1).maybeSingle()).data
   const [pref, sent, failed] = await Promise.all([
     supabase.from('backup_prefs').select('weekly, updated_at').eq('user_id', userId).maybeSingle(),
     last('sent'),
     last('error'),
   ])
+  return backupStatusOf(!pref.error, { pref: pref.data, sent, failed })
+}
+
+// The saved switch, and the newest run that was sent and the newest that failed.
+export function backupStatusOf(ready: boolean, { pref, sent, failed }: OpenPage['backup']): BackupStatus {
+  const run = (r: BackupRunRow | null): Run | null => r && { at: r.started_at, bytes: r.bytes, detail: r.detail }
   return {
-    ready: !pref.error,
-    weekly: pref.data?.weekly ?? false,
-    since: pref.data?.updated_at ?? null,
-    sent,
-    failed: failed && (!sent || Date.parse(failed.at) > Date.parse(sent.at)) ? failed : null,
+    ready,
+    weekly: pref?.weekly ?? false,
+    since: pref?.updated_at ?? null,
+    sent: run(sent),
+    failed: failed && (!sent || Date.parse(failed.started_at) > Date.parse(sent.started_at)) ? run(failed) : null,
   }
 }
 

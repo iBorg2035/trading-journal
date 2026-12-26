@@ -3,21 +3,21 @@ import { redirect } from 'next/navigation'
 import Sidebar from '@/components/Sidebar'
 import RiskAlert from '@/components/RiskAlert'
 import ExpiryAlert from '@/components/ExpiryAlert'
-import MarketDataAlert, { loadMarketCapture } from '@/components/MarketDataAlert'
+import MarketDataAlert from '@/components/MarketDataAlert'
 import MarketCalendarAlert from '@/components/MarketCalendarAlert'
 import MarketSignalAlert from '@/components/MarketSignalAlert'
 import StaleJournalAlert from '@/components/StaleJournalAlert'
 import InactiveAccountAlert from '@/components/InactiveAccountAlert'
 import BackupAlert from '@/components/BackupAlert'
 import { isCombined } from '@/lib/accounts'
-import { getServerSupabase, getUser, getAccountContext, getRiskInputs, getPlanRules, getMarketCalendar, getTodaySignals, getBackupStatus } from '@/lib/session'
+import { getUser, getAccountContext, getRiskInputs, getPlanRules, getMarketCalendar, getTodaySignals, getBackupStatus, getMarketCapture } from '@/lib/session'
 
 // Only the auth check is awaited here, so the redirect stays a real HTTP redirect and
 // the shell (sidebar frame + loading.tsx placeholder) is sent right after it. The
 // sidebar's accounts and the alert banners stream in through their own <Suspense>
 // boundaries instead of holding up every page behind the RPC/accounts/risk loads.
 // (Per the Next docs, a layout that awaits runtime data blocks navigation and keeps
-// loading.tsx from showing.) All helpers are per-request cached (lib/session), so the
+// loading.tsx from showing.) All helpers share one read per request (lib/session), so the
 // page below reuses the same user, account context and risk inputs.
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getUser()
@@ -50,9 +50,8 @@ async function AppSidebar({ userId, email }: { userId: string; email: string }) 
 }
 
 async function AppAlerts({ userId }: { userId: string }) {
-  const supabase = await getServerSupabase()
-  // Doesn't depend on accounts — start it now so it overlaps the account/risk loads.
-  const marketCapture = loadMarketCapture(supabase)
+  // Don't depend on accounts — started now so they overlap the account/risk loads.
+  const marketCapture = getMarketCapture()
   const calendarP = getMarketCalendar()
   const signalP = getTodaySignals()
   const backup = getBackupStatus(userId)
