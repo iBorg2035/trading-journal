@@ -1,54 +1,10 @@
 // Could the journal be rebuilt from nothing? This sets up an empty Supabase project the way
 // SETUP.md says, then puts a backup file into it.
-//
-// The database is a real Postgres 17, like the live one (PGlite 0.3; later versions of it
-// run a newer Postgres). Supabase's own parts are simple stand-ins: sign-in, storage, the
-// scheduler. All the data is made up.
-import { readFileSync, readdirSync } from 'node:fs'
-import path from 'node:path'
+// All the data is made up.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { PGlite } from '@electric-sql/pglite'
-import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp'
+import type { PGlite } from '@electric-sql/pglite'
 import { backupFile } from '@/supabase/functions/weekly-backup/backup'
-
-const SUPABASE = `
-  create role anon; create role authenticated; create role service_role bypassrls;
-  create schema extensions; create schema auth; create schema storage; create schema cron; create schema net;
-  create extension "uuid-ossp" with schema extensions;
-  set search_path = public, extensions;
-  grant usage on schema public, auth, storage to anon, authenticated, service_role;
-  alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-  create table auth.users (id uuid primary key default gen_random_uuid());
-  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-  create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-  create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
-  create function storage.foldername(name text) returns text[] language sql as $$ select trim_array(string_to_array(name, '/'), 1) $$;
-  create table cron.job (jobid bigint generated always as identity, jobname text unique, schedule text, command text);
-  create function cron.schedule(text, text, text) returns bigint language sql as $$ insert into cron.job (jobname, schedule, command) values ($1, $2, $3) returning jobid $$;
-  create function cron.unschedule(bigint) returns boolean language sql as $$ delete from cron.job where jobid = $1 returning true $$;
-  create function cron.unschedule(text) returns boolean language sql as $$ delete from cron.job where jobname = $1 returning true $$;
-  create function net.http_post(url text, headers jsonb, body jsonb, timeout_milliseconds integer) returns bigint language sql as $$ select 1::bigint $$;
-`
-
-// The setup files, with the new project's ref and key filled in by the command in SETUP.md.
-const FOLDER = path.join(__dirname, '../../supabase/migrations')
-const NEW_REF = 'newprojectref0000000'
-const files = readdirSync(FOLDER).filter(f => f.endsWith('.sql')).sort().map(name => ({
-  name,
-  sql: readFileSync(path.join(FOLDER, name), 'utf8')
-    .replaceAll('wdtcsoowgqpuirazapvw', NEW_REF)
-    .replaceAll('__PUBLISHABLE_KEY__', 'sb_publishable_made_up')
-    .replace(/create extension if not exists pg_(net|cron)[^;]*;/gi, ''), // the stand-ins above
-}))
-
-async function emptyProject() {
-  const db = new PGlite({ extensions: { uuid_ossp } })
-  await db.exec(SUPABASE)
-  return db
-}
-
-const signIn = async (db: PGlite) =>
-  (await db.query<{ id: string }>('insert into auth.users default values returning id')).rows[0].id
+import { emptyProject, files, NEW_REF, signIn } from './project'
 
 // One person's journal, with the kinds of value that are easy to damage on the way.
 const journalOf = (me: string) => `

@@ -43,8 +43,9 @@ export function scopeToAccount<Q extends { eq: (col: string, val: string) => Q }
 // (~100 ms on average, seconds under load) that almost never had work to do. Now the
 // accounts are read first, and the function runs (followed by a fresh read) only when
 // one of them has a change that's due.
-export async function accountContext(supabase: SupabaseClient, userId: string) {
-  let accounts = await loadAccounts(supabase, userId)
+// `loaded`: the accounts, when the caller has just read them.
+export async function accountContext(supabase: SupabaseClient, userId: string, loaded?: Account[]) {
+  let accounts = loaded ?? await loadAccounts(supabase, userId)
   if (hasDueSettings(accounts, serverCurrentTradingDate())) {
     await supabase.rpc('apply_due_account_settings')
     accounts = await loadAccounts(supabase, userId)
