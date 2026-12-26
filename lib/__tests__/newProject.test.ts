@@ -67,6 +67,10 @@ second line$note$),
   insert into journal_rules (journal_entry_id, rule_id, followed) values ('d0000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000001', true);
   insert into journal_screenshots (user_id, trade_id, date, storage_path, filename) values ('${me}', 'b0000000-0000-4000-8000-000000000001', '2030-01-07', '${me}/chart.png', 'chart.png');
   insert into notebook_entries (user_id, note) values ('${me}', 'A note');
+  insert into reports (user_id, slug, topic, title, summary, body, tested_on) values ('${me}', 'a-report', 'Setups', 'A report', 'The answer', $body$## Head
+| a | b |
+|---|---|
+| 1 | "2" |$body$, '2030-01-07');
   insert into trading_plan (user_id, plan_text, blocked_sessions, entry_start, entry_end) values ('${me}', 'The plan', '{asia,ny_pm}', '05:00', '11:00');
 `
 
@@ -107,7 +111,7 @@ describe('rebuilding the journal in a new Supabase project', () => {
     const me = await signIn(old)
     await old.exec(journalOf(me))
     const { sql, counts } = (await old.query<{ b: { sql: string; counts: Record<string, number> } }>('select public.journal_backup($1) b', [me])).rows[0].b
-    expect(counts).toMatchObject({ accounts: 2, trades: 2, payouts: 1, journal_entries: 1, journal_rules: 1, settings_history: 1, notebook_entries: 1 })
+    expect(counts).toMatchObject({ accounts: 2, trades: 2, payouts: 1, journal_entries: 1, journal_rules: 1, settings_history: 1, notebook_entries: 1, reports: 1 })
     const tables = Object.keys(counts), before = await rowsOf(old, tables, me)
 
     const newMe = await signIn(fresh)
@@ -121,6 +125,14 @@ describe('rebuilding the journal in a new Supabase project', () => {
       return (await tx.query<{ n: number }>('select count(*)::int n from trades')).rows[0].n
     })
     expect([await seenBy(newMe), await seenBy(await signIn(fresh))]).toEqual([2, 0])
+
+    // Reports: only their owner sees them, and the site can't change them.
+    const reportsFor = (who: string, sql: string) => fresh.transaction(async tx => {
+      await tx.exec(`set local role authenticated; set local request.jwt.claim.sub = '${who}'`)
+      return (await tx.query(sql)).rows.length
+    })
+    expect([await reportsFor(newMe, 'select 1 from reports'), await reportsFor(await signIn(fresh), 'select 1 from reports')]).toEqual([1, 0])
+    await expect(reportsFor(newMe, `update reports set body = 'x'`)).rejects.toThrow(/permission denied/)
 
     // Lose some of it later on, and the same file puts it back.
     await fresh.exec(`delete from accounts where name = 'Sample evaluation'; delete from trades where time is null; delete from journal_entries`)
