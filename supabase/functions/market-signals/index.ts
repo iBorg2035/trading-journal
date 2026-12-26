@@ -5,20 +5,20 @@
 // Yahoo (10 minutes behind) and the days before from market_days, then decides every
 // setup that can be decided by now and hasn't been. A decision (fired or not) is saved
 // once to market_signals: the web banner, Calendar badges and Stats read that. When
-// one fires, everyone who turned signal emails on in Settings (signal_alert_prefs) gets
-// one email per run listing every signal they haven't had yet today, with a calendar
-// invite for the day's single "MNQ signals" event, which each later email updates
-// (signal_alert_sends records which signals each person has had).
+// one fires, whoever turned signal emails on in Settings (signal_alert_prefs: only the
+// owner can) gets one email per run listing every signal they haven't had yet today, with
+// a calendar invite for the day's single "MNQ signals" event, which each later email
+// updates (signal_alert_sends records which signals each person has had).
 //
 // The day's trade levels (./planEmail.ts, the Dashboard's trade plan) go to the same people
 // once a day, in the first email from 9:45 ET that has the 9:30 open, above any signals.
 //
-// Other ways in:
+// Other ways in, both for the journal's owner only (market prices are theirs alone):
 //   POST {"date":"YYYY-MM-DD"} - recompute a past day from stored bars as of 11:00 ET;
 //                                returns every setup's result and the trade levels as of
 //                                9:45, writes and sends nothing.
-//   POST {"test":true}         - signed-in users only (Settings' "Send a test email"):
-//                                emails the caller the last day's signals. Once per 2 minutes.
+//   POST {"test":true}         - Settings' "Send a test email": emails them the last day's
+//                                signals. Once per 2 minutes.
 //
 // Email goes out through AgentMail. Secrets (Edge Functions -> Secrets):
 //   AGENTMAIL_API_KEY  (am_...)
@@ -166,12 +166,19 @@ Deno.serve(async (req: Request) => {
   try { body = await req.json() } catch { /* cron sends {} */ }
   const now = new Date()
 
-  // ---- Test email: signed-in user, to themselves ----
-  if (body.test) {
+  // The schedule asks for neither of these.
+  let user: { id: string; email?: string } | null = null
+  if (body.test || body.date !== undefined) {
     const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? ''
-    const { data: auth } = await supabase.auth.getUser(token)
-    const user = auth?.user
-    if (!user?.email) return json({ error: 'sign in to send a test' }, 401)
+    const [{ data: auth }, { data: own }] = await Promise.all([supabase.auth.getUser(token), supabase.from('app_owner').select('owner_id').maybeSingle()])
+    user = auth?.user ?? null
+    if (!user) return json({ error: 'sign in first' }, 401)
+    if (user.id !== own?.owner_id) return json({ error: 'only for the owner of this journal' }, 403)
+  }
+
+  // ---- Test email: the owner, to themselves ----
+  if (body.test) {
+    if (!user?.email) return json({ error: 'your account has no email address' }, 400)
     const { data: recent } = await supabase.from('market_signal_runs').select('ran_at')
       .eq('status', 'test').eq('detail', `test to ${user.id}`).gte('ran_at', new Date(now.getTime() - 2 * 60_000).toISOString()).limit(1)
     if (recent?.length) return json({ error: 'a test was sent less than 2 minutes ago' }, 429)

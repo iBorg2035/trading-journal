@@ -8,6 +8,7 @@ const opts: LeakOptions = {
   limits: { a1: { daily_loss_limit: 600, max_contracts: 2 } },
   blockedSessions: ['asia'],
   maxLossesInRow: 2,
+  maxRisk: 250,
 }
 
 // One trading day on a1 (Dec 8):
@@ -76,6 +77,13 @@ describe('leakReport', () => {
 })
 
 describe('leakReport with Trading Plan settings', () => {
+  it('claims nothing about a plan that isn’t there', () => {
+    const r = leakReport(day.map(x => ({ ...x, stop: { hit: true, exact: true } })), { ...opts, maxRisk: null, maxLossesInRow: null })
+    expect(r.leaks.find(l => l.key === 'big_loss')).toBeUndefined()
+    expect(r.whatIf.find(x => x.key === 'cap')).toBeUndefined()
+    expect(r.leaks.find(l => l.key === 'loss_streak')).toMatchObject({ count: 2, note: 'Trading on after a losing streak' })
+  })
+
   it('uses the plan max loss, wait after a loss and entry window', () => {
     const r = leakReport(day, { ...opts, maxRisk: 350, reentryMinutes: 5, entryWindow: { start: '05:00', end: '11:00' } })
     const leak = (k: string) => r.leaks.find(l => l.key === k)

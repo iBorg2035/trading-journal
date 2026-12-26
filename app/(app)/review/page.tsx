@@ -1,12 +1,12 @@
 import { Suspense, type ComponentProps } from 'react'
-import { getServerSupabase, getUser, getAccountContext, getRuleCheck } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getRuleCheck, getOwner } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import { tradingDate, shiftDateISO } from '@/lib/risk'
 import ReviewClient from './ReviewClient'
 import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
-import { leakReport, leakTrend, MAX_RISK_PER_TRADE, type LeakOptions, type LeakTrade } from '@/lib/leaks'
+import { leakReport, leakTrend, type LeakOptions, type LeakTrade } from '@/lib/leaks'
 import { checkStops, type StopCheckTrade } from '@/lib/stopCheck'
 import MoneyLeaks from '@/components/MoneyLeaks'
 
@@ -84,7 +84,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     limits: ruleCheck.limits,
     blockedSessions: ruleCheck.rules?.blocked_sessions ?? [],
     maxLossesInRow: ruleCheck.rules?.max_losses_in_row ?? null,
-    maxRisk: ruleCheck.rules?.max_loss_per_trade ?? undefined,
+    maxRisk: ruleCheck.rules?.max_loss_per_trade,
     reentryMinutes: ruleCheck.rules?.reentry_minutes ?? undefined,
     entryWindow: ruleCheck.rules?.entry_start && ruleCheck.rules.entry_end
       ? { start: ruleCheck.rules.entry_start, end: ruleCheck.rules.entry_end } : null,
@@ -121,10 +121,10 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
 type MonthTrade = LeakTrade & StopCheckTrade
 
 // "Where the money went" with its stop line checked against the saved prices (left out
-// when that lookup isn't available).
+// when that lookup isn't available, and for everyone but the owner, whose prices they are).
 async function CheckedLeaks({ trades, options, ...rest }:
   Omit<ComponentProps<typeof MoneyLeaks>, 'report'> & { trades: MonthTrade[]; options: LeakOptions }) {
-  const stops = await checkStops(await getServerSupabase(), trades, options.maxRisk ?? MAX_RISK_PER_TRADE)
+  const stops = options.maxRisk != null && await getOwner() ? await checkStops(await getServerSupabase(), trades, options.maxRisk) : null
   const checked = stops ? trades.map((t, i) => ({ ...t, stop: stops[i] })) : trades
   return <MoneyLeaks {...rest} report={leakReport(checked, options)} />
 }

@@ -9,6 +9,12 @@ import { createClient } from './supabase/client'
 // Links last 24 h (day traders keep the tab open all session; 1 h links broke
 // thumbnails mid-day) and are handed out again for 12 h, so each has 12 h+ left.
 
+// Why a picture couldn't be uploaded. Someone who has used up their space (picture_room, in the
+// sign-ups migration) is refused in words that would mean nothing to them.
+export const uploadProblem = (message: string) => /row-level security/i.test(message)
+  ? 'Your space for screenshots is full (100 MB). Delete some first.'
+  : 'Upload failed, please try again'
+
 type Entry = { at: number; url: Promise<string | null>; value?: string | null }
 
 // `failed`: a link that just failed to load (expired, say) — sign the file again,

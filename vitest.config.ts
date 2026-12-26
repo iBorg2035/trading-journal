@@ -7,7 +7,14 @@ import path from 'node:path'
 process.env.TZ = 'America/New_York'
 
 export default defineConfig({
-  resolve: { alias: { '@': path.resolve(__dirname) } },
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname),
+      // What the online functions import under Deno's names (functions.test.ts runs them here).
+      'npm:@supabase/supabase-js@2': '@supabase/supabase-js',
+      'jsr:@supabase/functions-js/edge-runtime.d.ts': 'node:util', // only types
+    },
+  },
   test: {
     environment: 'node',
     include: ['**/*.test.ts'],

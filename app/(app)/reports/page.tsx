@@ -1,12 +1,13 @@
 import Link from 'next/link'
 import Header from '@/components/Header'
-import { getServerSupabase, getUser } from '@/lib/session'
+import { getServerSupabase, getUser, ownerPage } from '@/lib/session'
 import { byTopic, reportDay, reportsTableMissing, type ReportListItem } from '@/lib/reports'
 
 const muted = { color: 'var(--text-muted)' }
 
 // Every saved report, the answer first. The text is private to the signed-in user.
 export default async function ReportsPage() {
+  await ownerPage()
   const supabase = await getServerSupabase()
   const user = await getUser()
   const { data, error } = await supabase.from('reports').select('slug, topic, title, summary, tested_on')

@@ -9,7 +9,8 @@ const flat = (from: number, to: number): Bar[] => Array.from({ length: (to - fro
 const dayBars = (day: string) => { const b = flat(at(day, 18) - 86400, at(day, 16)); b[b.length - 100] = [b[b.length - 100][0], 1000, 1050, 950, 1000, 1]; return b }
 
 const state = vi.hoisted(() => ({
-  user: true, dbError: null as string | null, stored: [] as { trading_day: string; bars: unknown }[], feed: (() => []) as (from: number, to: number) => unknown[],
+  user: 'owner' as string | null, dbError: null as string | null, stored: [] as { trading_day: string; bars: unknown }[], feed: (() => []) as (from: number, to: number) => unknown[],
+  asked: 0, ownerError: false, // "is this the owner?": how often that was asked, and whether it fails
   reads: [] as number[], // how many stored days each database read brought back
   kept: new Map<string, { at: number; json: string }>(), work: [] as Promise<unknown>[],
 }))
@@ -23,10 +24,15 @@ vi.mock('next/cache', () => ({
     return JSON.parse(had.json)
   },
 }))
-vi.mock('@/lib/supabase/sessionUser', () => ({ sessionUser: async () => (state.user ? { id: 'u', email: null } : null) }))
+vi.mock('@/lib/supabase/sessionUser', () => ({ sessionUser: async () => (state.user ? { id: state.user, email: null } : null) }))
 vi.mock('@/lib/yahooBars', () => ({ yahooBars: async (from: number, to: number) => state.feed(from, to) }))
 vi.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({
+    rpc: async (name: string) => {
+      if (name !== 'is_owner') throw new Error(`unexpected ${name}`)
+      state.asked++
+      return state.ownerError ? { data: null, error: { message: 'timeout' } } : { data: state.user === 'owner', error: null }
+    },
     from: (table: string) => {
       if (table !== 'market_days') throw new Error(`the card asks every minute: it must not read ${table}`)
       let after = '', before = '', newestFirst = true
@@ -60,14 +66,33 @@ describe('/api/market/trade-plan', { timeout: 30_000 }, () => {
     vi.setSystemTime(etToUtc(DAY, 9, 45))
     const days: string[] = []
     for (let d = DAY; days.length < 45;) { d = prevTradingDay(d); days.push(d) }
-    Object.assign(state, { user: true, dbError: null, reads: [], kept: new Map(), work: [], stored: days.map(d => ({ trading_day: d, bars: dayBars(d) })) })
+    Object.assign(state, { user: 'owner', asked: 0, ownerError: false, dbError: null, reads: [], kept: new Map(), work: [], stored: days.map(d => ({ trading_day: d, bars: dayBars(d) })) })
     state.feed = (from, to) => flat(from, to).filter(b => b[0] < Date.now() / 1000 - 600)
   })
   afterEach(() => { vi.useRealTimers() })
 
   it('refuses signed-out requests', async () => {
-    state.user = false
+    state.user = null
     expect((await get()).status).toBe(401)
+  })
+  it('is only for the owner, even once the owner’s plan is ready to hand out', async () => {
+    await get()
+    await get()
+    expect(state.asked).toBe(1) // not every minute
+    const kept = [...state.kept.values()].map(k => k.json)
+    Object.assign(state, { user: 'guest', reads: [] })
+    const nothing = async (status: number) => {
+      const r = await get()
+      expect(r.status).toBe(status)
+      expect(Object.keys(r.body)).toEqual(['error'])
+    }
+    await nothing(403) // on the server that just answered the owner
+    newServer()
+    await nothing(403)
+    state.ownerError = true
+    await nothing(503)
+    expect(state.reads).toEqual([])
+    expect([...state.kept.values()].map(k => k.json)).toEqual(kept)
   })
   it('gives today’s plan from 41 stored days, loaded once', async () => {
     const { status, body } = await get()

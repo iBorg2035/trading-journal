@@ -3,14 +3,15 @@ import { NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { sessionUser } from '@/lib/supabase/sessionUser'
+import { ownerOnly } from '@/lib/owner'
 import { yahooBars } from '@/lib/yahooBars'
 import { isTradingDay, nextTradingDay, planView, prevTradingDay, type Bar } from '@/lib/tradePlan'
 import { addDay, historyOf, LOAD_DAYS, type DayBars, type History } from '@/lib/planHistory'
 import { addDays, etDate, etMinutes, etToUtc } from '@/supabase/functions/market-signals/signal'
 
 // The Dashboard's trade plan (components/TradePlanPanel.tsx, lib/tradePlan.ts). Past days come from
-// market_days (saved each evening), today's bars from Yahoo, about 10 minutes behind. Signed-in
-// users only. If Yahoo fails the plan still comes back, without today's prices. The card asks again
+// market_days (saved each evening), today's bars from Yahoo, about 10 minutes behind. The
+// owner only. If Yahoo fails the plan still comes back, without today's prices. The card asks again
 // every minute, so nothing here is read from the database each time.
 const secs = (day: string, h: number, m = 0) => etToUtc(day, h, m).getTime() / 1000
 
@@ -39,9 +40,9 @@ async function savedDays(supabase: SupabaseClient, day: string): Promise<DayBars
 
 class NotSavedYet extends Error { constructor(readonly days: DayBars[]) { super('the last session isn’t saved yet') } }
 
-// The finished work, kept in Vercel's data cache: the past days are the same for every user and it
-// outlives this server, which goes to sleep after a few quiet minutes. After 12 hours the kept copy is still
-// used, and replaced in the background. Each deployment starts its own, in case the rules changed.
+// The finished work, kept in Vercel's data cache: it outlives this server, which goes to sleep
+// after a few quiet minutes. After 12 hours the kept copy is still used, and replaced in the
+// background. Each deployment starts its own, in case the rules changed.
 const kept = (supabase: SupabaseClient, day: string): Promise<History> => unstable_cache(async () => {
   const days = await savedDays(supabase, day)
   if (!hasLast(days, day)) throw new NotSavedYet(days) // so that it isn't kept
@@ -75,6 +76,8 @@ export async function GET() {
   const supabase = await createClient()
   const user = await sessionUser(supabase)
   if (!user) return NextResponse.json({ error: 'not signed in' }, { status: 401 })
+  const refused = await ownerOnly(supabase, user.id)
+  if (refused) return refused
 
   const nowD = new Date()
   const now = Math.floor(nowD.getTime() / 1000)

@@ -1,7 +1,8 @@
 import { cache } from 'react'
+import { redirect } from 'next/navigation'
 import { loadPlanRules, limitsFor, planRulesOf } from './planRules'
 import { calendarOf, loadMarketCalendarShared } from './marketCalendarLoad'
-import { loadTodaySignalsShared, toSignalRow } from './marketSignals'
+import { loadSignalDaysShared, loadTodaySignalsShared, toSignalRow } from './marketSignals'
 import { loadMarketCapture } from './marketCapture'
 import { createClient } from './supabase/server'
 import { sessionUser } from './supabase/sessionUser'
@@ -9,6 +10,7 @@ import { accountContext, isCombined } from './accounts'
 import { loadRiskInputs, riskInputsOf } from './riskInputs'
 import { backupStatusOf, loadBackupStatus } from './backups'
 import { loadOpenPage } from './openPage'
+import { readOwner } from './owner'
 
 // Per-request memoization for server components. (app)/layout and every page under
 // it each need the user and the account context; without cache() each navigation ran
@@ -28,6 +30,20 @@ export const getUser = cache(async () => sessionUser(await getServerSupabase()))
 // page. When it isn't available each helper reads its own part instead.
 const getOpenPage = cache(async () => loadOpenPage(await getServerSupabase()))
 
+// Is this the owner (lib/owner)? Null: couldn't tell. Links and cards are left out only on a
+// clear no; the pages and routes behind them ask for a clear yes.
+export const getOwner = cache(async (): Promise<boolean | null> => {
+  const page = await getOpenPage()
+  return page?.owner ?? readOwner(await getServerSupabase())
+})
+
+// The first line of a page that's only the owner's. Everyone else goes to their Dashboard.
+export async function ownerPage(): Promise<void> {
+  const owner = await getOwner()
+  if (owner === null) throw new Error('Couldn’t tell whose journal this is') // "try again", not sent away
+  if (!owner) redirect('/dashboard')
+}
+
 // Rules the journal checks (Trading Plan) — the sidebar's session clock and every
 // page that flags rule breaks read them.
 export const getPlanRules = cache(async (userId: string) => {
@@ -43,14 +59,19 @@ export const getMarketCalendar = cache(async () => {
 })
 
 // Today's market signals (every setup the morning check decided) for the banner,
-// Stats and Settings.
+// Stats and Settings. Only the owner has any, here and below.
 export const getTodaySignals = cache(async () => {
   const page = await getOpenPage()
-  return page ? page.signals.map(toSignalRow) : loadTodaySignalsShared(await getServerSupabase())
+  if (page) return page.signals.map(toSignalRow)
+  return await getOwner() ? loadTodaySignalsShared(await getServerSupabase()) : []
 })
+
+// The days each signal fired, for the Calendar's badges.
+export const getSignalDays = cache(async () => (await getOwner() ? loadSignalDaysShared(await getServerSupabase()) : {}))
 
 // How the evening price capture is doing, for the layout's banner.
 export const getMarketCapture = cache(async () => {
+  if (!await getOwner()) return null
   const page = await getOpenPage()
   return page ? page.capture : loadMarketCapture(await getServerSupabase())
 })

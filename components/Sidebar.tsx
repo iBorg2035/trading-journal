@@ -12,7 +12,8 @@ import SessionClock from './SessionClock'
 import HoverPrefetchLink from './HoverPrefetchLink'
 import { setAccountView } from '@/lib/accountCookie'
 
-const nav = [
+// owner: pages only the journal's owner has (lib/owner).
+const nav: { href: string; label: string; icon: typeof Menu; owner?: boolean }[] = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/calendar', label: 'Calendar', icon: Calendar },
   { href: '/trades', label: 'Trades', icon: BarChart2 },
@@ -22,12 +23,12 @@ const nav = [
   { href: '/business', label: 'Business', icon: Briefcase },
   { href: '/plan', label: 'Trading Plan', icon: ListChecks },
   { href: '/portfolio', label: 'Portfolio', icon: PieChart },
-  { href: '/replay', label: 'Replay', icon: Play },
+  { href: '/replay', label: 'Replay', icon: Play, owner: true },
   { href: '/backtest', label: 'Backtest', icon: FlaskConical },
   { href: '/edges', label: 'Edges', icon: Activity },
   { href: '/ict', label: 'ICT', icon: GraduationCap },
-  { href: '/stats', label: 'Stats', icon: Percent },
-  { href: '/reports', label: 'Reports', icon: FileText },
+  { href: '/stats', label: 'Stats', icon: Percent, owner: true },
+  { href: '/reports', label: 'Reports', icon: FileText, owner: true },
   { href: '/review', label: 'Review', icon: ClipboardCheck },
   { href: '/journal', label: 'Journal', icon: BookOpen },
   { href: '/settings', label: 'Settings', icon: Settings },
@@ -43,8 +44,9 @@ const option = (a: SidebarAccount) => (
   </option>
 )
 
-export default function Sidebar({ email, accounts, selection, blockedSessions = [] }: {
+export default function Sidebar({ email, accounts, selection, owner, blockedSessions = [] }: {
   email: string; accounts: SidebarAccount[]; selection: string
+  owner: boolean
   blockedSessions?: string[] // Trading Plan: sessions you don't trade (the clock turns red)
 }) {
   const pathname = usePathname()
@@ -134,7 +136,7 @@ export default function Sidebar({ email, accounts, selection, blockedSessions = 
 
       {/* Nav */}
       <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-0.5">
-        {nav.map(({ href, label, icon: Icon }) => {
+        {nav.filter(n => owner || !n.owner).map(({ href, label, icon: Icon }) => {
           const active = pathname === href || pathname.startsWith(href + '/')
           return (
             // Prefetched on hover/focus only — not all 16 routes on every page load.

@@ -29,6 +29,13 @@ export async function proxy(request: NextRequest) {
 
   const isAuthRoute = request.nextUrl.pathname.startsWith('/login') || request.nextUrl.pathname.startsWith('/auth')
 
+  // Supabase sends people to the site's front page when it doesn't recognise the address they
+  // should come back to (Redirect URLs). Finish signing them in from there as well.
+  const q = request.nextUrl.searchParams
+  if (!user && ['/', '/login'].includes(request.nextUrl.pathname) && (q.has('code') || q.has('error_description'))) {
+    return NextResponse.redirect(new URL(`/auth/callback?${q}`, request.url))
+  }
+
   if (!user && !isAuthRoute) {
     return NextResponse.redirect(new URL('/login', request.url))
   }

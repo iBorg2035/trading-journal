@@ -1,4 +1,4 @@
-import { getServerSupabase, getUser } from '@/lib/session'
+import { getServerSupabase, getUser, getOwner } from '@/lib/session'
 import Header from '@/components/Header'
 import BacktestClient from './BacktestClient'
 import { fetchAll } from '@/lib/supabase/fetchAll'
@@ -58,7 +58,7 @@ export default async function BacktestPage() {
             Could not load your backtest trades: {loadError}. Your data is very likely still there — this usually means a database migration hasn&apos;t been run yet. Check the Supabase SQL Editor for <code>supabase/migrations/20260712010000_backtest_soft_delete.sql</code>.
           </div>
         )}
-        <BacktestClient backtests={backtests ?? []} recentlyDeleted={recentlyDeleted ?? []} />
+        <BacktestClient backtests={backtests ?? []} recentlyDeleted={recentlyDeleted ?? []} canReplay={await getOwner() !== false} />
       </div>
     </>
   )

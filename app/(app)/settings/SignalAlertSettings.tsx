@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Radio } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { functionError } from '@/lib/functionError'
 import type { SetupStatus } from '@/lib/marketSignals'
 import { setupLabel } from '@/supabase/functions/market-signals/setups'
 
@@ -40,13 +41,7 @@ export default function SignalAlertSettings({ userId, email, initialOn, ready, s
     const { data, error } = await supabase.functions.invoke('market-signals', { body: { test: true } })
     setBusy(false)
     if (error) {
-      // The function answers errors as {"error": "..."}; show that rather than the generic status text.
-      let text = error.message
-      try {
-        const body = await (error as { context?: Response }).context?.json()
-        if (body?.error) text = body.error
-      } catch { /* keep the generic message */ }
-      setMsg({ ok: false, text: `Test not sent: ${text}` })
+      setMsg({ ok: false, text: `Test not sent: ${await functionError(error)}` })
       return
     }
     setMsg({ ok: true, text: `Test sent to ${data?.to ?? email}. It should arrive within a minute, with a calendar invite attached.` })

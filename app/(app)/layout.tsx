@@ -10,7 +10,7 @@ import StaleJournalAlert from '@/components/StaleJournalAlert'
 import InactiveAccountAlert from '@/components/InactiveAccountAlert'
 import BackupAlert from '@/components/BackupAlert'
 import { isCombined } from '@/lib/accounts'
-import { getUser, getAccountContext, getRiskInputs, getPlanRules, getMarketCalendar, getTodaySignals, getBackupStatus, getMarketCapture } from '@/lib/session'
+import { getUser, getAccountContext, getRiskInputs, getPlanRules, getMarketCalendar, getTodaySignals, getBackupStatus, getMarketCapture, getOwner } from '@/lib/session'
 
 // Only the auth check is awaited here, so the redirect stays a real HTTP redirect and
 // the shell (sidebar frame + loading.tsx placeholder) is sent right after it. The
@@ -40,9 +40,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 }
 
 async function AppSidebar({ userId, email }: { userId: string; email: string }) {
-  const [{ accounts, selection }, plan] = await Promise.all([getAccountContext(userId), getPlanRules(userId)])
+  const [{ accounts, selection }, plan, owner] = await Promise.all([getAccountContext(userId), getPlanRules(userId), getOwner()])
   return (
-    <Sidebar email={email}
+    <Sidebar email={email} owner={owner !== false}
       accounts={accounts.map(a => ({ id: a.id, name: a.name, kind: a.kind, status: a.status }))}
       selection={selection}
       blockedSessions={plan.rules?.blocked_sessions ?? []} />

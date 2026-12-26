@@ -1,4 +1,4 @@
-import { getServerSupabase, getUser, getAccountContext, getRuleCheck } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getRuleCheck, getOwner } from '@/lib/session'
 import { accountMatch, isCombined } from '@/lib/accounts'
 import Header from '@/components/Header'
 import { parseRuleFilter } from '@/lib/planRules'
@@ -9,7 +9,7 @@ import { fetchAll } from '@/lib/supabase/fetchAll'
 export default async function TradesPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; rule?: string }> }) {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const [{ accounts, selection }, ruleCheck] = await Promise.all([getAccountContext(user!.id), getRuleCheck(user!.id)])
+  const [{ accounts, selection }, ruleCheck, owner] = await Promise.all([getAccountContext(user!.id), getRuleCheck(user!.id), getOwner()])
   const params = await searchParams
   const initialRule = parseRuleFilter(params.rule)
 
@@ -34,7 +34,7 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
             or the stale date filter sticks while the URL says otherwise. */}
         <TradesClient key={`${params.from ?? ''}|${params.to ?? ''}|${initialRule}`} trades={statsRows(trades ?? [], selection)} initialFrom={params.from ?? ''} initialTo={params.to ?? ''}
           accountNames={isCombined(selection) && accounts.length > 1 ? Object.fromEntries(accounts.map(a => [a.id, a.name])) : undefined}
-          ruleCheck={ruleCheck} initialRule={initialRule} />
+          ruleCheck={ruleCheck} initialRule={initialRule} canReplay={owner !== false} />
       </div>
     </>
   )
