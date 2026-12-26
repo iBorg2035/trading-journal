@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   checkRules, summarizeBreaks, parsePlanRules, limitsFor, describeRules, hasPlanRules, isMissingPlanRuleColumns,
-  parseRuleFilter, matchesRuleFilter, inEntryWindow, type PlanRules,
+  parseRuleFilter, matchesRuleFilter, inEntryWindow, maxLossOn, type PlanRules,
 } from '@/lib/planRules'
 import { collapseCopies } from '@/lib/copies'
 
@@ -11,6 +11,19 @@ const tr = (id: string, time: string, exit_time: string, net_pnl: number, extra:
 const rules = (r: Partial<PlanRules>): PlanRules => ({ blocked_sessions: [], max_trades_per_day: null, max_losses_in_row: null, rules_from: null, max_loss_per_trade: null, reentry_minutes: null, entry_start: null, entry_end: null, ...r })
 const noLimits = limitsFor([{ id: 'A', daily_loss_limit: null, max_contracts: null }])
 const keys = (m: Map<T, { key: string }[]>, t: T) => (m.get(t) ?? []).map(b => b.key)
+
+describe('maxLossOn', () => {
+  it("is the plan's max loss from the day the rules start", () => {
+    const r = rules({ max_loss_per_trade: 185, rules_from: '2026-12-02' })
+    expect(['2026-12-01', '2026-12-02', '2026-12-28'].map(d => maxLossOn(r, d))).toEqual([null, 185, 185])
+    expect(maxLossOn(rules({ max_loss_per_trade: 185 }), '2020-01-02')).toBe(185) // no start day: always
+  })
+
+  it('is null without a plan or without that rule', () => {
+    expect(maxLossOn(null, '2026-12-28')).toBeNull()
+    expect(maxLossOn(rules({}), '2026-12-28')).toBeNull()
+  })
+})
 
 describe('checkRules', () => {
   it('flags sessions you do not trade, from rules_from on', () => {

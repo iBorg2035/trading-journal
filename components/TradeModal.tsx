@@ -9,6 +9,8 @@ import { RATING_HINTS, RATING_MIGRATION } from '@/lib/rating'
 import { X, Trash2, AlertTriangle, Upload, Image as ImageIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { computePositionSize, localISO, FUTURES_POINT_VALUES, tradingDate, currentTradingDate } from '@/lib/risk'
+import { loadPlanRules, maxLossOn, type PlanRules } from '@/lib/planRules'
+import { usd } from '@/lib/format'
 import { isOpenTrade, type AssetType, type OptionType, type Side, type Emotion, type TradeFormData, type Trade, type Account, type JournalScreenshot } from '@/lib/types'
 
 const MAX_SHOT_BYTES = 10 * 1024 * 1024 // mirror of the storage bucket limit
@@ -196,6 +198,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
   // Today's trading-day trades across ALL accounts; the daily-limit math below
   // filters to the account chosen in the form.
   const [todaysTrades, setTodaysTrades] = useState<{ id: string; net_pnl: number | null; account_id: string | null }[]>([])
+  const [planRules, setPlanRules] = useState<PlanRules | null>(null) // the size suggestion respects its max loss
   const [riskDataFailed, setRiskDataFailed] = useState(false)
   // Remember a manually entered futures point value so brushing the asset-type tabs
   // doesn't silently reset it to 1 (which corrupts P&L by orders of magnitude).
@@ -217,18 +220,20 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
       const todayCal = localISO(now)
       const yesterdayCal = localISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
       const tradingToday = currentTradingDate(now)
-      const [{ data: acct, error: acctErr }, { data: todays, error: todaysErr }, { data: vocab }, { data: checkItems }] = await Promise.all([
+      const [{ data: acct, error: acctErr }, { data: todays, error: todaysErr }, { data: vocab }, { data: checkItems }, plan] = await Promise.all([
         supabase.from('accounts').select('*').eq('user_id', user.id).order('sort_order'),
         supabase.from('trades').select('id, date, time, net_pnl, account_id').eq('user_id', user.id).in('date', [yesterdayCal, todayCal]),
         // Recent tag/strategy vocabulary — anything used on a saved trade becomes a
         // suggestion, so the taxonomy stays consistent without a separate list to manage.
         supabase.from('trades').select('setup_tags, strategy').eq('user_id', user.id).order('date', { ascending: false }).limit(1000),
         supabase.from('pretrade_checks').select('id, name').eq('user_id', user.id).order('sort_order'),
+        loadPlanRules(supabase, user.id),
       ])
       if (!active) return
       // A failed fetch silently disables the circuit breaker + position sizer —
       // surface it instead of letting the trader believe there's nothing to warn about.
-      if (acctErr || todaysErr) setRiskDataFailed(true)
+      if (acctErr || todaysErr || plan.error) setRiskDataFailed(true)
+      setPlanRules(plan.rules)
       if (acct) {
         setAccounts(acct)
         // One active account: preselect it. Several: leave it blank so the account is
@@ -394,12 +399,13 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
   const previewValid = !positionOpen && Number.isFinite(parseFloat(form.entry_price)) && Number.isFinite(parseFloat(form.exit_price))
 
   // Position sizing off the configured risk profile (sized on starting balance,
-  // standard for prop accounts where you don't compound an eval).
+  // standard for prop accounts where you don't compound an eval), and never for more
+  // than the Trading Plan's max loss per trade.
   const account = accounts.find(a => a.id === form.account_id) ?? null
   const todayPnlPrior = todaysTrades.filter(r => r.account_id === form.account_id).reduce((s, r) => s + (r.net_pnl ?? 0), 0)
-  const posSize = account
+  const posSize = account && !riskDataFailed
     ? computePositionSize(
-        { balance: account.starting_balance, riskPct: account.risk_per_trade_pct },
+        { balance: account.starting_balance, riskPct: account.risk_per_trade_pct, maxLoss: maxLossOn(planRules, tradingDate(form.date, form.time || null)) },
         parseFloat(form.entry_price), parseFloat(form.stop_loss), parseFloat(form.point_value) || 1,
         account.max_contracts, account.risk_per_trade_pct,
       )
@@ -882,18 +888,21 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
               <div className="px-4 py-3 rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                    Suggested size — risk {account?.risk_per_trade_pct}% (${posSize.riskDollars.toFixed(0)}), stop {posSize.stopPoints} pts
+                    Suggested size — up to {usd(posSize.riskDollars)} a trade, stop {posSize.stopPoints} pts
                   </span>
                   <span className="font-semibold" style={{ color: 'var(--text)' }}>
                     {posSize.contracts} {posSize.contracts === 1 ? 'contract' : 'contracts'}
                   </span>
                 </div>
+                {posSize.contracts > 0 && (
+                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{usd(posSize.atRisk)} at risk before fees</p>
+                )}
                 {posSize.cappedByMax && (
                   <p className="text-xs mt-1" style={{ color: '#facc15' }}>Capped at your max of {account?.max_contracts} (risk allows {posSize.uncappedContracts}).</p>
                 )}
                 {posSize.contracts === 0 && !posSize.cappedByMax && (
                   <p className="text-xs mt-1" style={{ color: '#facc15' }}>
-                    Stop is too wide for your {account?.risk_per_trade_pct}% risk budget — 0 contracts fit (risk per contract is ${posSize.riskPerContract.toFixed(2)} against ${posSize.riskDollars.toFixed(0)} available). Tighten the stop or raise your risk %.
+                    Stop is too wide: 1 contract would risk {usd(posSize.riskPerContract)}, over your {usd(posSize.riskDollars)} limit.
                   </p>
                 )}
                 {(() => {
@@ -905,8 +914,8 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
                   if (maxC !== null && qty > maxC) {
                     return <p className="text-xs mt-1 font-semibold" style={{ color: 'var(--red)' }}>Logged {qty} contracts — over your hard max of {maxC}.</p>
                   }
-                  if (qty > posSize.contracts) {
-                    return <p className="text-xs mt-1" style={{ color: '#facc15' }}>Logged {qty} vs plan {posSize.contracts} — oversized for your {account?.risk_per_trade_pct}% risk.</p>
+                  if (posSize.contracts > 0 && qty > posSize.contracts) { // at 0 the line above says it
+                    return <p className="text-xs mt-1" style={{ color: '#facc15' }}>Logged {qty}, which risks {usd(qty * posSize.riskPerContract)} — over your {usd(posSize.riskDollars)} limit.</p>
                   }
                   return null
                 })()}

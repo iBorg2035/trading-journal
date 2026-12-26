@@ -69,8 +69,14 @@ export function marketClock(now: Date, blocked: readonly string[] = []): ClockSt
 
   const at = wall(date, hhmm)
   const year = Number(date.slice(0, 4))
-  const holiday = [...closures(year - 1), ...closures(year), ...closures(year + 1)].find(c => at >= c.from && at < c.to)
-  if (holiday) return closed(holiday.name, `Opens ${holiday.reopen}`)
+  // Closures overlap: Christmas Day's starts at 5pm on Dec 24, inside Christmas Eve's,
+  // and both run to Sunday evening. The later one names the day, and the weekend after
+  // it is just the weekend.
+  const holiday = [...closures(year - 1), ...closures(year), ...closures(year + 1)].findLast(c => at >= c.from && at < c.to)
+  if (holiday) {
+    const weekend = dow === 6 || (dow === 0 && hhmm < '18:00')
+    return closed(weekend ? 'Market closed' : holiday.name, `Opens ${holiday.reopen}`)
+  }
   if (dow === 6 || (dow === 5 && hhmm >= '17:00')) return closed('Market closed', 'Opens Sun 6:00 PM ET')
   if (dow === 0 && hhmm < '18:00') return closed('Market closed', 'Opens 6:00 PM ET')
   if (hhmm >= '17:00' && hhmm < '18:00') return closed('Daily break', 'Opens 6:00 PM ET')

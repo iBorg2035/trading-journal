@@ -269,7 +269,7 @@ export default function BusinessClient({ accounts, costs, payouts, today, editab
             <h3 className="text-sm font-semibold">By account</h3>
             {missingCost > 0 && <span className="text-xs" style={muted}>{plural(missingCost, 'account')} with no cost recorded yet</span>}
           </div>
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-left" style={muted}>
@@ -418,7 +418,7 @@ export default function BusinessClient({ accounts, costs, payouts, today, editab
         {sortedCosts.length === 0 ? (
           <p className="px-6 py-6 text-sm" style={muted}>{editable ? 'Nothing recorded yet.' : 'Costs can be recorded once the migration has run.'}</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-left" style={muted}>

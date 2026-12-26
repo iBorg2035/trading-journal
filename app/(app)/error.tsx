@@ -5,9 +5,9 @@ import { useEffect } from 'react'
 // Route-group error boundary: renders inside (app)/layout, so the sidebar and alerts
 // stay put and only the page area shows the failure. Without it an uncaught render
 // error blanked the whole screen.
-export default function AppError({ error, unstable_retry }: {
+export default function AppError({ error, retry }: {
   error: Error & { digest?: string }
-  unstable_retry: () => void
+  retry: () => void
 }) {
   useEffect(() => { console.error(error) }, [error])
 
@@ -21,10 +21,9 @@ export default function AppError({ error, unstable_retry }: {
         {error.digest && (
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Error reference: <code>{error.digest}</code></p>
         )}
-        {/* unstable_retry (not reset): this Next version's docs recommend it — it
-            re-fetches the server component data, where most of these errors come from;
-            reset() would only re-render the same failed payload. */}
-        <button onClick={() => unstable_retry()} className="px-4 py-2 rounded-lg text-sm font-semibold" style={{ background: 'var(--green)', color: '#000' }}>
+        {/* retry (not reset): it re-fetches the server component data, where most of
+            these errors come from; reset() would only re-render the same failed payload. */}
+        <button onClick={() => retry()} className="px-4 py-2 rounded-lg text-sm font-semibold" style={{ background: 'var(--green)', color: '#000' }}>
           Try again
         </button>
       </div>

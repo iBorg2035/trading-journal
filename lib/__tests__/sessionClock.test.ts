@@ -30,9 +30,15 @@ describe('marketClock', () => {
     expect(marketClock(et('2026-11-26', '12:30'))).toMatchObject({ open: true, title: 'NY Lunch', until: '1:00 PM ET', earlyClose: true })
     expect(marketClock(et('2026-11-26', '14:00'))).toMatchObject({ open: false, title: 'Thanksgiving Day', next: 'Opens 6:00 PM ET Thu Nov 26' })
     expect(marketClock(et('2026-11-26', '19:00'))).toMatchObject({ open: true, title: 'Asia' })
-    // Christmas: closed from the Dec 24 early close through Sunday 6 PM.
+    // Christmas: closed from the Dec 24 early close through Sunday 6 PM, under the name
+    // of the day it is.
     expect(marketClock(et('2026-12-24', '14:00'))).toMatchObject({ open: false, title: 'Christmas Eve' })
-    expect(marketClock(et('2026-12-25', '10:00'))).toMatchObject({ open: false, next: 'Opens 6:00 PM ET Sun Dec 27' })
+    expect(marketClock(et('2026-12-24', '19:00'))).toMatchObject({ open: false, title: 'Christmas Day' })
+    expect(marketClock(et('2026-12-25', '10:00'))).toMatchObject({ open: false, title: 'Christmas Day', next: 'Opens 6:00 PM ET Sun Dec 27' })
+    expect(marketClock(et('2026-12-25', '20:00'))).toMatchObject({ open: false, title: 'Christmas Day' })
+    expect(marketClock(et('2026-12-26', '12:00'))).toMatchObject({ open: false, title: 'Market closed', next: 'Opens 6:00 PM ET Sun Dec 27' })
+    expect(marketClock(et('2026-12-27', '17:59'))).toMatchObject({ open: false, title: 'Market closed' })
+    expect(marketClock(et('2026-12-27', '18:00'))).toMatchObject({ open: true, title: 'Asia' })
     // New Year's Day is closed outright: from 5 PM the day before.
     expect(marketClock(et('2026-12-31', '19:00'))).toMatchObject({ open: false, title: "New Year's Day", next: 'Opens 6:00 PM ET Sun Jan 3' })
     expect(marketClock(et('2026-12-31', '16:00'))).toMatchObject({ open: true, title: 'NY PM' })
@@ -45,6 +51,9 @@ describe('marketClock', () => {
     // Christmas 2027 falls on a Saturday: observed Friday Dec 24, no Christmas Eve half-day on Thursday.
     expect(marketClock(et('2027-12-23', '15:00'))).toMatchObject({ open: true, title: 'NY PM', earlyClose: false })
     expect(marketClock(et('2027-12-24', '10:00'))).toMatchObject({ open: false, title: 'Christmas Day (observed)', next: 'Opens 6:00 PM ET Sun Dec 26' })
+    // Christmas 2028 is a Monday: the market stays shut on Sunday evening because of it.
+    expect(marketClock(et('2028-12-24', '12:00'))).toMatchObject({ open: false, title: 'Market closed' })
+    expect(marketClock(et('2028-12-24', '19:00'))).toMatchObject({ open: false, title: 'Christmas Day' })
     // Thanksgiving 2027: 1:00 PM halt on Thursday.
     expect(marketClock(et('2027-11-25', '12:30'))).toMatchObject({ open: true, until: '1:00 PM ET', earlyClose: true })
   })

@@ -1,9 +1,10 @@
-import { getServerSupabase, getUser, getAccountContext, getRiskInputs } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getPlanRules, getRiskInputs } from '@/lib/session'
 import Header from '@/components/Header'
 import { selectedAccounts, isCombined } from '@/lib/accounts'
 import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { dailyPnls, weekdaysBetween } from '@/lib/passOdds'
+import { maxLossOn } from '@/lib/planRules'
 import { serverCurrentTradingDate, shiftDateISO, tradingDate, etCalendarDate } from '@/lib/risk'
 import type { OddsSample } from '@/components/PassOdds'
 import type { Account } from '@/lib/types'
@@ -20,7 +21,8 @@ const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString(u
 
 export default async function RiskPage() {
   const user = await getUser()
-  const { accounts, selection } = await getAccountContext(user!.id)
+  // Cached per request — the layout's sidebar reads the same rules.
+  const [{ accounts, selection }, plan] = await Promise.all([getAccountContext(user!.id), getPlanRules(user!.id)])
   // "All accounts" shows every active account; a single selection shows just that one.
   const shown = isCombined(selection) ? accounts.filter(a => a.status === 'active') : selectedAccounts(accounts, selection)
   // Cached per account id (lib/session) — the layout's risk banner already loaded these.
@@ -93,7 +95,8 @@ export default async function RiskPage() {
                   )}
                 </div>
               ) : null}
-              <RiskClient trades={trades} payouts={payouts} account={account} configured odds={oddsFor(account)} />
+              <RiskClient trades={trades} payouts={payouts} account={account} configured odds={oddsFor(account)}
+                maxLoss={maxLossOn(plan.rules, today)} planFailed={!!plan.error} />
             </section>
           )
         })}

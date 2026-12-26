@@ -6,7 +6,7 @@ import { useMemo, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { Shield, AlertTriangle, TrendingDown, Target, Settings as SettingsIcon, Calculator } from 'lucide-react'
 import { Area, Line, ComposedChart, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
-import { computeAccountStatus, computePositionSize, DAILY_LOSS_WARN_PCT, FUTURES_POINT_VALUES, type RiskPayout, type RiskTrade } from '@/lib/risk'
+import { computeAccountStatus, computePositionSize, DAILY_LOSS_WARN_PCT, FUTURES_POINT_VALUES, tradeRiskLimit, type RiskPayout, type RiskTrade } from '@/lib/risk'
 import type { AccountSettings } from '@/lib/types'
 import PassOdds, { type OddsSample } from '@/components/PassOdds'
 
@@ -21,7 +21,15 @@ function Bar({ pct, color }: { pct: number; color: string }) {
   )
 }
 
-export default function RiskClient({ trades, payouts = [], account, configured, odds }: { trades: RiskTrade[]; payouts?: RiskPayout[]; account: AccountSettings; configured: boolean; odds?: OddsSample }) {
+export default function RiskClient({ trades, payouts = [], account, configured, odds, maxLoss = null, planFailed = false }: {
+  trades: RiskTrade[]
+  payouts?: RiskPayout[]
+  account: AccountSettings
+  configured: boolean
+  odds?: OddsSample
+  maxLoss?: number | null // the Trading Plan's max loss per trade
+  planFailed?: boolean    // it couldn't be read, so no size is suggested
+}) {
   // Only the daily section depends on "today". Use a client-only flag (hydration-safe,
   // no setState-in-effect) so the local calendar day is the client's, not the server's
   // (UTC). On the server we compute against the epoch — date-independent figures
@@ -36,12 +44,14 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
 
   // Position-sizing calculator (the empty state promises one — it lived only inside
   // the trade modal until now). Pure client state; sized on starting balance like the
-  // modal, standard for prop accounts where you don't compound an eval.
+  // modal, standard for prop accounts where you don't compound an eval — and never for
+  // more than the Trading Plan's max loss per trade.
   const [calcEntry, setCalcEntry] = useState('')
   const [calcStop, setCalcStop] = useState('')
   const [calcPv, setCalcPv] = useState('2') // MNQ default
-  const calcSize = computePositionSize(
-    { balance: account.starting_balance, riskPct: account.risk_per_trade_pct, maxContracts: account.max_contracts },
+  const calcLimit = tradeRiskLimit(account.starting_balance, account.risk_per_trade_pct, maxLoss)
+  const calcSize = planFailed ? null : computePositionSize(
+    { balance: account.starting_balance, riskPct: account.risk_per_trade_pct, maxContracts: account.max_contracts, maxLoss },
     parseFloat(calcEntry), parseFloat(calcStop), parseFloat(calcPv) || 1,
   )
 
@@ -150,21 +160,27 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
       {/* Position-sizing calculator */}
       <div className="rounded-xl p-6" style={cardStyle}>
         <h3 className="text-sm font-semibold flex items-center gap-2 mb-1"><Calculator size={15} /> Position Sizing</h3>
-        <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>
-          Risking {account.risk_per_trade_pct}% of ${account.starting_balance.toLocaleString('en-US')}
-          {account.max_contracts ? ` · max ${account.max_contracts} contracts` : ''}
-        </p>
+        {planFailed ? (
+          <p className="text-xs mb-4" style={{ color: '#facc15' }}>Couldn&apos;t load your plan&apos;s max loss per trade. Reload the page to size a trade.</p>
+        ) : (
+          <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>
+            Up to {money(calcLimit.dollars)} a trade ({calcLimit.fromPlan
+              ? 'the max loss in your Trading Plan'
+              : `${account.risk_per_trade_pct}% of $${account.starting_balance.toLocaleString('en-US')}`})
+            {account.max_contracts ? ` · max ${account.max_contracts} contracts` : ''}
+          </p>
+        )}
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Entry</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Entry</label>
             <input type="number" step="0.25" value={calcEntry} onChange={e => setCalcEntry(e.target.value)} placeholder="24600" className="px-3 py-2 text-sm w-28 rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }} />
           </div>
           <div className="space-y-1">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Stop</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Stop</label>
             <input type="number" step="0.25" value={calcStop} onChange={e => setCalcStop(e.target.value)} placeholder="24580" className="px-3 py-2 text-sm w-28 rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }} />
           </div>
           <div className="space-y-1">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>$/pt</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>$/pt</label>
             <input type="number" step="0.5" value={calcPv} onChange={e => setCalcPv(e.target.value)} className="px-3 py-2 text-sm w-20 rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }} />
           </div>
           <div className="flex gap-1 pb-0.5">
@@ -180,12 +196,18 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
             {calcSize ? (
               <>
                 <p className="text-2xl font-semibold">{calcSize.contracts} <span className="text-sm font-normal" style={{ color: 'var(--text-muted)' }}>{calcSize.contracts === 1 ? 'contract' : 'contracts'}</span></p>
-                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  {calcSize.stopPoints} pts · ${calcSize.riskPerContract.toFixed(2)}/contract · ${calcSize.riskDollars.toFixed(0)} risked
-                  {calcSize.cappedByMax ? ` · capped from ${calcSize.uncappedContracts}` : ''}
-                </p>
+                {calcSize.contracts === 0 ? (
+                  <p className="text-xs" style={{ color: '#facc15' }}>
+                    {calcSize.stopPoints} pts · 1 contract would risk {money(calcSize.riskPerContract)}, over your {money(calcSize.riskDollars)} limit
+                  </p>
+                ) : (
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    {calcSize.stopPoints} pts · {money(calcSize.riskPerContract)}/contract · {money(calcSize.atRisk)} at risk before fees
+                    {calcSize.cappedByMax ? ` · capped from ${calcSize.uncappedContracts}` : ''}
+                  </p>
+                )}
               </>
-            ) : (
+            ) : !planFailed && (
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Enter entry &amp; stop</p>
             )}
           </div>

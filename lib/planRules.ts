@@ -123,6 +123,11 @@ export function parsePlanRules(row: Record<string, unknown> | null | undefined):
   }
 }
 
+// The plan's max loss per trade on a trading day: null when there isn't one, or on a
+// day before the rules start (rules_from), as in checkRules.
+export const maxLossOn = (rules: PlanRules | null | undefined, day: string): number | null =>
+  rules && (!rules.rules_from || day >= rules.rules_from) ? rules.max_loss_per_trade : null
+
 export const hasPlanRules = (r: PlanRules | null | undefined): r is PlanRules =>
   !!r && (r.blocked_sessions.length > 0 || r.max_trades_per_day != null || r.max_losses_in_row != null
     || r.max_loss_per_trade != null || r.reentry_minutes != null || r.entry_start != null)

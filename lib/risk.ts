@@ -393,19 +393,27 @@ export function computeAccountStatus(
   }
 }
 
-// Position sizing: how many contracts to risk `risk_per_trade_pct` of the account
-// given a stop distance in price points and the contract's dollar-per-point value.
+// The most one trade may lose: `risk_per_trade_pct` of the account in dollars, or the
+// Trading Plan's max loss per trade (lib/planRules maxLossOn) when that's lower.
+export function tradeRiskLimit(balance: number, riskPct: number, maxLoss: number | null = null): { dollars: number; fromPlan: boolean } {
+  const pct = balance * (riskPct / 100)
+  return maxLoss !== null && maxLoss < pct ? { dollars: maxLoss, fromPlan: true } : { dollars: pct, fromPlan: false }
+}
+
+// Position sizing: how many contracts fit that limit, given a stop distance in price
+// points and the contract's dollar-per-point value.
 export interface PositionSize {
-  riskDollars: number
+  riskDollars: number     // the limit: the most this trade may lose
   stopPoints: number
   riskPerContract: number
   contracts: number       // capped by max_contracts, floored to whole contracts
+  atRisk: number          // what those contracts lose at the stop, before fees
   uncappedContracts: number
   cappedByMax: boolean
 }
 
 export function computePositionSize(
-  settings: { balance: number; maxContracts?: number | null; riskPct: number },
+  settings: { balance: number; maxContracts?: number | null; riskPct: number; maxLoss?: number | null },
   entryPrice: number,
   stopPrice: number,
   pointValue: number,
@@ -417,7 +425,7 @@ export function computePositionSize(
   const stopPoints = Math.abs(entryPrice - stopPrice)
   const pv = pointValue || 1
   if (!Number.isFinite(stopPoints) || stopPoints <= 0 || !Number.isFinite(balance) || balance <= 0) return null
-  const riskDollars = balance * (pct / 100)
+  const riskDollars = tradeRiskLimit(balance, pct, settings.maxLoss ?? null).dollars
   const riskPerContract = stopPoints * pv
   if (riskPerContract <= 0) return null
   const uncapped = Math.floor(riskDollars / riskPerContract)
@@ -433,6 +441,7 @@ export function computePositionSize(
     stopPoints: round2(stopPoints),
     riskPerContract: round2(riskPerContract),
     contracts,
+    atRisk: round2(contracts * riskPerContract),
     uncappedContracts: uncapped,
     cappedByMax: cap !== null && uncapped > cap,
   }
