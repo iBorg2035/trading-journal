@@ -170,22 +170,22 @@ export default function PayoutsClient({ account, trades, payouts, showName }: {
         </p>
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
-            <label className={labelCls} style={{ color: 'var(--text-muted)' }}>Requested on</label>
+            <label className={`block ${labelCls}`} style={{ color: 'var(--text-muted)' }}>Requested on</label>
             <input type="date" value={date} onChange={e => setDate(e.target.value)} className="px-3 py-2 text-sm rounded-lg" style={inputStyle} />
           </div>
           <div className="space-y-1">
-            <label className={labelCls} style={{ color: 'var(--text-muted)' }}>Amount</label>
+            <label className={`block ${labelCls}`} style={{ color: 'var(--text-muted)' }}>Amount</label>
             <input type="number" min="0" step="0.01" value={amount} onChange={e => setAmount(e.target.value)}
               placeholder={elig?.maxRequest ? String(elig.maxRequest) : '1500'} className="px-3 py-2 text-sm w-32 rounded-lg" style={inputStyle} />
           </div>
           <div className="space-y-1">
-            <label className={labelCls} style={{ color: 'var(--text-muted)' }}>Status</label>
+            <label className={`block ${labelCls}`} style={{ color: 'var(--text-muted)' }}>Status</label>
             <select value={newStatus} onChange={e => setNewStatus(e.target.value as PayoutStatus)} className="px-3 py-2 text-sm rounded-lg" style={inputStyle}>
               {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>
           <div className="space-y-1 flex-1 min-w-48">
-            <label className={labelCls} style={{ color: 'var(--text-muted)' }}>Notes</label>
+            <label className={`block ${labelCls}`} style={{ color: 'var(--text-muted)' }}>Notes</label>
             <input value={notes} onChange={e => setNotes(e.target.value)} placeholder="Ticket #, method…" className="w-full px-3 py-2 text-sm rounded-lg" style={inputStyle} />
           </div>
           <button onClick={addPayout} disabled={busy}

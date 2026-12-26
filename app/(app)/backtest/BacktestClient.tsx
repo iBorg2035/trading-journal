@@ -272,7 +272,7 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
       <div className="rounded-xl p-5 space-y-4" style={cardStyle}>
         <div className="flex flex-wrap gap-4 items-end">
           <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Backtested</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Backtested</label>
             <div className="flex gap-1">
               {sessionDate && (
                 <button onClick={() => setSessionDate(null)} title="Clear session filter"
@@ -290,18 +290,18 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
             </div>
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Symbol</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Symbol</label>
             <input value={symbol} onChange={e => setSymbol(e.target.value)} placeholder="e.g. MNQ" className="px-3 py-1.5 text-sm w-32" style={inputStyle} />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Asset Type</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Asset Type</label>
             <select value={assetType} onChange={e => setAssetType(e.target.value as AssetType | 'All')} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
               <option>All</option>
               {(['options', 'futures', 'stocks', 'crypto', 'bets'] as AssetType[]).map(t => <option key={t} value={t} className="capitalize">{t}</option>)}
             </select>
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Side</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Side</label>
             <select value={side} onChange={e => setSide(e.target.value as Side | 'All')} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
               <option>All</option>
               <option value="long">Long</option>
@@ -309,15 +309,15 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
             </select>
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Replayed from</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Replayed from</label>
             <input type="date" value={replayFrom} onChange={e => setReplayFrom(e.target.value)} className="px-3 py-1.5 text-sm" style={inputStyle} />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>to</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>to</label>
             <input type="date" value={replayTo} onChange={e => setReplayTo(e.target.value)} className="px-3 py-1.5 text-sm" style={inputStyle} />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Sort by</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Sort by</label>
             <select value={sortBy} onChange={e => setSortBy(e.target.value as 'backtested' | 'replayed')} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
               <option value="backtested">Date backtested</option>
               <option value="replayed">Replayed date</option>
@@ -355,11 +355,11 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
           </div>
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
-              <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Strategy</label>
+              <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Strategy</label>
               <input value={bulkStrategy} onChange={e => setBulkStrategy(e.target.value)} placeholder="e.g. 15 min FVG" className="px-3 py-1.5 text-sm w-48" style={inputStyle} />
             </div>
             <div className="space-y-1">
-              <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Setup Tags</label>
+              <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Setup Tags</label>
               <input value={bulkTags} onChange={e => setBulkTags(e.target.value)} placeholder="comma-separated" className="px-3 py-1.5 text-sm w-56" style={inputStyle} />
             </div>
             <button onClick={applyBulkTags} disabled={bulkApplying}

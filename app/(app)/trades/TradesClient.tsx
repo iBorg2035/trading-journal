@@ -278,7 +278,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
       <div className="rounded-xl p-5 space-y-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
         <div className="flex flex-wrap gap-4 items-end">
           <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Period</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Period</label>
             <div className="flex gap-1">
               {PERIODS.map(p => (
                 <button key={p} onClick={() => setPeriod(period === p ? null : p)}
@@ -290,18 +290,18 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
             </div>
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Symbol</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Symbol</label>
             <input value={symbol} onChange={e => setSymbol(e.target.value)} placeholder="e.g. /ES" className="px-3 py-1.5 text-sm w-32" style={inputStyle} />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Asset Type</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Asset Type</label>
             <select value={assetType} onChange={e => setAssetType(e.target.value as AssetType | 'All')} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
               <option>All</option>
               {(['options','futures','stocks','crypto','bets'] as AssetType[]).map(t => <option key={t} value={t} className="capitalize">{t}</option>)}
             </select>
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Side</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Side</label>
             <select value={side} onChange={e => setSide(e.target.value as Side | 'All')} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
               <option>All</option>
               <option value="long">Long</option>
@@ -309,41 +309,41 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
             </select>
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>From</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>From</label>
             <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="px-3 py-1.5 text-sm" style={inputStyle} />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>To</label>
+            <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>To</label>
             <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="px-3 py-1.5 text-sm" style={inputStyle} />
           </div>
           {/* Added filters — after the original controls, which keep their order. */}
           <div className="space-y-1.5">
-            <label htmlFor="trades-filter-strategy" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Strategy</label>
+            <label htmlFor="trades-filter-strategy" className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Strategy</label>
             <select id="trades-filter-strategy" value={strategy} onChange={e => setStrategy(e.target.value)} className="px-3 py-1.5 text-sm pr-8 max-w-48" style={selectStyle}>
               <option value="">All</option>
               {strategyOptions.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>
           <div className="space-y-1.5">
-            <label htmlFor="trades-filter-tag" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Setup Tag</label>
+            <label htmlFor="trades-filter-tag" className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Setup Tag</label>
             <select id="trades-filter-tag" value={tag} onChange={e => setTag(e.target.value)} className="px-3 py-1.5 text-sm pr-8 max-w-48" style={selectStyle}>
               <option value="">All</option>
               {tagOptions.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>
           <div className="space-y-1.5">
-            <label htmlFor="trades-filter-session" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Session</label>
+            <label htmlFor="trades-filter-session" className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Session</label>
             <select id="trades-filter-session" value={session} onChange={e => setSession(e.target.value)} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
               <option value="">All</option>
               {SESSIONS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
           </div>
           <div className="space-y-1.5">
-            <label htmlFor="trades-filter-search" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Search</label>
+            <label htmlFor="trades-filter-search" className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Search</label>
             <input id="trades-filter-search" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Notes, symbol, strategy, tags" className="px-3 py-1.5 text-sm w-56 max-w-full" style={inputStyle} />
           </div>
           <div className="space-y-1.5">
-            <label htmlFor="trades-filter-mistake" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Mistake</label>
+            <label htmlFor="trades-filter-mistake" className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Mistake</label>
             <select id="trades-filter-mistake" value={mistake} onChange={e => setMistake(e.target.value)} className="px-3 py-1.5 text-sm pr-8 max-w-48" style={selectStyle}>
               <option value="">All</option>
               <option value={ANY_MISTAKE}>Any mistake</option>
@@ -352,7 +352,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
             </select>
           </div>
           <div className="space-y-1.5">
-            <label htmlFor="trades-filter-review" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Reviewed</label>
+            <label htmlFor="trades-filter-review" className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Reviewed</label>
             <select id="trades-filter-review" value={review} onChange={e => setReview(e.target.value as '' | 'reviewed' | 'unreviewed')} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
               <option value="">All</option>
               <option value="reviewed">Reviewed</option>
@@ -360,7 +360,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
             </select>
           </div>
           <div className="space-y-1.5">
-            <label htmlFor="trades-filter-rating" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Rating</label>
+            <label htmlFor="trades-filter-rating" className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Rating</label>
             <select id="trades-filter-rating" value={rating} onChange={e => setRating(e.target.value)} className="px-3 py-1.5 text-sm pr-8" style={selectStyle}>
               <option value="">All</option>
               {[5, 4, 3, 2, 1].map(n => <option key={n} value={String(n)}>{stars(n)} {RATING_HINTS[n]}</option>)}
@@ -368,7 +368,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
             </select>
           </div>
           <div className="space-y-1.5">
-            <label htmlFor="trades-filter-rules" className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Rules</label>
+            <label htmlFor="trades-filter-rules" className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Rules</label>
             <select id="trades-filter-rules" value={rule} onChange={e => setRule(parseRuleFilter(e.target.value))} className="px-3 py-1.5 text-sm pr-8 max-w-56" style={selectStyle}>
               <option value="">All</option>
               <option value="any">Broke a rule</option>

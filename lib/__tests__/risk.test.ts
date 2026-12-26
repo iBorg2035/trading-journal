@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  tradingDate, shiftDateISO, computeAccountStatus, computePositionSize,
+  tradingDate, shiftDateISO, computeAccountStatus, computePositionSize, tradeRiskLimit,
   computeExecutionStats, computeCommissionDrag, DEFAULT_ACCOUNT,
   type RiskTrade, type ExecutionTrade,
 } from '@/lib/risk'
@@ -230,6 +230,36 @@ describe('computePositionSize', () => {
   it('floors a fractional max; a max below 1 means no cap', () => {
     expect(computePositionSize(base, 20000, 19990, 2, 2.7)!.contracts).toBe(2)
     expect(computePositionSize(base, 20000, 19990, 2, 0.5)!.contracts).toBe(25)
+  })
+
+  // 0.6% of $50,000 is $300, but the plan allows a $185 loss: sizes follow the $185.
+  it("never sizes past the plan's max loss per trade", () => {
+    const plan = { balance: 50000, riskPct: 0.6, maxContracts: 2, maxLoss: 185 }
+    const size = (points: number) => {
+      const p = computePositionSize(plan, 26000, 26000 - points, 2)!
+      return [p.contracts, p.atRisk]
+    }
+    expect(size(43.75)).toEqual([2, 175])
+    expect(size(46.25)).toEqual([2, 185]) // exactly the limit still fits
+    expect(size(46.5)).toEqual([1, 93])
+    expect(size(60)).toEqual([1, 120])
+    expect(size(92.5)).toEqual([1, 185])
+    expect(size(100)).toEqual([0, 0])
+    expect(computePositionSize(plan, 26000, 25940, 2)!.riskDollars).toBe(185)
+  })
+
+  it("keeps the account's risk % when it is the lower limit, or when the plan has none", () => {
+    expect(tradeRiskLimit(50000, 0.6, 185)).toEqual({ dollars: 185, fromPlan: true })
+    expect(tradeRiskLimit(50000, 0.6, 500)).toEqual({ dollars: 300, fromPlan: false })
+    expect(tradeRiskLimit(50000, 0.6, 300)).toEqual({ dollars: 300, fromPlan: false })
+    expect(tradeRiskLimit(50000, 0.6)).toEqual({ dollars: 300, fromPlan: false })
+    expect(computePositionSize({ balance: 50000, riskPct: 0.6, maxLoss: null }, 26000, 25940, 2)!.contracts).toBe(2)
+  })
+
+  it('reports the dollars really at risk, not the limit', () => {
+    const p = computePositionSize({ ...base, maxContracts: 5 }, 20000, 19990, 2)! // $20 a contract
+    expect(p.riskDollars).toBe(500)
+    expect(p.atRisk).toBe(100)
   })
 
   it('returns null for a zero stop distance or non-positive balance', () => {

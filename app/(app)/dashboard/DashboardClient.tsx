@@ -212,7 +212,7 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
     <div className="rounded-xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
       <div className="flex flex-wrap gap-4 items-end">
         <div className="space-y-1.5">
-          <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Period</label>
+          <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Period</label>
           <div className="flex gap-1">
             {PERIODS.map(p => (
               <button key={p} onClick={() => setPeriod(period === p ? null : p)}
@@ -224,11 +224,11 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
           </div>
         </div>
         <div className="space-y-1.5">
-          <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>From</label>
+          <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>From</label>
           <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="px-3 py-1.5 text-sm rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }} />
         </div>
         <div className="space-y-1.5">
-          <label className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>To</label>
+          <label className="block text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>To</label>
           <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="px-3 py-1.5 text-sm rounded-lg" style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }} />
         </div>
         {filtersActive && (
