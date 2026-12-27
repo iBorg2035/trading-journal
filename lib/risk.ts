@@ -1,4 +1,7 @@
 import type { AccountSettings } from './types'
+import { shiftDateISO, tradingDate } from './tradingDay'
+
+export { shiftDateISO, tradingDate }
 
 // Local-date string. toISOString() is UTC and rolls to tomorrow in the US evening,
 // which would attribute an evening-session trade to the wrong calendar day.
@@ -61,17 +64,6 @@ function unrealizedExcursions(t: RiskTrade): { fav: number; adv: number } | null
   return { fav, adv }
 }
 
-// Futures trade on a session that starts at 6pm (Globex open), not local midnight.
-// A trade timestamped 18:00 or later belongs to the FOLLOWING calendar day's trading
-// day, so a Sunday-evening loss counts toward Monday's daily limit / EOD bucket,
-// not Sunday's. Trades with no time are assumed already dated to their trading day.
-export function tradingDate(date: string, time: string | null): string {
-  if (!time) return date
-  const h = parseInt(time.slice(0, 2), 10)
-  if (!Number.isFinite(h) || h < 18) return date
-  return shiftDateISO(date, 1)
-}
-
 // The trading day currently in progress, from a wall-clock `now`. Only valid when
 // `now`'s LOCAL clock is the trader's own — i.e. called from the browser (client
 // components). A Vercel server function's local clock is UTC, not America/New_York,
@@ -82,15 +74,6 @@ export function currentTradingDate(now: Date): string {
   const d = new Date(now)
   d.setDate(d.getDate() + 1)
   return localISO(d)
-}
-
-// Add/subtract whole days from an ISO date string using UTC-safe arithmetic — avoids
-// any dependency on the server process's local timezone (unlike `new Date(iso)` +
-// `.setDate()` + `.getFullYear()`, which read back through the local zone).
-export function shiftDateISO(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + days)
-  return d.toISOString().slice(0, 10)
 }
 
 // Server-safe equivalent of currentTradingDate() — explicitly resolves "now" in

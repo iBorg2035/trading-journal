@@ -3,17 +3,16 @@
 // are flagged afterwards, with what they cost. Two kinds of rule:
 //   • plan rules (Trading Plan; table trading_plan): sessions you don't trade, max
 //     trades a day, stop after N losses in a row, max loss per trade, wait N minutes
-//     after a loss, entry window. Checked from `rules_from` on, so
-//     adding a rule today doesn't turn old trades into "breaks".
+//     after a loss, entry window, hours to skip inside it, flat by a set time. Checked
+//     from `rules_from` on, so adding a rule today doesn't turn old trades into "breaks".
 //   • account limits (Settings; table accounts): daily loss limit and max contracts,
 //     limits you already set — checked on every trade.
 // Pure: the pages, the Trading Plan editor and the AI coach all share it.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { walkSequence, type SequenceTrade } from './behavior'
-import { SESSIONS, sessionFor, sessionLabel } from './sessions'
-import { isISODate } from './weekly'
-import { tradingDate } from './risk'
+import { walkSequence, type SequenceTrade } from './sequence.ts'
+import { SESSIONS, sessionFor, sessionLabel } from './sessions.ts'
+import { isISODate, tradingDate } from './tradingDay.ts'
 
 export const PLAN_RULES_MIGRATION = 'supabase/migrations/20261202000000_plan_rule_checks.sql'
 // Max loss per trade, wait after a loss, entry window.
@@ -28,6 +27,9 @@ export interface PlanRules {
   reentry_minutes: number | null    // wait this long after a losing trade closes
   entry_start: string | null        // 'HH:MM' ET; entries outside [start, end) broke it
   entry_end: string | null          // (wraps past midnight when end < start)
+  skip_start: string | null         // 'HH:MM' ET; entries inside [start, end) broke it
+  skip_end: string | null
+  flat_by: string | null            // 'HH:MM' ET; a trade still open then broke it
 }
 
 export interface AccountLimits {
@@ -36,8 +38,8 @@ export interface AccountLimits {
 }
 export type LimitsByAccount = Record<string, AccountLimits>
 
-export type RuleKey = 'session' | 'trades_per_day' | 'losses_in_row' | 'daily_loss' | 'contracts' | 'max_loss' | 'reentry' | 'entry_window'
-export const RULE_KEYS: RuleKey[] = ['session', 'trades_per_day', 'losses_in_row', 'daily_loss', 'contracts', 'max_loss', 'reentry', 'entry_window']
+export type RuleKey = 'session' | 'trades_per_day' | 'losses_in_row' | 'daily_loss' | 'contracts' | 'max_loss' | 'reentry' | 'entry_window' | 'skip_hours' | 'flat_by'
+export const RULE_KEYS: RuleKey[] = ['session', 'trades_per_day', 'losses_in_row', 'daily_loss', 'contracts', 'max_loss', 'reentry', 'entry_window', 'skip_hours', 'flat_by']
 export const RULE_LABEL: Record<RuleKey, string> = {
   session: "In a session you don't trade",
   trades_per_day: 'Over your max trades a day',
@@ -47,6 +49,8 @@ export const RULE_LABEL: Record<RuleKey, string> = {
   max_loss: 'Lost more than your max loss per trade',
   reentry: 'New trade too soon after a loss',
   entry_window: 'Outside your entry window',
+  skip_hours: 'In the hours you skip',
+  flat_by: 'Still open past your flat-by time',
 }
 
 // The Trades page "Rules" filter (also ?rule= in its URL).
@@ -98,7 +102,13 @@ export function inEntryWindow(time: string, start: string, end: string): boolean
   const x = minutesOf(time), a = minutesOf(start), b = minutesOf(end)
   return a < b ? x >= a && x < b : x >= a || x < b
 }
-const fmt12 = (hhmm: string) => {
+// Was a trade opened at `entry` and closed at `exit` still open past the next `by`? Closing
+// within that minute is in time. All ET clock times; an earlier one is after midnight.
+export function openAt(entry: string, exit: string, by: string): boolean {
+  const from = minutesOf(entry), after = (hhmm: string) => (minutesOf(hhmm) - from + 1440) % 1440
+  return after(by) > 0 && after(exit) > after(by)
+}
+export const fmt12 = (hhmm: string) => {
   const h = Number(hhmm.slice(0, 2)), m = hhmm.slice(3, 5)
   return `${h % 12 === 0 ? 12 : h % 12}:${m} ${h < 12 ? 'AM' : 'PM'}`
 }
@@ -111,6 +121,8 @@ export function parsePlanRules(row: Record<string, unknown> | null | undefined):
   const from = row?.rules_from
   const start = parseHHMM(row?.entry_start), end = parseHHMM(row?.entry_end)
   const window = start && end && start !== end // both, or neither
+  const skipStart = parseHHMM(row?.skip_start), skipEnd = parseHHMM(row?.skip_end)
+  const skip = skipStart && skipEnd && skipStart !== skipEnd
   return {
     blocked_sessions: [...new Set(blocked.filter((s): s is string => typeof s === 'string' && SESSION_VALUES.has(s)))],
     max_trades_per_day: positiveInt(row?.max_trades_per_day),
@@ -120,6 +132,9 @@ export function parsePlanRules(row: Record<string, unknown> | null | undefined):
     reentry_minutes: positiveInt(row?.reentry_minutes),
     entry_start: window ? start : null,
     entry_end: window ? end : null,
+    skip_start: skip ? skipStart : null,
+    skip_end: skip ? skipEnd : null,
+    flat_by: parseHHMM(row?.flat_by),
   }
 }
 
@@ -130,7 +145,7 @@ export const maxLossOn = (rules: PlanRules | null | undefined, day: string): num
 
 export const hasPlanRules = (r: PlanRules | null | undefined): r is PlanRules =>
   !!r && (r.blocked_sessions.length > 0 || r.max_trades_per_day != null || r.max_losses_in_row != null
-    || r.max_loss_per_trade != null || r.reentry_minutes != null || r.entry_start != null)
+    || r.max_loss_per_trade != null || r.reentry_minutes != null || r.entry_start != null || r.skip_start != null || r.flat_by != null)
 
 export function limitsFor(accounts: { id: string; daily_loss_limit: number | null; max_contracts: number | null }[]): LimitsByAccount {
   return Object.fromEntries(accounts.map(a => [a.id, {
@@ -150,6 +165,8 @@ export function describeRules(rules: PlanRules | null, limits: LimitsByAccount):
   if (rules?.max_loss_per_trade != null) out.push(`max ${money(rules.max_loss_per_trade)} loss a trade`)
   if (rules?.reentry_minutes != null) out.push(`wait ${rules.reentry_minutes} min after a loss`)
   if (rules?.entry_start && rules.entry_end) out.push(`entries ${entryWindowLabel(rules.entry_start, rules.entry_end)} only`)
+  if (rules?.skip_start && rules.skip_end) out.push(`no entries ${entryWindowLabel(rules.skip_start, rules.skip_end)}`)
+  if (rules?.flat_by) out.push(`flat by ${fmt12(rules.flat_by)} ET`)
   const all = Object.values(limits)
   if (all.some(l => l.daily_loss_limit != null)) out.push('daily loss limit')
   if (all.some(l => l.max_contracts != null)) out.push('max contracts')
@@ -184,6 +201,13 @@ export function checkRules<T extends RuleTrade>(trades: T[], rules: PlanRules | 
       const at = parseHHMM(t.time?.slice(0, 5))
       if (rules.entry_start && rules.entry_end && at && !inEntryWindow(at, rules.entry_start, rules.entry_end)) {
         found.push({ key: 'entry_window', detail: `Opened ${fmt12(at)} (window ${entryWindowLabel(rules.entry_start, rules.entry_end)})` })
+      }
+      if (rules.skip_start && rules.skip_end && at && inEntryWindow(at, rules.skip_start, rules.skip_end)) {
+        found.push({ key: 'skip_hours', detail: `Opened ${fmt12(at)} (you skip ${entryWindowLabel(rules.skip_start, rules.skip_end)})` })
+      }
+      const closed = parseHHMM(t.exit_time)
+      if (rules.flat_by && at && closed && openAt(at, closed, rules.flat_by)) {
+        found.push({ key: 'flat_by', detail: `Closed ${fmt12(closed)} (flat by ${fmt12(rules.flat_by)} ET)` })
       }
     }
     const limit = t.account_id ? limits[t.account_id] : undefined
@@ -241,7 +265,7 @@ export function summarizeBreaks<T extends RuleTrade>(trades: T[], breaks: Map<T,
 
 // Before the migration runs, selecting the new columns fails with "column … does not exist".
 export const isMissingPlanRuleColumns = (msg: string | null | undefined) =>
-  !!msg && /blocked_sessions|max_trades_per_day|max_losses_in_row|rules_from|max_loss_per_trade|reentry_minutes|entry_start|entry_end/.test(msg)
+  !!msg && /blocked_sessions|max_trades_per_day|max_losses_in_row|rules_from|max_loss_per_trade|reentry_minutes|entry_start|entry_end|skip_start|skip_end|flat_by/.test(msg)
   && /column|schema cache|does not exist|42703|PGRST204/i.test(msg)
 
 export interface LoadedPlanRules {

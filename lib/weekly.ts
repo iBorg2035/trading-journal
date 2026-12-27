@@ -2,7 +2,9 @@
 // 18:00 ET open (trading day = Monday) is part of the week it starts. Weeks are keyed
 // by their Monday (YYYY-MM-DD). Pure and zone-free: safe on the server and client.
 
-import { shiftDateISO, tradingDate } from './risk'
+import { isISODate, shiftDateISO, tradingDate } from './tradingDay'
+
+export { isISODate }
 
 export const WEEKLY_PROMPTS = [
   { field: 'went_well', label: 'What went well?', placeholder: 'Setups you executed well, rules you kept…' },
@@ -13,13 +15,6 @@ export const WEEKLY_PROMPTS = [
 ] as const
 
 export type WeeklyField = typeof WEEKLY_PROMPTS[number]['field']
-
-// Strict YYYY-MM-DD that is a real date (2026-02-30 is rejected).
-export function isISODate(s: string | null | undefined): s is string {
-  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
-  const d = new Date(`${s}T00:00:00Z`)
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
-}
 
 // The Monday of the week containing `iso`.
 export function mondayOf(iso: string): string {

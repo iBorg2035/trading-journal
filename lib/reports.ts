@@ -4,6 +4,9 @@
 export interface ReportListItem { slug: string; topic: string; title: string; summary: string; tested_on: string }
 export interface Report extends ReportListItem { body: string }
 
+// The twice-a-month rules check (supabase/functions/rules-report) files its reports here.
+export const RULES_CHECK = 'Rules check'
+
 // Reports arrive in tab order; topics keep the order they first appear in.
 export function byTopic<T extends { topic: string }>(reports: T[]): { topic: string; reports: T[] }[] {
   const groups = new Map<string, T[]>()
@@ -16,6 +19,9 @@ export function reportDay(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number)
   return `${MONTHS[m - 1]} ${d}, ${y}`
 }
+
+// "Tested Dec 5, 2026"; a rules check is about trades, so it's "Checked".
+export const checkedOn = (r: Pick<ReportListItem, 'topic' | 'tested_on'>) => `${r.topic === RULES_CHECK ? 'Checked' : 'Tested'} ${reportDay(r.tested_on)}`
 
 // Missing table (database update not run yet): PostgREST says "schema cache" / 42P01.
 export const reportsTableMissing = (msg?: string | null) =>

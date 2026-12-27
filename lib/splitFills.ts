@@ -14,7 +14,7 @@
 // twice (an import, then the trade form) comes from two inserts, and two separate
 // trades seconds apart have different entry times — neither is joined.
 
-import { collapseCopies, type CopyCandidate } from './copies'
+import { collapseCopies, type CopyCandidate } from './copies.ts'
 
 export interface SplitCandidate {
   id?: string
