@@ -5,6 +5,7 @@ import RiskAlert from '@/components/RiskAlert'
 import ExpiryAlert from '@/components/ExpiryAlert'
 import MarketDataAlert from '@/components/MarketDataAlert'
 import MarketCalendarAlert from '@/components/MarketCalendarAlert'
+import NewsAheadAlert from '@/components/NewsAheadAlert'
 import MarketSignalAlert from '@/components/MarketSignalAlert'
 import StaleJournalAlert from '@/components/StaleJournalAlert'
 import InactiveAccountAlert from '@/components/InactiveAccountAlert'
@@ -74,6 +75,7 @@ async function AppAlerts({ userId }: { userId: string }) {
       <RiskAlert accounts={risk} showNames={active.length > 1} />
       <MarketSignalAlert signals={signals} />
       <MarketCalendarAlert calendar={calendar} health={health} />
+      <NewsAheadAlert calendar={calendar} />
       {/* Reuses the risk inputs already loaded above — no extra queries. */}
       <StaleJournalAlert accounts={risk.map(r => ({ id: r.account.id, name: r.account.name, trades: r.trades }))} />
     </>
