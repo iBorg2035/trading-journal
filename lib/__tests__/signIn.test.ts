@@ -80,4 +80,9 @@ describe('the way back', () => {
     state.user = 'someone'
     expect([await visit('/login'), await visit('/dashboard')]).toEqual(['https://journal.example/dashboard', null])
   })
+  it('shows the privacy page to everyone, and nothing else that starts like it', async () => {
+    for (const who of [null, 'someone']) { state.user = who; expect([who, await visit('/privacy')]).toEqual([who, null]) }
+    state.user = null
+    for (const p of ['/privacy/x', '/privacyx']) expect([p, await visit(p)]).toEqual([p, 'https://journal.example/login'])
+  })
 })
