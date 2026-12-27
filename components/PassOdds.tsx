@@ -85,7 +85,7 @@ export default function PassOdds({ sample, state }: { sample: OddsSample; state:
               result.medianDaysToBust != null ? `~${result.medianDaysToBust} days when it does` : undefined)}
             {tile(target != null ? 'Neither yet' : 'Still alive', pct(result.neither + (target == null ? result.pass : 0)), 'var(--text)',
               `after ${sample.horizon} days`)}
-            {survivable != null && tile('Losing days left', String(survivable), survivable <= 2 ? 'var(--red)' : survivable <= 4 ? '#facc15' : 'var(--text)',
+            {survivable != null && tile('Losing days left', String(survivable), survivable <= 2 ? 'var(--red)' : survivable <= 4 ? 'var(--yellow)' : 'var(--text)',
               `average losing day ${money(avgLoss!)}`)}
           </div>
           <p className="text-xs mt-3" style={{ color: 'var(--text-muted)' }}>

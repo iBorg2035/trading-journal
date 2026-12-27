@@ -198,7 +198,7 @@ export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek
           {goal.lossLimit != null && <span>Max loss <b>{dollars(goal.lossLimit)}</b></span>}
           <span className="font-semibold" style={{
             color: goal.status === 'reached' || goal.status === 'on_pace' ? 'var(--green)'
-              : goal.status === 'limit_hit' ? 'var(--red)' : goal.status === 'behind' ? '#facc15' : 'var(--text-muted)',
+              : goal.status === 'limit_hit' ? 'var(--red)' : goal.status === 'behind' ? 'var(--yellow)' : 'var(--text-muted)',
           }}>
             {goal.status === 'reached' ? `Reached — ${money(goal.pnl)}`
               : goal.status === 'limit_hit' ? `Max loss hit — ${money(goal.pnl)}`
@@ -250,8 +250,8 @@ export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek
 
       {/* Last week's commitment */}
       {lastReview?.rule_change && (
-        <div className="rounded-xl px-5 py-4 text-sm" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
-          <p className="text-xs uppercase tracking-wider mb-1" style={{ color: '#facc15' }}>Last week you said you&apos;d change</p>
+        <div className="rounded-xl px-5 py-4 text-sm" style={{ background: 'color-mix(in srgb, var(--yellow) 8%, transparent)', border: '1px solid var(--yellow)' }}>
+          <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--yellow)' }}>Last week you said you&apos;d change</p>
           <p className="whitespace-pre-wrap">{lastReview.rule_change}</p>
         </div>
       )}
@@ -271,7 +271,7 @@ export default function WeeklyReviewClient({ userId, week, currentWeek, thisWeek
         ))}
         <div className="flex flex-wrap items-center gap-3">
           <button onClick={save} disabled={saving || loadError || !dirty}
-            className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+            className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--accent)', color: '#000' }}>
             {saving ? 'Saving…' : 'Save review'}
           </button>
           <span className="text-xs" style={muted}>

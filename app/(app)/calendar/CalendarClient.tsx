@@ -78,7 +78,7 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick, calendar,
               <div key={cell.key} onClick={() => (dayData || noteDays.has(dateStr)) && onDayClick(dateStr)}
                 className="aspect-square flex items-center justify-center rounded-full text-xs"
                 style={{
-                  background: isToday ? 'var(--green)' : isWin ? 'rgba(74,222,128,0.2)' : isLoss ? 'rgba(248,113,113,0.2)' : 'transparent',
+                  background: isToday ? 'var(--accent)' : isWin ? 'color-mix(in srgb, var(--green) 20%, transparent)' : isLoss ? 'color-mix(in srgb, var(--red) 20%, transparent)' : 'transparent',
                   color: isToday ? '#000' : 'var(--text)',
                   fontSize: 10,
                   cursor: dayData || noteDays.has(dateStr) ? 'pointer' : 'default',
@@ -124,12 +124,12 @@ function MonthGrid({ y, m, mini = false, byDate, todayStr, onDayClick, calendar,
                   style={{
                     borderRight: '1px solid var(--border)',
                     borderBottom: '1px solid var(--border)',
-                    background: isWin ? 'rgba(74,222,128,0.08)' : isLoss ? 'rgba(248,113,113,0.08)' : isToday ? 'rgba(74,222,128,0.05)' : 'transparent',
+                    background: isWin ? 'color-mix(in srgb, var(--green) 8%, transparent)' : isLoss ? 'color-mix(in srgb, var(--red) 8%, transparent)' : isToday ? 'color-mix(in srgb, var(--green) 5%, transparent)' : 'transparent',
                     cursor: dayData || noteDays.has(dateStr) ? 'pointer' : 'default',
                   }}>
                   <div className="flex items-start justify-between">
                     <span className="text-sm mb-1 w-7 h-7 flex items-center justify-center rounded-full"
-                      style={{ color: isToday ? '#000' : 'var(--text)', background: isToday ? 'var(--green)' : 'transparent', fontWeight: isToday ? 600 : 400 }}>
+                      style={{ color: isToday ? '#000' : 'var(--text)', background: isToday ? 'var(--accent)' : 'transparent', fontWeight: isToday ? 600 : 400 }}>
                       {cell.day}
                     </span>
                     {noteDays.has(dateStr) && <NotesMark />}
@@ -172,13 +172,13 @@ function MarketBadges({ date, calendar, signals }: { date: string; calendar: Mar
     <div className="flex flex-wrap gap-1 mb-1">
       {holiday && (
         <span className="px-1.5 rounded" title={`${holiday.name}: ${holidayText(holiday)}`}
-          style={{ ...badge, background: 'rgba(250,204,21,0.15)', color: '#facc15' }}>
+          style={{ ...badge, background: 'color-mix(in srgb, var(--yellow) 15%, transparent)', color: 'var(--yellow)' }}>
           {holiday.close ? `Closes ${etTimeLabel(holiday.close).replace(' ET', '')}` : 'Closed'}
         </span>
       )}
       {events.map(e => (
         <span key={e.kind} className="px-1.5 rounded" title={e.time ? `${e.name} at ${etTimeLabel(e.time)}` : e.name}
-          style={{ ...badge, background: 'rgba(96,165,250,0.15)', color: '#60a5fa' }}>
+          style={{ ...badge, background: 'color-mix(in srgb, var(--blue) 15%, transparent)', color: 'var(--blue)' }}>
           {e.kind}
         </span>
       ))}
@@ -186,7 +186,7 @@ function MarketBadges({ date, calendar, signals }: { date: string; calendar: Mar
         const meta = setupMeta(id)
         return meta && (
           <span key={id} className="px-1.5 rounded" title={`${setupLabel(meta)}: ${meta.title}`}
-            style={{ ...badge, background: 'rgba(167,139,250,0.15)', color: '#a78bfa' }}>
+            style={{ ...badge, background: 'color-mix(in srgb, var(--purple) 15%, transparent)', color: 'var(--purple)' }}>
             {meta.badge}
           </span>
         )
@@ -335,7 +335,7 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday,
           {(['year', 'month', 'week'] as const).map(v => (
             <button key={v} onClick={() => { setView(v); setWeekOffset(0) }}
               className="px-4 py-1.5 rounded-md text-sm capitalize transition-colors"
-              style={{ background: view === v ? 'var(--green)' : 'transparent', color: view === v ? '#000' : 'var(--text-muted)' }}>
+              style={{ background: view === v ? 'var(--accent)' : 'transparent', color: view === v ? '#000' : 'var(--text-muted)' }}>
               {v}
             </button>
           ))}
@@ -406,7 +406,7 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday,
                     {d.toLocaleString('default', { weekday: 'short' })}
                   </p>
                   <p className="text-lg font-semibold w-9 h-9 flex items-center justify-center rounded-full mx-auto"
-                    style={{ background: isToday ? 'var(--green)' : 'transparent', color: isToday ? '#000' : 'var(--text)' }}>
+                    style={{ background: isToday ? 'var(--accent)' : 'transparent', color: isToday ? '#000' : 'var(--text)' }}>
                     {d.getDate()}
                   </p>
                 </div>
@@ -425,7 +425,7 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday,
                   style={{
                     borderRight: i < 6 ? '1px solid var(--border)' : 'none',
                     cursor: dayData || noteDays.has(dateStr) ? 'pointer' : 'default',
-                    background: dayData ? (isWin ? 'rgba(74,222,128,0.05)' : isLoss ? 'rgba(248,113,113,0.05)' : 'transparent') : 'transparent',
+                    background: dayData ? (isWin ? 'color-mix(in srgb, var(--green) 5%, transparent)' : isLoss ? 'color-mix(in srgb, var(--red) 5%, transparent)' : 'transparent') : 'transparent',
                   }}>
                   {noteDays.has(dateStr) && <div className="flex justify-end -mt-1 -mr-1"><NotesMark /></div>}
                   <MarketBadges date={dateStr} calendar={calendar} signals={signalDays[dateStr] ?? []} />

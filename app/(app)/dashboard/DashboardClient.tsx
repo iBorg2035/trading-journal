@@ -189,7 +189,7 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
       <>
         <div className="flex flex-col items-center justify-center h-full min-h-96 text-center">
           <div className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
-            <BarChart2 size={28} style={{ color: 'var(--green)' }} />
+            <BarChart2 size={28} style={{ color: 'var(--accent)' }} />
           </div>
           <h2 className="text-xl font-semibold mb-2">No trades yet</h2>
           <p className="text-sm mb-6" style={{ color: 'var(--text-muted)' }}>
@@ -198,7 +198,7 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
           <button
             onClick={() => setShowModal(true)}
             className="px-6 py-2.5 rounded-lg text-sm font-semibold"
-            style={{ background: 'var(--green)', color: '#000' }}
+            style={{ background: 'var(--accent)', color: '#000' }}
           >
             Add First Trade
           </button>
@@ -217,7 +217,7 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
             {PERIODS.map(p => (
               <button key={p} onClick={() => setPeriod(period === p ? null : p)}
                 className="px-3 py-1.5 rounded-lg text-sm transition-colors"
-                style={{ background: period === p ? 'var(--green)' : 'var(--bg)', color: period === p ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                style={{ background: period === p ? 'var(--accent)' : 'var(--bg)', color: period === p ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                 {p}
               </button>
             ))}
@@ -340,18 +340,18 @@ export default function DashboardClient({ trades: allTrades, userId, goals, toda
           <AreaChart data={equityData}>
             <defs>
               <linearGradient id="eq" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#4ade80" stopOpacity={0.15} />
-                <stop offset="95%" stopColor="#4ade80" stopOpacity={0} />
+                <stop offset="5%" stopColor="var(--green)" stopOpacity={0.15} />
+                <stop offset="95%" stopColor="var(--green)" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <XAxis {...eqAxis.xAxis} tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={60} tickFormatter={axisUsd} />
+            <XAxis {...eqAxis.xAxis} tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} />
+            <YAxis tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} width={60} tickFormatter={axisUsd} />
             <Tooltip
               labelFormatter={eqAxis.label}
               contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
               formatter={(v) => [usd(Number(v)), 'Equity']}
             />
-            <Area type="monotone" dataKey="equity" stroke="#4ade80" strokeWidth={2} fill="url(#eq)" />
+            <Area type="monotone" dataKey="equity" stroke="var(--green)" strokeWidth={2} fill="url(#eq)" />
           </AreaChart>
         </ResponsiveContainer>
       </div>

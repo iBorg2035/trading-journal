@@ -226,7 +226,7 @@ export default function ShareImageButton({ trades, label, buttonLabel = 'Share i
             </label>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={download} disabled={!img} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50"
-                style={{ background: 'var(--green)', color: '#000' }}>
+                style={{ background: 'var(--accent)', color: '#000' }}>
                 <Download size={14} /> Download PNG
               </button>
               <button type="button" onClick={copy} disabled={!img} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm disabled:opacity-50" style={btn}>

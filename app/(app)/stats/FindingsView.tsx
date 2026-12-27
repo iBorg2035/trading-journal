@@ -14,7 +14,7 @@ export interface LiveSignals { summary: string; statuses: SetupStatus[] }
 
 const card = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
 const muted = { color: 'var(--text-muted)' }
-const LIVE = '#a78bfa'
+const LIVE = 'var(--purple)'
 const PICK = '#f59e0b' // a stat you asked to track that misses the 75% bar
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 // Formatted by hand, not with toLocaleDateString, so server and browser agree.
@@ -123,7 +123,7 @@ function FindingCard({ f, status, open, onToggle }: { f: Finding; status?: Setup
           {!hit && !pick && f.reason && <p className="text-sm mt-3"><span className="font-semibold">Why it missed:</span> {f.reason}</p>}
           {f.caveat && <p className="text-xs mt-2" style={muted}>{f.caveat}</p>}
           {status && (
-            <p className="text-xs mt-3 rounded-lg px-3 py-2" style={{ background: 'rgba(167,139,250,0.10)', color: 'var(--text)' }}>
+            <p className="text-xs mt-3 rounded-lg px-3 py-2" style={{ background: 'color-mix(in srgb, var(--purple) 10%, transparent)', color: 'var(--text)' }}>
               <b>Live alert, checked {status.meta.when}.</b> {status.text}
             </p>
           )}
@@ -161,7 +161,7 @@ export default function FindingsView({ live }: { live: LiveSignals }) {
         <p className="text-xs mt-1" style={muted}>
           {day(data.start)} – {day(data.end)} · last 12 months from {day(data.recentFrom)} · updated {day(data.generatedAt)}
         </p>
-        <div className="flex items-start gap-2 text-xs mt-3 rounded-lg px-3 py-2" style={{ background: 'rgba(167,139,250,0.10)' }}>
+        <div className="flex items-start gap-2 text-xs mt-3 rounded-lg px-3 py-2" style={{ background: 'color-mix(in srgb, var(--purple) 10%, transparent)' }}>
           <Radio size={14} style={{ color: LIVE }} className="shrink-0 mt-0.5" />
           <span>
             <span className="font-semibold">Live alerts:</span> the {live.statuses.length} setups that can be known by 11:00 ET (hits and your picks) are watched for every morning. {live.summary}

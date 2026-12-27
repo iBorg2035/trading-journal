@@ -42,8 +42,8 @@ function RangeBar({ low, high, price }: { low: number; high: number; price: numb
   const left = `${((x + 0.5) / 2) * 100}%`
   return (
     <div className="relative h-8 my-2" aria-hidden>
-      <div className="absolute top-3 h-2 rounded" style={{ left: '25%', width: '50%', background: 'rgba(167,139,250,0.25)', border: '1px solid #a78bfa' }} />
-      <div className="absolute top-2.5 h-3 w-px" style={{ left: '50%', background: '#a78bfa' }} />
+      <div className="absolute top-3 h-2 rounded" style={{ left: '25%', width: '50%', background: 'color-mix(in srgb, var(--purple) 25%, transparent)', border: '1px solid var(--purple)' }} />
+      <div className="absolute top-2.5 h-3 w-px" style={{ left: '50%', background: 'var(--purple)' }} />
       <div className="absolute top-0 h-8 w-0.5 rounded" style={{ left, background: 'var(--text)' }} />
       <span className="absolute top-6 text-[10px] -translate-x-1/2" style={{ left: '25%', ...muted }}>low</span>
       <span className="absolute top-6 text-[10px] -translate-x-1/2" style={{ left: '75%', ...muted }}>high</span>
@@ -91,7 +91,7 @@ export function OrbLiveCard({ view, error, ageMin }: { view: OrbView | null; err
     <section className="rounded-xl p-5 mb-6" style={card} aria-labelledby="orb-live">
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <h3 id="orb-live" className="font-semibold flex items-center gap-2">
-          <Crosshair size={16} style={{ color: '#a78bfa' }} /> MNQ 9–10am range{view?.phase === 'closed' ? ': today' : ', live'}
+          <Crosshair size={16} style={{ color: 'var(--purple)' }} /> MNQ 9–10am range{view?.phase === 'closed' ? ': today' : ', live'}
         </h3>
         {view?.price != null && (
           <p className="text-sm tabular-nums">

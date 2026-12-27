@@ -67,7 +67,7 @@ export default function AccountsSettings({ email, userId, accounts, initialId }:
     <button key={a.id} onClick={() => setSelectedId(a.id)}
       className="px-3 py-1.5 rounded-lg text-sm"
       style={{
-        background: selected?.id === a.id ? 'var(--green)' : 'var(--bg)',
+        background: selected?.id === a.id ? 'var(--accent)' : 'var(--bg)',
         color: selected?.id === a.id ? '#000' : a.status === 'active' ? 'var(--text)' : 'var(--text-muted)',
         border: '1px solid var(--border)',
       }}>

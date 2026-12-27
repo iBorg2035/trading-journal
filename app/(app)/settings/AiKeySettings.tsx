@@ -70,7 +70,7 @@ export default function AiKeySettings({ userId, saved: initial, ready, owner }: 
   return (
     <div id="ai-key" className="rounded-xl p-6 mt-6 scroll-mt-4" style={cardStyle}>
       <h3 className="font-semibold mb-1 flex items-center gap-2">
-        <Sparkles size={16} style={{ color: '#c084fc' }} /> AI coach
+        <Sparkles size={16} style={{ color: 'var(--purple)' }} /> AI coach
       </h3>
       <p className="text-xs mb-4" style={muted}>
         {owner

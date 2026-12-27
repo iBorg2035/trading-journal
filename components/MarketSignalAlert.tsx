@@ -17,8 +17,8 @@ export default async function MarketSignalAlert({ signals }: { signals: TodaySig
   return (
     <div className="shrink-0 px-4 pt-4 lg:px-8">
       <div className="flex items-start gap-3 rounded-lg px-4 py-2.5 text-sm"
-        style={{ background: 'rgba(167,139,250,0.10)', border: '1px solid #a78bfa' }}>
-        <Radio size={16} style={{ color: '#a78bfa' }} className="shrink-0 mt-0.5" />
+        style={{ background: 'color-mix(in srgb, var(--purple) 10%, transparent)', border: '1px solid var(--purple)' }}>
+        <Radio size={16} style={{ color: 'var(--purple)' }} className="shrink-0 mt-0.5" />
         <div className="flex-1 space-y-2" style={{ color: 'var(--text)' }}>
           {fired.map(s => {
             const { headline, summary, advice } = bannerLines(s)

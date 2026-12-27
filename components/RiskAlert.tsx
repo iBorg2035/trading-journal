@@ -44,10 +44,10 @@ export default function RiskAlert({ accounts, showNames }: { accounts: { account
   return (
     <div className="shrink-0 px-4 lg:px-8 pt-4 space-y-2">
       {alerts.map(a => {
-        const color = a.level === 'stop' ? 'var(--red)' : '#facc15'
+        const color = a.level === 'stop' ? 'var(--red)' : 'var(--yellow)'
         return (
           <Link key={a.text} href="/risk" className="flex items-center gap-3 rounded-lg px-4 py-2.5 text-sm hover:opacity-90"
-            style={{ background: a.level === 'stop' ? 'rgba(248,113,113,0.12)' : 'rgba(250,204,21,0.10)', border: `1px solid ${color}` }}>
+            style={{ background: a.level === 'stop' ? 'color-mix(in srgb, var(--red) 12%, transparent)' : 'color-mix(in srgb, var(--yellow) 10%, transparent)', border: `1px solid ${color}` }}>
             <AlertTriangle size={16} style={{ color }} className="shrink-0" />
             <span style={{ color: 'var(--text)' }}>{a.text}</span>
           </Link>

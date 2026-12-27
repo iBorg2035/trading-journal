@@ -59,7 +59,7 @@ export default function Header({ title }: Props) {
           <button
             onClick={() => setShowTrade(true)}
             className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90"
-            style={{ background: 'var(--green)', color: '#000' }}
+            style={{ background: 'var(--accent)', color: '#000' }}
           >
             <Plus size={14} />
             {onBacktestPage ? 'Add Backtest' : 'Add Trade'}

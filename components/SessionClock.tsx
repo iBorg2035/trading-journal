@@ -41,7 +41,7 @@ export default function SessionClock({ blocked = [], compact = false }: { blocke
         {c.title}{c.open && !c.blocked && <span className="font-normal" style={{ color: MUTED }}>· until {c.until}</span>}
       </p>
       {c.open && c.blocked && <p className="text-xs" style={{ color: RED }}>Not a session you trade{c.next ? ` · next: ${c.next}` : ''}</p>}
-      {c.open && !c.blocked && c.earlyClose && <p className="text-xs" style={{ color: '#facc15' }}>Early close today</p>}
+      {c.open && !c.blocked && c.earlyClose && <p className="text-xs" style={{ color: 'var(--yellow)' }}>Early close today</p>}
       {!c.open && <p className="text-xs" style={{ color: MUTED }}>{c.next}</p>}
     </div>
   )

@@ -22,7 +22,7 @@ function statusText(p: GoalProgress): { text: string; color: string } {
     case 'limit_hit': return { text: `Max loss hit — stop trading for the ${unit}.`, color: 'var(--red)' }
     case 'reached': return { text: `Target reached${p.pnl > p.target! ? ` with ${money(p.pnl - p.target!)} to spare` : ''}.`, color: 'var(--green)' }
     case 'on_pace': return { text: `On pace — ${money(p.target! - p.pnl)} to go.`, color: 'var(--green)' }
-    case 'behind': return { text: `${money(p.pace! - p.pnl)} behind pace — ${money(p.target! - p.pnl)} to go.`, color: '#facc15' }
+    case 'behind': return { text: `${money(p.pace! - p.pnl)} behind pace — ${money(p.target! - p.pnl)} to go.`, color: 'var(--yellow)' }
     default: return { text: p.lossLimit != null ? `${money(Math.max(0, p.lossLimit + Math.min(p.pnl, 0)))} of the max loss left.` : '', color: 'var(--text-muted)' }
   }
 }
@@ -151,7 +151,7 @@ export default function GoalsCard({ userId, scope, scopeLabel, initialGoals, tra
     <section className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
       <div className="flex items-start justify-between gap-2 mb-4">
         <div className="flex items-start gap-2">
-          <Target size={16} className="mt-0.5 shrink-0" style={{ color: 'var(--green)' }} />
+          <Target size={16} className="mt-0.5 shrink-0" style={{ color: 'var(--accent)' }} />
           <div>
             <h3 className="text-sm font-semibold">Goals</h3>
             <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>{scopeLabel} · by trading day</p>
@@ -191,7 +191,7 @@ export default function GoalsCard({ userId, scope, scopeLabel, initialGoals, tra
           {error && <p className="text-xs" style={{ color: 'var(--red)' }}>{error}</p>}
           <div className="flex gap-2">
             <button type="submit" disabled={saving} className="px-4 py-1.5 rounded-lg text-sm font-semibold disabled:opacity-50"
-              style={{ background: 'var(--green)', color: '#000' }}>{saving ? 'Saving…' : 'Save goals'}</button>
+              style={{ background: 'var(--accent)', color: '#000' }}>{saving ? 'Saving…' : 'Save goals'}</button>
             <button type="button" disabled={saving} onClick={() => { setEditing(false); setError('') }}
               className="px-4 py-1.5 rounded-lg text-sm" style={{ ...inputStyle, color: 'var(--text-muted)' }}>Cancel</button>
           </div>

@@ -186,12 +186,12 @@ export default function ReplayClient({ trades, availableDays, initialDay, initia
     const tag = p.t.kind === 'backtest' ? 'BT ' : ''
     const out: ChartMarker[] = [{
       time: bucketOf(p.fill, tf), position: long ? 'belowBar' : 'aboveBar', shape: long ? 'arrowUp' : 'arrowDown',
-      color: p.t.kind === 'backtest' ? '#60a5fa' : long ? '#4ade80' : '#f87171', text: `${tag}${long ? 'L' : 'S'} ${p.t.entry_price}`,
+      color: p.t.kind === 'backtest' ? 'var(--blue)' : long ? 'var(--green)' : 'var(--red)', text: `${tag}${long ? 'L' : 'S'} ${p.t.entry_price}`,
     }]
     if (p.exit && (!spoilerFree || p.exit <= cursor)) {
       const pnl = p.t.net_pnl
       out.push({ time: bucketOf(p.exit, tf), position: long ? 'aboveBar' : 'belowBar', shape: 'circle',
-        color: pnl != null && pnl >= 0 ? '#4ade80' : '#f87171', text: `${tag}exit ${p.t.exit_price}${pnl != null ? ` ${fmt(pnl)}` : ''}` })
+        color: pnl != null && pnl >= 0 ? 'var(--green)' : 'var(--red)', text: `${tag}exit ${p.t.exit_price}${pnl != null ? ` ${fmt(pnl)}` : ''}` })
     }
     return out
   }).sort((a, b) => a.time - b.time)
@@ -202,8 +202,8 @@ export default function ReplayClient({ trades, availableDays, initialDay, initia
   for (const p of placed) {
     if (p.fill > cursor || (p.exit != null && p.exit <= cursor)) continue
     lines.push({ key: `e${p.t.id}`, price: p.t.entry_price, color: '#e5e7eb', title: 'entry', dashed: true })
-    if (p.t.stop_loss) lines.push({ key: `s${p.t.id}`, price: p.t.stop_loss, color: '#f87171', title: 'stop', dashed: true })
-    if (p.t.take_profit) lines.push({ key: `t${p.t.id}`, price: p.t.take_profit, color: '#4ade80', title: 'target', dashed: true })
+    if (p.t.stop_loss) lines.push({ key: `s${p.t.id}`, price: p.t.stop_loss, color: 'var(--red)', title: 'stop', dashed: true })
+    if (p.t.take_profit) lines.push({ key: `t${p.t.id}`, price: p.t.take_profit, color: 'var(--green)', title: 'target', dashed: true })
   }
   const levels = useMemo(() => (data ? referenceLevels(data.day, data.bars, data.prev) : []), [data])
   if (showLevels) for (const l of levels) if (l.knownAt <= cursor) lines.push({ key: l.key, price: l.price, color: l.color, title: l.label })
@@ -236,7 +236,7 @@ export default function ReplayClient({ trades, availableDays, initialDay, initia
           <div className="flex gap-1">
             {(['both', 'live', 'backtest'] as Kind[]).map(k => (
               <button key={k} onClick={() => setKind(k)} className={btn}
-                style={{ background: kind === k ? 'var(--green)' : 'var(--bg)', color: kind === k ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                style={{ background: kind === k ? 'var(--accent)' : 'var(--bg)', color: kind === k ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                 {k === 'both' ? 'Live + Backtest' : k === 'live' ? 'Live' : 'Backtest'}
               </button>
             ))}
@@ -272,7 +272,7 @@ export default function ReplayClient({ trades, availableDays, initialDay, initia
                 <button key={d} onClick={() => has && openDay(d)} disabled={!has}
                   title={has ? '' : 'No 1-minute data for this day'}
                   className="w-full text-left px-4 py-2 text-sm flex justify-between items-center disabled:opacity-40"
-                  style={{ background: d === day ? 'rgba(74,222,128,0.1)' : 'transparent', color: d === day ? 'var(--green)' : 'var(--text)', borderBottom: '1px solid var(--border)' }}>
+                  style={{ background: d === day ? 'color-mix(in srgb, var(--accent) 10%, transparent)' : 'transparent', color: d === day ? 'var(--accent)' : 'var(--text)', borderBottom: '1px solid var(--border)' }}>
                   <span>{d}</span>
                   <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                     {live ? `${live}L` : ''}{live && bt ? ' · ' : ''}{bt ? `${bt}BT` : ''}
@@ -296,7 +296,7 @@ export default function ReplayClient({ trades, availableDays, initialDay, initia
               <div className="rounded-xl p-3 flex flex-wrap items-center gap-2" style={cardStyle}>
                 <button onClick={() => step(-1)} aria-label="Back one candle" className={btn} style={{ background: 'var(--bg)', border: '1px solid var(--border)' }} title="Back one candle (←)"><ChevronLeft size={14} /></button>
                 <button onClick={() => setPlaying(p => !p)} disabled={!data} className={`${btn} font-semibold flex items-center gap-1`}
-                  style={{ background: 'var(--green)', color: '#000' }} title="Play / pause (space)">
+                  style={{ background: 'var(--accent)', color: '#000' }} title="Play / pause (space)">
                   {playing ? <><Pause size={13} /> Pause</> : <><Play size={13} /> Play</>}
                 </button>
                 <button onClick={() => step(1)} aria-label="Forward one candle" className={btn} style={{ background: 'var(--bg)', border: '1px solid var(--border)' }} title="Forward one candle (→)"><ChevronRight size={14} /></button>
@@ -309,7 +309,7 @@ export default function ReplayClient({ trades, availableDays, initialDay, initia
                 <div className="flex gap-1">
                   {TFS.map(m => (
                     <button key={m} onClick={() => setTf(m)} className={btn}
-                      style={{ background: tf === m ? 'var(--green)' : 'var(--bg)', color: tf === m ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>{m}m</button>
+                      style={{ background: tf === m ? 'var(--accent)' : 'var(--bg)', color: tf === m ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>{m}m</button>
                   ))}
                 </div>
                 <span className="text-xs font-mono ml-auto" style={{ color: 'var(--text)' }}>{cursorLabel}</span>
@@ -341,7 +341,7 @@ export default function ReplayClient({ trades, availableDays, initialDay, initia
                     <Layers size={12} /> Levels
                   </button>
                   <button onClick={() => currentPrice != null && setLogAt({ date: etYMD(cursor), time: etHHMM(cursor), price: currentPrice })} disabled={!data}
-                    className={`${btn} font-semibold flex items-center gap-1`} style={{ background: '#60a5fa', color: '#000' }}>
+                    className={`${btn} font-semibold flex items-center gap-1`} style={{ background: 'var(--blue)', color: '#000' }}>
                     <FlaskConical size={12} /> Log backtest here
                   </button>
                 </div>
@@ -364,7 +364,7 @@ export default function ReplayClient({ trades, availableDays, initialDay, initia
                         return (
                           <tr key={p.t.id} onClick={() => { setPlaying(false); setCursor(Math.max(firstBar, p.fill - 15 * 60)) }}
                             className="cursor-pointer hover:opacity-80" style={{ borderBottom: '1px solid var(--border)' }}>
-                            <td className="px-3 py-2"><span className="text-xs px-1.5 py-0.5 rounded" style={{ background: p.t.kind === 'backtest' ? 'rgba(96,165,250,0.15)' : 'rgba(74,222,128,0.12)', color: p.t.kind === 'backtest' ? '#60a5fa' : 'var(--green)' }}>{p.t.kind === 'backtest' ? 'BT' : 'Live'}</span></td>
+                            <td className="px-3 py-2"><span className="text-xs px-1.5 py-0.5 rounded" style={{ background: p.t.kind === 'backtest' ? 'color-mix(in srgb, var(--blue) 15%, transparent)' : 'color-mix(in srgb, var(--green) 12%, transparent)', color: p.t.kind === 'backtest' ? 'var(--blue)' : 'var(--green)' }}>{p.t.kind === 'backtest' ? 'BT' : 'Live'}</span></td>
                             <td className="px-3 py-2 font-mono text-xs">{p.fill <= cursor || !spoilerFree ? etHHMM(p.fill) : '—'}</td>
                             <td className="px-3 py-2 uppercase text-xs" style={{ color: p.t.side === 'long' ? 'var(--green)' : 'var(--red)' }}>{p.t.side}</td>
                             <td className="px-3 py-2">{p.fill <= cursor || !spoilerFree ? p.t.entry_price : '—'}</td>

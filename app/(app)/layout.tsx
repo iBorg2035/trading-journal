@@ -1,4 +1,5 @@
 import { Suspense } from 'react'
+import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import Sidebar from '@/components/Sidebar'
 import RiskAlert from '@/components/RiskAlert'
@@ -11,6 +12,7 @@ import StaleJournalAlert from '@/components/StaleJournalAlert'
 import InactiveAccountAlert from '@/components/InactiveAccountAlert'
 import BackupAlert from '@/components/BackupAlert'
 import { isCombined } from '@/lib/accounts'
+import { THEME_COOKIE, themeOf } from '@/lib/themes'
 import { getUser, getAccountContext, getRiskInputs, getPlanRules, getMarketCalendar, getTodaySignals, getBackupStatus, getMarketCapture, getOwner } from '@/lib/session'
 
 // Only the auth check is awaited here, so the redirect stays a real HTTP redirect and
@@ -23,9 +25,10 @@ import { getUser, getAccountContext, getRiskInputs, getPlanRules, getMarketCalen
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getUser()
   if (!user) redirect('/login')
+  const theme = themeOf((await cookies()).get(THEME_COOKIE)?.value)
 
   return (
-    <div className="flex flex-col lg:flex-row h-full">
+    <div data-theme={theme} className="flex flex-col lg:flex-row h-full">
       <Suspense fallback={<SidebarPlaceholder />}>
         <AppSidebar userId={user.id} email={user.email ?? ''} />
       </Suspense>

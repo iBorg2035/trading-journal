@@ -295,7 +295,7 @@ export default function SettingsClient({ initial }: { initial: Account }) {
             {PROP_FIRM_PRESETS.map(p => (
               <button key={p.label} onClick={() => applyPreset(p.label)}
                 className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors"
-                style={{ background: form.prop_firm === p.label ? 'var(--green)' : 'var(--bg)', color: form.prop_firm === p.label ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                style={{ background: form.prop_firm === p.label ? 'var(--accent)' : 'var(--bg)', color: form.prop_firm === p.label ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                 {p.label}
               </button>
             ))}
@@ -361,7 +361,7 @@ export default function SettingsClient({ initial }: { initial: Account }) {
             {([['intraday', 'Intraday'], ['eod', 'End of Day']] as const).map(([v, l]) => (
               <button key={v} onClick={() => set('trailing_mode', v)}
                 className="flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors"
-                style={{ background: form.trailing_mode === v ? 'var(--green)' : 'var(--bg)', color: form.trailing_mode === v ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                style={{ background: form.trailing_mode === v ? 'var(--accent)' : 'var(--bg)', color: form.trailing_mode === v ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                 {l}
               </button>
             ))}
@@ -373,8 +373,8 @@ export default function SettingsClient({ initial }: { initial: Account }) {
         </div>
 
         {sanityWarnings.length > 0 && (
-          <div className="mt-4 px-3 py-2 rounded-lg space-y-1" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
-            {sanityWarnings.map((w, i) => <p key={i} className="text-xs" style={{ color: '#facc15' }}>{w}</p>)}
+          <div className="mt-4 px-3 py-2 rounded-lg space-y-1" style={{ background: 'color-mix(in srgb, var(--yellow) 8%, transparent)', border: '1px solid var(--yellow)' }}>
+            {sanityWarnings.map((w, i) => <p key={i} className="text-xs" style={{ color: 'var(--yellow)' }}>{w}</p>)}
           </div>
         )}
 
@@ -387,7 +387,7 @@ export default function SettingsClient({ initial }: { initial: Account }) {
         </div>
 
         {pending && (
-          <div className="mt-4 rounded-lg p-4 space-y-2" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
+          <div className="mt-4 rounded-lg p-4 space-y-2" style={{ background: 'color-mix(in srgb, var(--yellow) 8%, transparent)', border: '1px solid var(--yellow)' }}>
             <p className="text-sm font-semibold">Scheduled for {pending.date}</p>
             {Object.entries(pending.changes).map(([f, v]) => (
               <p key={f} className="text-sm" style={{ color: 'var(--text-muted)' }}>
@@ -401,7 +401,7 @@ export default function SettingsClient({ initial }: { initial: Account }) {
         {error && <p className="text-sm mt-4" style={{ color: 'var(--red)' }}>{error}</p>}
 
         <div className="flex items-center gap-3 mt-5">
-          <button onClick={handleSave} disabled={saving} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+          <button onClick={handleSave} disabled={saving} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--accent)', color: '#000' }}>
             {saving ? 'Saving...' : 'Save Risk Profile'}
           </button>
           {saved && (
@@ -452,7 +452,7 @@ export default function SettingsClient({ initial }: { initial: Account }) {
             <div className="flex gap-2">
               <button onClick={handleNewEval} disabled={resetting}
                 className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50"
-                style={{ background: 'var(--green)', color: '#000' }}>
+                style={{ background: 'var(--accent)', color: '#000' }}>
                 {resetting ? 'Resetting...' : 'Confirm — Start New Eval'}
               </button>
               <button onClick={() => setShowResetConfirm(false)}

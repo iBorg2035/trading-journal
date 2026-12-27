@@ -35,7 +35,7 @@ export default async function IctPage() {
       <Header title="ICT" />
       <div className="flex-1 overflow-y-auto p-4 lg:p-8 space-y-6">
         {(error || btError) && (
-          <div className="px-4 py-3 rounded-lg text-sm" style={{ background: 'rgba(248,113,113,0.1)', border: '1px solid var(--red)', color: 'var(--red)' }}>
+          <div className="px-4 py-3 rounded-lg text-sm" style={{ background: 'color-mix(in srgb, var(--red) 10%, transparent)', border: '1px solid var(--red)', color: 'var(--red)' }}>
             Could not load your {error ? 'trades' : 'backtests'}: {(error ?? btError)!.message}
           </div>
         )}

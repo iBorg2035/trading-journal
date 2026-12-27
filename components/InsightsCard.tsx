@@ -13,7 +13,7 @@ export default function InsightsCard({ insights, title = 'Coach insights', subti
   return (
     <section className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
       <div className="flex items-start gap-2 mb-4">
-        <Lightbulb size={16} className="mt-0.5 shrink-0" style={{ color: '#facc15' }} />
+        <Lightbulb size={16} className="mt-0.5 shrink-0" style={{ color: 'var(--yellow)' }} />
         <div>
           <h3 className="text-sm font-semibold">{title}</h3>
           {subtitle && <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>{subtitle}</p>}

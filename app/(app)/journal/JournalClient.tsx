@@ -375,13 +375,13 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
                   <button key={d} onClick={() => selectDate(dateStr)}
                     className="aspect-square flex items-center justify-center text-xs rounded-full transition-colors relative"
                     style={{
-                      background: isSelected ? 'var(--green)' : 'transparent',
-                      color: isSelected ? '#000' : isToday ? 'var(--green)' : 'var(--text)',
+                      background: isSelected ? 'var(--accent)' : 'transparent',
+                      color: isSelected ? '#000' : isToday ? 'var(--accent)' : 'var(--text)',
                       fontWeight: isToday || isSelected ? 600 : 400,
-                      outline: isToday && !isSelected ? '1px solid var(--green)' : 'none',
+                      outline: isToday && !isSelected ? '1px solid var(--accent)' : 'none',
                     }}>
                     {d}
-                    {hasEntry && !isSelected && <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full" style={{ background: 'var(--green)' }} />}
+                    {hasEntry && !isSelected && <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full" style={{ background: 'var(--accent)' }} />}
                   </button>
                 )
               })}
@@ -421,7 +421,7 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
                         )}
                       </div>
                       {isOpen ? (
-                        <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: 'rgba(96,165,250,0.15)', color: '#60a5fa' }}>OPEN</span>
+                        <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: 'color-mix(in srgb, var(--blue) 15%, transparent)', color: 'var(--blue)' }}>OPEN</span>
                       ) : (
                         <span className="text-sm font-semibold" style={{ color: win ? 'var(--green)' : 'var(--red)' }}>
                           {signedUsd(pnl)}
@@ -503,7 +503,7 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
             <p className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Screenshots</p>
             <button onClick={() => fileInputRef.current?.click()} disabled={uploading}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50"
-              style={{ background: 'var(--green)', color: '#000' }}>
+              style={{ background: 'var(--accent)', color: '#000' }}>
               <Upload size={12} />
               {uploading ? 'Uploading...' : 'Upload'}
             </button>
@@ -612,7 +612,7 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
               <div key={rule.id} className="flex items-center gap-3 group">
                 <button onClick={() => toggleRule(rule.id)} role="checkbox" aria-checked={!!dayChecks?.[rule.id]}
                   className="w-5 h-5 rounded flex items-center justify-center shrink-0 transition-colors"
-                  style={{ background: dayChecks?.[rule.id] ? 'var(--green)' : 'var(--bg)', border: `1px solid ${dayChecks?.[rule.id] ? 'var(--green)' : 'var(--border)'}` }}>
+                  style={{ background: dayChecks?.[rule.id] ? 'var(--accent)' : 'var(--bg)', border: `1px solid ${dayChecks?.[rule.id] ? 'var(--accent)' : 'var(--border)'}` }}>
                   {dayChecks?.[rule.id] && <Check size={13} color="#000" strokeWidth={3} />}
                 </button>
                 <span className="text-sm flex-1 cursor-pointer select-none" onClick={() => toggleRule(rule.id)}>{rule.name}</span>
@@ -627,7 +627,7 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
           {savedFlash && <p className="text-sm" style={{ color: 'var(--green)' }}>Saved ✓</p>}
           <button onClick={saveEntry} disabled={saving}
             className="px-6 py-2.5 rounded-lg text-sm font-semibold disabled:opacity-50"
-            style={{ background: 'var(--green)', color: '#000' }}>
+            style={{ background: 'var(--accent)', color: '#000' }}>
             {saving ? 'Saving...' : 'Save Entry'}
           </button>
         </div>

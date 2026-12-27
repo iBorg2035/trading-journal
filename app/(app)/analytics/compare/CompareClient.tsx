@@ -120,7 +120,7 @@ export default function CompareClient({ trades, today }: { trades: CompareRow[];
           {PRESETS.map(p => (
             <button key={p.value} type="button" role="radio" aria-checked={preset === p.value} onClick={() => setPreset(p.value)}
               className="px-3 py-1.5 rounded-lg text-sm"
-              style={{ background: preset === p.value ? 'var(--green)' : 'var(--bg)', color: preset === p.value ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+              style={{ background: preset === p.value ? 'var(--accent)' : 'var(--bg)', color: preset === p.value ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
               {p.label}
             </button>
           ))}
@@ -195,14 +195,14 @@ export default function CompareClient({ trades, today }: { trades: CompareRow[];
           <p className="text-xs mb-4" style={muted}>Day 1 is each range&apos;s first trading day with trades.</p>
           <ResponsiveContainer width="100%" height={240}>
             <LineChart data={curve}>
-              <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={64} tickFormatter={axisUsd} />
+              <XAxis dataKey="day" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} width={64} tickFormatter={axisUsd} />
               <ReferenceLine y={0} stroke="var(--border)" />
               <Tooltip contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
                 labelFormatter={v => `Day ${v}`} formatter={(v, name) => [v == null ? '—' : money(Number(v)), name]} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Line type="monotone" dataKey="a" name={a.label} stroke="#4ade80" strokeWidth={2} dot={false} connectNulls={false} />
-              <Line type="monotone" dataKey="b" name={b.label} stroke="#60a5fa" strokeWidth={2} dot={false} connectNulls={false} />
+              <Line type="monotone" dataKey="a" name={a.label} stroke="var(--green)" strokeWidth={2} dot={false} connectNulls={false} />
+              <Line type="monotone" dataKey="b" name={b.label} stroke="var(--blue)" strokeWidth={2} dot={false} connectNulls={false} />
             </LineChart>
           </ResponsiveContainer>
         </div>

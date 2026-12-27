@@ -38,13 +38,13 @@ export default function RulesAdherence({ stats, hasRules }: { stats: AdherenceSt
       {stats.daysWithChecklist === 0 ? (
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
           {hasRules ? 'Tick your rules in the ' : 'Add your trading rules in the '}
-          <Link href="/journal" className="underline" style={{ color: 'var(--green)' }}>Journal</Link>
+          <Link href="/journal" className="underline" style={{ color: 'var(--accent)' }}>Journal</Link>
           {hasRules ? ' and save the entry each day' : ', then tick them off each day'} to see whether following them pays.
         </p>
       ) : stats.daysWithTrades === 0 ? (
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
           None of your saved checklists is on a day with closed trades in this view, so there&apos;s no P&amp;L to compare yet.
-          Save the <Link href="/journal" className="underline" style={{ color: 'var(--green)' }}>Journal</Link> checklist on days you trade.
+          Save the <Link href="/journal" className="underline" style={{ color: 'var(--accent)' }}>Journal</Link> checklist on days you trade.
         </p>
       ) : (
         <div className="space-y-5">
@@ -67,7 +67,7 @@ export default function RulesAdherence({ stats, hasRules }: { stats: AdherenceSt
                   {stats.perRule.map(r => (
                     <tr key={r.ruleId} style={{ borderBottom: '1px solid var(--border)' }}>
                       <td className="py-2 pr-4">{r.name}</td>
-                      <td className="py-2 pr-4" style={{ color: (r.followedPct ?? 0) >= 0.8 ? 'var(--green)' : (r.followedPct ?? 0) >= 0.5 ? '#facc15' : 'var(--red)' }}>
+                      <td className="py-2 pr-4" style={{ color: (r.followedPct ?? 0) >= 0.8 ? 'var(--green)' : (r.followedPct ?? 0) >= 0.5 ? 'var(--yellow)' : 'var(--red)' }}>
                         {r.followedPct == null ? '—' : `${Math.round(r.followedPct * 100)}%`}
                         <span className="text-xs ml-1" style={{ color: 'var(--text-muted)' }}>of {r.recordedDays}d</span>
                       </td>

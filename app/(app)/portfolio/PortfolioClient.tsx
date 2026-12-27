@@ -64,7 +64,7 @@ export default function PortfolioClient({ trades }: { trades: Trade[] }) {
     return (
       <div className="flex flex-col items-center justify-center h-full min-h-96 text-center">
         <div className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4" style={cardStyle}>
-          <Briefcase size={28} style={{ color: 'var(--green)' }} />
+          <Briefcase size={28} style={{ color: 'var(--accent)' }} />
         </div>
         <h2 className="text-xl font-semibold mb-2">No trades yet</h2>
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
@@ -123,7 +123,7 @@ export default function PortfolioClient({ trades }: { trades: Trade[] }) {
                   <td className="px-6 py-3">
                     <button onClick={() => setEditTrade(t)}
                       className="px-3 py-1 rounded text-xs font-semibold hover:opacity-80 transition-opacity"
-                      style={{ background: 'var(--green)', color: '#000' }}>
+                      style={{ background: 'var(--accent)', color: '#000' }}>
                       Close
                     </button>
                   </td>
@@ -161,7 +161,7 @@ export default function PortfolioClient({ trades }: { trades: Trade[] }) {
                     className="absolute top-0 h-full rounded"
                     style={{
                       width: `${Math.min(Math.abs(s.pnl) / maxAbsPnl * 100, 100)}%`,
-                      background: s.pnl >= 0 ? 'rgba(74,222,128,0.25)' : 'rgba(248,113,113,0.25)',
+                      background: s.pnl >= 0 ? 'color-mix(in srgb, var(--green) 25%, transparent)' : 'color-mix(in srgb, var(--red) 25%, transparent)',
                       left: s.pnl >= 0 ? 0 : undefined,
                       right: s.pnl < 0 ? 0 : undefined,
                     }}

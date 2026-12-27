@@ -334,7 +334,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
 
         {/* Body */}
         <div className="overflow-y-auto flex-1 px-6 py-5 space-y-5">
-          <p className="text-xs px-3 py-2 rounded-lg" style={{ background: 'rgba(96,165,250,0.1)', color: '#60a5fa' }}>
+          <p className="text-xs px-3 py-2 rounded-lg" style={{ background: 'color-mix(in srgb, var(--blue) 10%, transparent)', color: 'var(--blue)' }}>
             Hypothetical trade against historical data — kept fully separate from your live prop-eval trades.
           </p>
 
@@ -343,7 +343,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
             {ASSET_TYPES.map(t => (
               <button key={t} onClick={() => set('asset_type', t)}
                 className="flex-1 py-1.5 rounded-md text-xs font-semibold uppercase tracking-wider transition-colors"
-                style={{ background: form.asset_type === t ? 'var(--green)' : 'transparent', color: form.asset_type === t ? '#000' : 'var(--text-muted)' }}>
+                style={{ background: form.asset_type === t ? 'var(--accent)' : 'transparent', color: form.asset_type === t ? '#000' : 'var(--text-muted)' }}>
                 {t}
               </button>
             ))}
@@ -355,7 +355,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
               {(['call', 'put', 'spread'] as OptionType[]).map(t => (
                 <button key={t} onClick={() => set('option_type', t)}
                   className="flex-1 py-1.5 rounded-md text-xs font-semibold uppercase tracking-wider transition-colors"
-                  style={{ background: form.option_type === t ? 'var(--green)' : 'transparent', color: form.option_type === t ? '#000' : 'var(--text-muted)' }}>
+                  style={{ background: form.option_type === t ? 'var(--accent)' : 'transparent', color: form.option_type === t ? '#000' : 'var(--text-muted)' }}>
                   {t}
                 </button>
               ))}
@@ -391,7 +391,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
                     <button key={s} onClick={() => set('symbol', s)}
                       className="px-2 py-0.5 rounded-full text-xs font-semibold transition-colors"
                       style={{
-                        background: form.symbol.toUpperCase() === s ? 'var(--green)' : 'var(--bg)',
+                        background: form.symbol.toUpperCase() === s ? 'var(--accent)' : 'var(--bg)',
                         color: form.symbol.toUpperCase() === s ? '#000' : 'var(--text-muted)',
                         border: '1px solid var(--border)',
                       }}>
@@ -412,7 +412,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
                 {SESSIONS.map(({ value, label, hours }) => (
                   <button key={value} title={`${label} ${hours} ET`} onClick={() => set('session', form.session === value ? '' : value)}
                     className="flex-1 py-1.5 rounded-md text-xs font-semibold transition-colors"
-                    style={{ background: form.session === value ? 'var(--green)' : 'var(--bg)', color: form.session === value ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                    style={{ background: form.session === value ? 'var(--accent)' : 'var(--bg)', color: form.session === value ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                     {label}
                   </button>
                 ))}
@@ -439,7 +439,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
               {(['long', 'short'] as Side[]).map(s => (
                 <button key={s} onClick={() => set('side', s)}
                   className="flex-1 py-2.5 text-sm font-semibold uppercase transition-colors"
-                  style={{ background: form.side === s ? (s === 'long' ? 'var(--green)' : '#ef4444') : 'transparent', color: form.side === s ? '#000' : 'var(--text-muted)' }}>
+                  style={{ background: form.side === s ? (s === 'long' ? 'var(--green)' : 'var(--red)') : 'transparent', color: form.side === s ? '#000' : 'var(--text-muted)' }}>
                   {s}
                 </button>
               ))}
@@ -523,7 +523,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
                   if (!Number.isFinite(mae) || !Number.isFinite(entry)) return null
                   const adverse = (form.side === 'long' ? entry - mae : mae - entry) * qty * pv
                   return adverse < 0
-                    ? <p className="text-xs" style={{ color: '#facc15' }}>on the favorable side of entry — never went against you</p>
+                    ? <p className="text-xs" style={{ color: 'var(--yellow)' }}>on the favorable side of entry — never went against you</p>
                     : <p className="text-xs" style={{ color: 'var(--text-muted)' }}>= ${adverse.toFixed(2)} against you</p>
                 })()}
               </div>
@@ -537,7 +537,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
                   if (!Number.isFinite(mfe) || !Number.isFinite(entry)) return null
                   const favorable = (form.side === 'long' ? mfe - entry : entry - mfe) * qty * pv
                   return favorable < 0
-                    ? <p className="text-xs" style={{ color: '#facc15' }}>on the adverse side of entry — never ran in your favor</p>
+                    ? <p className="text-xs" style={{ color: 'var(--yellow)' }}>on the adverse side of entry — never ran in your favor</p>
                     : <p className="text-xs" style={{ color: 'var(--text-muted)' }}>= ${favorable.toFixed(2)} in your favor</p>
                 })()}
               </div>
@@ -569,7 +569,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
                         </span>
                       </div>
                       {wrongSide && (
-                        <p className="text-xs" style={{ color: '#facc15' }}>
+                        <p className="text-xs" style={{ color: 'var(--yellow)' }}>
                           Stop is {form.side === 'long' ? 'above' : 'below'} entry for a {form.side} — if that&apos;s a trailed stop, fine; if it&apos;s your initial stop, the R-multiple is off.
                         </p>
                       )}
@@ -659,7 +659,7 @@ export default function BacktestModal({ onClose, onSaved, backtest, onDeleted, i
             <button onClick={safeClose} className="px-5 py-2 rounded-lg text-sm transition-opacity hover:opacity-70" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
               Cancel
             </button>
-            <button onClick={handleSave} disabled={saving || deleting} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+            <button onClick={handleSave} disabled={saving || deleting} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--accent)', color: '#000' }}>
               {saving ? 'Saving...' : isEditing ? 'Update Backtest' : 'Save Backtest'}
             </button>
           </div>

@@ -17,7 +17,7 @@ export default function FirstSteps() {
         {STEPS.map((s, i) => (
           <li key={s.title} style={{ borderTop: '1px solid var(--border)' }}>
             <Link href={s.href} className="flex gap-4 py-3 transition-opacity hover:opacity-80">
-              <span className="text-sm font-semibold tabular-nums" style={{ color: 'var(--green)' }}>{i + 1}</span>
+              <span className="text-sm font-semibold tabular-nums" style={{ color: 'var(--accent)' }}>{i + 1}</span>
               <span>
                 <span className="block text-sm font-semibold">{s.title}</span>
                 <span className="block text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>{s.text}</span>

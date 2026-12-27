@@ -14,7 +14,7 @@ function Cards({ reports }: { reports: ReportListItem[] }) {
         <li key={r.slug}>
           <Link href={`/reports/${r.slug}`} className="block h-full rounded-xl p-5 transition-colors hover:bg-[var(--bg-hover)]" style={{ border: '1px solid var(--border)' }}>
             <span className="block text-sm font-semibold">{r.title}</span>
-            <span className="block text-sm mt-1.5 leading-relaxed" style={{ color: '#a3a3a3' }}>{r.summary}</span>
+            <span className="block text-sm mt-1.5 leading-relaxed" style={{ color: 'var(--text-muted)' }}>{r.summary}</span>
             <span className="block text-xs mt-3" style={muted}>{checkedOn(r)}</span>
           </Link>
         </li>

@@ -1,16 +1,69 @@
 @import "tailwindcss";
 
-:root {
+/* The color themes (lib/themes). The app's outer element carries the chosen data-theme and
+   :has() applies it to the whole page; data-swatch shows a theme's colors in Settings.
+   --accent is for buttons, links and whatever is selected, always under black text;
+   --green and --red are only for good and bad, so a theme never changes what those mean. */
+
+/* Emerald, the default: Supabase's dark palette. */
+:root, [data-swatch='emerald'] {
+  --bg: #131413;
+  --bg-card: #181a19;
+  --bg-hover: #1e201f;
+  --border: #323433;
+  --text: #edefee;
+  --text-muted: #989a99;
+  --accent: #3ecf8e;
+  --green: #3ecf8e;
+  --green-bg: #002918;
+  --red: #f16a50;
+  --red-bg: #3b1813;
+  --yellow: #db8e00;
+  --blue: #52a9ff;
+  --purple: #a08fff;
+  --pink: #f472b6;
+}
+
+/* Onyx: Vercel's dark palette, with its white buttons. Cobalt and Amethyst are the same
+   with Vercel's blue or purple in their place. */
+:root:has([data-theme='onyx'], [data-theme='cobalt'], [data-theme='amethyst']),
+[data-swatch='onyx'], [data-swatch='cobalt'], [data-swatch='amethyst'] {
+  --bg: #000000;
+  --bg-card: #0a0a0a;
+  --bg-hover: #1a1a1a;
+  --border: #2e2e2e;
+  --text: #ededed;
+  --text-muted: #a1a1a1;
+  --accent: #ededed;
+  --green: #00ca52;
+  --green-bg: #003110;
+  --red: #ff5e63;
+  --red-bg: #440d13;
+  --yellow: #ffb200;
+  --blue: #50a8ff;
+  --purple: #c472fb;
+  --pink: #ff518d;
+}
+:root:has([data-theme='cobalt']), [data-swatch='cobalt'] { --accent: var(--blue); }
+:root:has([data-theme='amethyst']), [data-swatch='amethyst'] { --accent: var(--purple); }
+
+/* Original: the journal's colors before there were themes. */
+:root:has([data-theme='original']), [data-swatch='original'] {
   --bg: #0a0a0a;
   --bg-card: #141414;
   --bg-hover: #1c1c1c;
   --border: #262626;
+  --text: #f5f5f5;
+  --text-muted: #6b7280;
+  --accent: #4ade80;
   --green: #4ade80;
   --green-bg: #052e16;
   --red: #f87171;
   --red-bg: #2d0b0b;
-  --text: #f5f5f5;
-  --text-muted: #6b7280;
+  --yellow: #facc15;
+  --blue: #60a5fa;
+  --purple: #a78bfa;
+  --pink: #f472b6;
 }
 
 * { box-sizing: border-box; }

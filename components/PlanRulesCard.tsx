@@ -137,7 +137,7 @@ export default function PlanRulesCard({ userId, initial, unavailable, extrasUnav
       </div>
 
       {missing && (
-        <p className="text-sm rounded-lg px-4 py-3" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
+        <p className="text-sm rounded-lg px-4 py-3" style={{ background: 'color-mix(in srgb, var(--yellow) 8%, transparent)', border: '1px solid var(--yellow)' }}>
           These rules need a database update first: run <code>{PLAN_RULES_MIGRATION}</code> in the Supabase SQL Editor, then reload this page.
         </p>
       )}
@@ -151,7 +151,7 @@ export default function PlanRulesCard({ userId, initial, unavailable, extrasUnav
               const on = form.blocked.includes(s.value)
               return (
                 <label key={s.value} className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm cursor-pointer"
-                  style={{ background: on ? 'rgba(248,113,113,0.1)' : 'var(--bg)', border: `1px solid ${on ? 'var(--red)' : 'var(--border)'}` }}>
+                  style={{ background: on ? 'color-mix(in srgb, var(--red) 10%, transparent)' : 'var(--bg)', border: `1px solid ${on ? 'var(--red)' : 'var(--border)'}` }}>
                   <input type="checkbox" checked={on} onChange={() => toggle(s.value)} />
                   {s.label} <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{hours(s.hours)}</span>
                 </label>
@@ -180,7 +180,7 @@ export default function PlanRulesCard({ userId, initial, unavailable, extrasUnav
         </div>
 
         {extrasMissing && !missing && (
-          <p className="text-sm rounded-lg px-4 py-3" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
+          <p className="text-sm rounded-lg px-4 py-3" style={{ background: 'color-mix(in srgb, var(--yellow) 8%, transparent)', border: '1px solid var(--yellow)' }}>
             The three rules below need a database update first: run <code>{PLAN_RULES_2_MIGRATION}</code> in the Supabase SQL Editor, then reload this page.
           </p>
         )}
@@ -241,7 +241,7 @@ export default function PlanRulesCard({ userId, initial, unavailable, extrasUnav
 
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={save} disabled={!dirty || disabled}
-          className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+          className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--accent)', color: '#000' }}>
           {saving ? 'Saving…' : 'Save rules'}
         </button>
         {msg && <span className="text-sm" role={msg.ok ? undefined : 'alert'} style={{ color: msg.ok ? 'var(--green)' : 'var(--red)' }}>{msg.text}</span>}

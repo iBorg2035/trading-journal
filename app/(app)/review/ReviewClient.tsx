@@ -198,7 +198,7 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
       <div className="flex flex-wrap items-center gap-1.5">
         <button onClick={() => setWeekIdx(null)}
           className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors"
-          style={{ background: activeWeek === null ? 'var(--green)' : 'var(--bg-card)', color: activeWeek === null ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+          style={{ background: activeWeek === null ? 'var(--accent)' : 'var(--bg-card)', color: activeWeek === null ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
           Full Month
         </button>
         {weeks.map((w, i) => {
@@ -208,7 +208,7 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
           return (
             <button key={w.from} onClick={() => setWeekIdx(isActive ? null : i)}
               className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors"
-              style={{ background: isActive ? 'var(--green)' : 'var(--bg-card)', color: isActive ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+              style={{ background: isActive ? 'var(--accent)' : 'var(--bg-card)', color: isActive ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
               {w.label}
               {wkCount > 0 && (
                 <span className="ml-1.5" style={{ color: isActive ? '#000' : wkPnl >= 0 ? 'var(--green)' : 'var(--red)' }}>
@@ -283,7 +283,7 @@ export default function ReviewClient({ trades: allTrades, journal: allJournal, m
                       <td className="px-6 py-3">
                         {journalDates.has(d.date) ? (
                           <button onClick={e => { e.stopPropagation(); router.push(`/journal?date=${d.date}`) }}
-                            className="flex items-center gap-1 text-xs hover:opacity-70" style={{ color: 'var(--green)' }}
+                            className="flex items-center gap-1 text-xs hover:opacity-70" style={{ color: 'var(--accent)' }}
                             title={`Open ${d.date} in the Journal`}>
                             <FileText size={13} /> entry
                           </button>

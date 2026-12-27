@@ -62,27 +62,27 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
     return (
       <div className="flex flex-col items-center justify-center h-full min-h-96 text-center">
         <div className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4" style={cardStyle}>
-          <Shield size={28} style={{ color: 'var(--green)' }} />
+          <Shield size={28} style={{ color: 'var(--accent)' }} />
         </div>
         <h2 className="text-xl font-semibold mb-2">Set up your risk profile</h2>
         <p className="text-sm mb-6 max-w-md" style={{ color: 'var(--text-muted)' }}>
           Add your account size, daily loss limit, and trailing drawdown to unlock the circuit breaker,
           drawdown tracker, and position-sizing calculator.
         </p>
-        <Link href="/settings" className="px-6 py-2.5 rounded-lg text-sm font-semibold" style={{ background: 'var(--green)', color: '#000' }}>
+        <Link href="/settings" className="px-6 py-2.5 rounded-lg text-sm font-semibold" style={{ background: 'var(--accent)', color: '#000' }}>
           Configure Risk Profile
         </Link>
       </div>
     )
   }
 
-  const ddCushionColor = status.cushionPct > 0.5 ? 'var(--green)' : status.cushionPct > 0.25 ? '#facc15' : 'var(--red)'
+  const ddCushionColor = status.cushionPct > 0.5 ? 'var(--green)' : status.cushionPct > 0.25 ? 'var(--yellow)' : 'var(--red)'
 
   return (
     <div className="space-y-6">
       {/* Breach banners */}
       {status.trailingBreached && (
-        <div className="rounded-xl px-5 py-4 flex items-center gap-3" style={{ background: 'rgba(248,113,113,0.12)', border: '1px solid var(--red)' }}>
+        <div className="rounded-xl px-5 py-4 flex items-center gap-3" style={{ background: 'color-mix(in srgb, var(--red) 12%, transparent)', border: '1px solid var(--red)' }}>
           <AlertTriangle size={20} style={{ color: 'var(--red)' }} />
           <div>
             <p className="font-semibold" style={{ color: 'var(--red)' }}>Trailing drawdown breached</p>
@@ -91,7 +91,7 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
         </div>
       )}
       {mounted && status.dailyLimitBreached && (
-        <div className="rounded-xl px-5 py-4 flex items-center gap-3" style={{ background: 'rgba(248,113,113,0.12)', border: '1px solid var(--red)' }}>
+        <div className="rounded-xl px-5 py-4 flex items-center gap-3" style={{ background: 'color-mix(in srgb, var(--red) 12%, transparent)', border: '1px solid var(--red)' }}>
           <AlertTriangle size={20} style={{ color: 'var(--red)' }} />
           <div>
             <p className="font-semibold" style={{ color: 'var(--red)' }}>Daily loss limit hit — stop trading</p>
@@ -136,16 +136,16 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
             <h3 className="text-sm font-semibold flex items-center gap-2"><Shield size={15} /> Daily Loss-Limit Circuit Breaker</h3>
             <span className="text-xs px-2 py-1 rounded-full font-semibold" style={
               !mounted ? { background: 'var(--bg)', color: 'var(--text-muted)' }
-                : status.dailyLimitBreached ? { background: 'rgba(248,113,113,0.15)', color: 'var(--red)' }
-                : (status.dailyLossUsedPct ?? 0) >= DAILY_LOSS_WARN_PCT ? { background: 'rgba(250,204,21,0.15)', color: '#facc15' }
-                : { background: 'rgba(74,222,128,0.12)', color: 'var(--green)' }
+                : status.dailyLimitBreached ? { background: 'color-mix(in srgb, var(--red) 15%, transparent)', color: 'var(--red)' }
+                : (status.dailyLossUsedPct ?? 0) >= DAILY_LOSS_WARN_PCT ? { background: 'color-mix(in srgb, var(--yellow) 15%, transparent)', color: 'var(--yellow)' }
+                : { background: 'color-mix(in srgb, var(--green) 12%, transparent)', color: 'var(--green)' }
             }>
               {!mounted ? '—' : status.dailyLimitBreached ? 'BREACHED' : (status.dailyLossUsedPct ?? 0) >= DAILY_LOSS_WARN_PCT ? 'CAUTION' : 'OK'}
             </span>
           </div>
           {mounted ? (
             <>
-              <Bar pct={status.dailyLossUsedPct ?? 0} color={status.dailyLimitBreached ? 'var(--red)' : (status.dailyLossUsedPct ?? 0) >= DAILY_LOSS_WARN_PCT ? '#facc15' : 'var(--green)'} />
+              <Bar pct={status.dailyLossUsedPct ?? 0} color={status.dailyLimitBreached ? 'var(--red)' : (status.dailyLossUsedPct ?? 0) >= DAILY_LOSS_WARN_PCT ? 'var(--yellow)' : 'var(--green)'} />
               <div className="flex justify-between mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
                 <span>Used {(Math.min(status.dailyLossUsedPct ?? 0, 1) * 100).toFixed(0)}% of {money(status.dailyLossLimit ?? 0)}</span>
                 <span>{money(status.dailyLossRemaining ?? 0)} of room left today</span>
@@ -161,7 +161,7 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
       <div className="rounded-xl p-6" style={cardStyle}>
         <h3 className="text-sm font-semibold flex items-center gap-2 mb-1"><Calculator size={15} /> Position Sizing</h3>
         {planFailed ? (
-          <p className="text-xs mb-4" style={{ color: '#facc15' }}>Couldn&apos;t load your plan&apos;s max loss per trade. Reload the page to size a trade.</p>
+          <p className="text-xs mb-4" style={{ color: 'var(--yellow)' }}>Couldn&apos;t load your plan&apos;s max loss per trade. Reload the page to size a trade.</p>
         ) : (
           <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>
             Up to {money(calcLimit.dollars)} a trade ({calcLimit.fromPlan
@@ -187,7 +187,7 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
             {(['MNQ', 'MES', 'NQ', 'ES'] as const).map(s => (
               <button key={s} onClick={() => setCalcPv(String(FUTURES_POINT_VALUES[s]))}
                 className="px-2 py-1.5 rounded text-xs font-semibold"
-                style={{ background: parseFloat(calcPv) === FUTURES_POINT_VALUES[s] ? 'var(--green)' : 'var(--bg)', color: parseFloat(calcPv) === FUTURES_POINT_VALUES[s] ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                style={{ background: parseFloat(calcPv) === FUTURES_POINT_VALUES[s] ? 'var(--accent)' : 'var(--bg)', color: parseFloat(calcPv) === FUTURES_POINT_VALUES[s] ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                 {s}
               </button>
             ))}
@@ -197,7 +197,7 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
               <>
                 <p className="text-2xl font-semibold">{calcSize.contracts} <span className="text-sm font-normal" style={{ color: 'var(--text-muted)' }}>{calcSize.contracts === 1 ? 'contract' : 'contracts'}</span></p>
                 {calcSize.contracts === 0 ? (
-                  <p className="text-xs" style={{ color: '#facc15' }}>
+                  <p className="text-xs" style={{ color: 'var(--yellow)' }}>
                     {calcSize.stopPoints} pts · 1 contract would risk {money(calcSize.riskPerContract)}, over your {money(calcSize.riskDollars)} limit
                   </p>
                 ) : (
@@ -221,10 +221,10 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
             <h3 className="text-sm font-semibold flex items-center gap-2"><TrendingDown size={15} /> Trailing Drawdown</h3>
             <div className="flex items-center gap-2">
               {account.trailing_mode === 'eod' && (
-                <span className="text-xs px-2 py-1 rounded-full font-semibold" style={{ background: 'rgba(250,204,21,0.15)', color: '#facc15' }} title="Floor recalculates at end of day, not after every trade">EOD</span>
+                <span className="text-xs px-2 py-1 rounded-full font-semibold" style={{ background: 'color-mix(in srgb, var(--yellow) 15%, transparent)', color: 'var(--yellow)' }} title="Floor recalculates at end of day, not after every trade">EOD</span>
               )}
               {status.trailingLocked && (
-                <span className="text-xs px-2 py-1 rounded-full font-semibold" style={{ background: 'rgba(96,165,250,0.15)', color: '#60a5fa' }}>LOCKED AT START</span>
+                <span className="text-xs px-2 py-1 rounded-full font-semibold" style={{ background: 'color-mix(in srgb, var(--blue) 15%, transparent)', color: 'var(--blue)' }}>LOCKED AT START</span>
               )}
             </div>
           </div>
@@ -259,7 +259,7 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
         <div className="rounded-xl p-6" style={cardStyle}>
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-semibold flex items-center gap-2"><Target size={15} /> Daily Profit Target</h3>
-            {status.dailyProfitHit && <span className="text-xs px-2 py-1 rounded-full font-semibold" style={{ background: 'rgba(74,222,128,0.12)', color: 'var(--green)' }}>REACHED</span>}
+            {status.dailyProfitHit && <span className="text-xs px-2 py-1 rounded-full font-semibold" style={{ background: 'color-mix(in srgb, var(--green) 12%, transparent)', color: 'var(--green)' }}>REACHED</span>}
           </div>
           <Bar pct={(status.dailyProfitTarget ? status.todayPnl / status.dailyProfitTarget : 0)} color="var(--green)" />
           <div className="flex justify-between mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
@@ -277,16 +277,16 @@ export default function RiskClient({ trades, payouts = [], account, configured, 
             <ComposedChart data={riskCurve}>
               <defs>
                 <linearGradient id="eqRisk" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#4ade80" stopOpacity={0.15} />
-                  <stop offset="95%" stopColor="#4ade80" stopOpacity={0} />
+                  <stop offset="5%" stopColor="var(--green)" stopOpacity={0.15} />
+                  <stop offset="95%" stopColor="var(--green)" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <XAxis {...riskAxis.xAxis} tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={70} domain={['auto', 'auto']} tickFormatter={axisUsd} />
+              <XAxis {...riskAxis.xAxis} tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} width={70} domain={['auto', 'auto']} tickFormatter={axisUsd} />
               <Tooltip contentStyle={tooltipStyle} labelFormatter={riskAxis.label} formatter={(v, name) => [usd(Number(v)), name === 'equity' ? 'Equity' : 'Floor']} />
-              <ReferenceLine y={status.startingBalance} stroke="#6b7280" strokeDasharray="3 3" />
-              <Area type="monotone" dataKey="equity" stroke="#4ade80" strokeWidth={2} fill="url(#eqRisk)" />
-              {status.hasTrailing && <Line type="stepAfter" dataKey="floor" stroke="#f87171" strokeWidth={1.5} dot={false} strokeDasharray="4 2" />}
+              <ReferenceLine y={status.startingBalance} stroke="var(--text-muted)" strokeDasharray="3 3" />
+              <Area type="monotone" dataKey="equity" stroke="var(--green)" strokeWidth={2} fill="url(#eqRisk)" />
+              {status.hasTrailing && <Line type="stepAfter" dataKey="floor" stroke="var(--red)" strokeWidth={1.5} dot={false} strokeDasharray="4 2" />}
             </ComposedChart>
           </ResponsiveContainer>
           <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>

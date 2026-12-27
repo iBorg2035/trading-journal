@@ -638,7 +638,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
             {ASSET_TYPES.map(t => (
               <button key={t} onClick={() => set('asset_type', t)}
                 className="flex-1 py-1.5 rounded-md text-xs font-semibold uppercase tracking-wider transition-colors"
-                style={{ background: form.asset_type === t ? 'var(--green)' : 'transparent', color: form.asset_type === t ? '#000' : 'var(--text-muted)' }}>
+                style={{ background: form.asset_type === t ? 'var(--accent)' : 'transparent', color: form.asset_type === t ? '#000' : 'var(--text-muted)' }}>
                 {t}
               </button>
             ))}
@@ -650,7 +650,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
               {(['call', 'put', 'spread'] as OptionType[]).map(t => (
                 <button key={t} onClick={() => set('option_type', t)}
                   className="flex-1 py-1.5 rounded-md text-xs font-semibold uppercase tracking-wider transition-colors"
-                  style={{ background: form.option_type === t ? 'var(--green)' : 'transparent', color: form.option_type === t ? '#000' : 'var(--text-muted)' }}>
+                  style={{ background: form.option_type === t ? 'var(--accent)' : 'transparent', color: form.option_type === t ? '#000' : 'var(--text-muted)' }}>
                   {t}
                 </button>
               ))}
@@ -663,7 +663,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
               <label style={labelStyle} htmlFor="trade-account">Account</label>
               <select id="trade-account" name="account" value={form.account_id}
                 onChange={e => setForm(f => ({ ...f, account_id: e.target.value }))}
-                className="w-full px-3 py-2 text-sm" style={{ ...inputStyle, borderColor: form.account_id ? 'var(--border)' : '#facc15' }}>
+                className="w-full px-3 py-2 text-sm" style={{ ...inputStyle, borderColor: form.account_id ? 'var(--border)' : 'var(--yellow)' }}>
                 <option value="">Choose account…</option>
                 {accounts.filter(a => a.status === 'active' || a.id === form.account_id).map(a => (
                   <option key={a.id} value={a.id}>
@@ -682,7 +682,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
               <div className="rounded-lg p-3 space-y-2" style={{ background: 'var(--bg)', border: `1px solid ${all ? 'var(--green)' : 'var(--border)'}` }}>
                 <div className="flex items-center justify-between">
                   <p style={labelStyle}>Pre-trade checklist</p>
-                  <span className="text-xs font-semibold" style={{ color: all ? 'var(--green)' : '#facc15' }}>{done}/{form.pretrade.length}{all ? ' ✓' : ''}</span>
+                  <span className="text-xs font-semibold" style={{ color: all ? 'var(--green)' : 'var(--yellow)' }}>{done}/{form.pretrade.length}{all ? ' ✓' : ''}</span>
                 </div>
                 {form.pretrade.map(c => (
                   <label key={c.id} className="flex items-center gap-2 text-sm cursor-pointer select-none">
@@ -720,7 +720,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
                     <button key={s} onClick={() => set('symbol', s)}
                       className="px-2 py-0.5 rounded-full text-xs font-semibold transition-colors"
                       style={{
-                        background: form.symbol.toUpperCase() === s ? 'var(--green)' : 'var(--bg)',
+                        background: form.symbol.toUpperCase() === s ? 'var(--accent)' : 'var(--bg)',
                         color: form.symbol.toUpperCase() === s ? '#000' : 'var(--text-muted)',
                         border: '1px solid var(--border)',
                       }}>
@@ -741,7 +741,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
                 {SESSIONS.map(({ value, label, hours }) => (
                   <button key={value} title={`${label} ${hours} ET`} onClick={() => set('session', form.session === value ? '' : value)}
                     className="flex-1 py-1.5 rounded-md text-xs font-semibold transition-colors"
-                    style={{ background: form.session === value ? 'var(--green)' : 'var(--bg)', color: form.session === value ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                    style={{ background: form.session === value ? 'var(--accent)' : 'var(--bg)', color: form.session === value ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                     {label}
                   </button>
                 ))}
@@ -768,7 +768,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
               {(['long', 'short'] as Side[]).map(s => (
                 <button key={s} onClick={() => set('side', s)}
                   className="flex-1 py-2.5 text-sm font-semibold uppercase transition-colors"
-                  style={{ background: form.side === s ? (s === 'long' ? 'var(--green)' : '#ef4444') : 'transparent', color: form.side === s ? '#000' : 'var(--text-muted)' }}>
+                  style={{ background: form.side === s ? (s === 'long' ? 'var(--green)' : 'var(--red)') : 'transparent', color: form.side === s ? '#000' : 'var(--text-muted)' }}>
                   {s}
                 </button>
               ))}
@@ -868,7 +868,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
                   // you (that's an allowed MAE value — see the save-time comment) —
                   // say so instead of claiming a loss that didn't happen.
                   return adverse < 0
-                    ? <p className="text-xs" style={{ color: '#facc15' }}>on the favorable side of entry — never went against you</p>
+                    ? <p className="text-xs" style={{ color: 'var(--yellow)' }}>on the favorable side of entry — never went against you</p>
                     : <p className="text-xs" style={{ color: 'var(--text-muted)' }}>= ${adverse.toFixed(2)} against you</p>
                 })()}
               </div>
@@ -882,7 +882,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
                   if (!Number.isFinite(mfe) || !Number.isFinite(entry)) return null
                   const favorable = (form.side === 'long' ? mfe - entry : entry - mfe) * qty * pv
                   return favorable < 0
-                    ? <p className="text-xs" style={{ color: '#facc15' }}>on the adverse side of entry — never ran in your favor</p>
+                    ? <p className="text-xs" style={{ color: 'var(--yellow)' }}>on the adverse side of entry — never ran in your favor</p>
                     : <p className="text-xs" style={{ color: 'var(--text-muted)' }}>= ${favorable.toFixed(2)} in your favor</p>
                 })()}
               </div>
@@ -903,10 +903,10 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
                   <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{usd(posSize.atRisk)} at risk before fees</p>
                 )}
                 {posSize.cappedByMax && (
-                  <p className="text-xs mt-1" style={{ color: '#facc15' }}>Capped at your max of {account?.max_contracts} (risk allows {posSize.uncappedContracts}).</p>
+                  <p className="text-xs mt-1" style={{ color: 'var(--yellow)' }}>Capped at your max of {account?.max_contracts} (risk allows {posSize.uncappedContracts}).</p>
                 )}
                 {posSize.contracts === 0 && !posSize.cappedByMax && (
-                  <p className="text-xs mt-1" style={{ color: '#facc15' }}>
+                  <p className="text-xs mt-1" style={{ color: 'var(--yellow)' }}>
                     Stop is too wide: 1 contract would risk {usd(posSize.riskPerContract)}, over your {usd(posSize.riskDollars)} limit.
                   </p>
                 )}
@@ -920,7 +920,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
                     return <p className="text-xs mt-1 font-semibold" style={{ color: 'var(--red)' }}>Logged {qty} contracts — over your hard max of {maxC}.</p>
                   }
                   if (posSize.contracts > 0 && qty > posSize.contracts) { // at 0 the line above says it
-                    return <p className="text-xs mt-1" style={{ color: '#facc15' }}>Logged {qty}, which risks {usd(qty * posSize.riskPerContract)} — over your {usd(posSize.riskDollars)} limit.</p>
+                    return <p className="text-xs mt-1" style={{ color: 'var(--yellow)' }}>Logged {qty}, which risks {usd(qty * posSize.riskPerContract)} — over your {usd(posSize.riskDollars)} limit.</p>
                   }
                   return null
                 })()}
@@ -928,7 +928,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
             )}
 
             {riskDataFailed && (
-              <p className="text-xs" style={{ color: '#facc15' }}>
+              <p className="text-xs" style={{ color: 'var(--yellow)' }}>
                 Risk data unavailable — position sizing and the daily loss-limit warning are disabled for this entry.
               </p>
             )}
@@ -963,7 +963,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
                         </span>
                       </div>
                       {wrongSide && (
-                        <p className="text-xs" style={{ color: '#facc15' }}>
+                        <p className="text-xs" style={{ color: 'var(--yellow)' }}>
                           Stop is {form.side === 'long' ? 'above' : 'below'} entry for a {form.side} — if that&apos;s a trailed stop, fine; if it&apos;s your initial stop, the R-multiple is off.
                         </p>
                       )}
@@ -978,7 +978,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
             {dll !== null && isTodayTrade && !priorBreach && !wouldBreach && (() => {
               const left = Math.max(0, dll + todayPnlPrior)
               const usedPct = Math.max(0, -todayPnlPrior) / dll
-              const color = usedPct >= 0.8 ? 'var(--red)' : usedPct >= 0.5 ? '#facc15' : 'var(--green)'
+              const color = usedPct >= 0.8 ? 'var(--red)' : usedPct >= 0.5 ? 'var(--yellow)' : 'var(--green)'
               return (
                 <div className="px-4 py-2.5 rounded-lg text-xs" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
                   <div className="flex items-center justify-between">
@@ -998,7 +998,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
 
             {/* Daily loss-limit circuit breaker */}
             {dll !== null && isTodayTrade && (priorBreach || wouldBreach) && (
-              <div className="flex items-start gap-2 px-4 py-3 rounded-lg" style={{ background: 'rgba(248,113,113,0.12)', border: '1px solid var(--red)' }}>
+              <div className="flex items-start gap-2 px-4 py-3 rounded-lg" style={{ background: 'color-mix(in srgb, var(--red) 12%, transparent)', border: '1px solid var(--red)' }}>
                 <AlertTriangle size={16} style={{ color: 'var(--red)', marginTop: 1 }} />
                 <div>
                   <p className="text-sm font-semibold" style={{ color: 'var(--red)' }}>
@@ -1036,7 +1036,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
                     <button key={e.key} type="button"
                       onClick={() => setForm(f => ({ ...f, edges: on ? f.edges.filter(k => k !== e.key) : [...f.edges, e.key] }))}
                       className="px-2.5 py-1 rounded-full text-xs transition-colors"
-                      style={{ background: on ? 'var(--green)' : 'var(--bg)', color: on ? '#000' : 'var(--text-muted)', border: `1px solid ${on ? 'var(--green)' : 'var(--border)'}` }}>
+                      style={{ background: on ? 'var(--accent)' : 'var(--bg)', color: on ? '#000' : 'var(--text-muted)', border: `1px solid ${on ? 'var(--accent)' : 'var(--border)'}` }}>
                       {e.label}
                     </button>
                   )
@@ -1197,7 +1197,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
                       title={RATING_HINTS[n]}
                       onClick={() => setForm(f => ({ ...f, rating: f.rating === n ? null : n }))}
                       className="w-8 h-8 rounded-lg text-lg leading-none"
-                      style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: on ? '#facc15' : 'var(--text-muted)' }}>
+                      style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: on ? 'var(--yellow)' : 'var(--text-muted)' }}>
                       {on ? '★' : '☆'}
                     </button>
                   )
@@ -1236,7 +1236,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
             <button onClick={safeClose} className="px-5 py-2 rounded-lg text-sm transition-opacity hover:opacity-70" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
               Cancel
             </button>
-            <button onClick={handleSave} disabled={saving || deleting} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+            <button onClick={handleSave} disabled={saving || deleting} className="px-5 py-2 rounded-lg text-sm font-semibold transition-opacity disabled:opacity-50" style={{ background: 'var(--accent)', color: '#000' }}>
               {saving ? 'Saving...' : isEditing ? 'Update Trade' : 'Save Trade'}
             </button>
           </div>
