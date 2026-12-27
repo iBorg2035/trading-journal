@@ -46,7 +46,7 @@ export default function ActiveRiskSummary({ accounts }: { accounts: { account: A
                 <tr key={account.id} style={{ borderBottom: '1px solid var(--border)' }}>
                   <td className="py-2 pr-4 font-medium">{account.name}</td>
                   <td className="py-2 pr-4">{s ? usd(s.balance) : '…'}</td>
-                  <td className="py-2 pr-4" style={{ color: !s ? undefined : s.trailingBreached ? 'var(--red)' : tight ? '#facc15' : undefined }}>
+                  <td className="py-2 pr-4" style={{ color: !s ? undefined : s.trailingBreached ? 'var(--red)' : tight ? 'var(--yellow)' : undefined }}>
                     {!s ? '…' : !s.hasTrailing ? '—' : s.trailingBreached ? `Breached (floor ${usd(s.drawdownFloor)})` : `${usd(s.cushion)} (floor ${usd(s.drawdownFloor)})`}
                   </td>
                   <td className="py-2 pr-4" style={{ color: s?.dailyLimitBreached ? 'var(--red)' : undefined }}>

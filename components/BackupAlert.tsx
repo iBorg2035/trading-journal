@@ -10,8 +10,8 @@ export default async function BackupAlert({ status }: { status: Promise<BackupSt
   return (
     <div className="shrink-0 px-4 pt-4 lg:px-8">
       <div className="flex items-start gap-3 rounded-lg px-4 py-2.5 text-sm"
-        style={{ background: 'rgba(250,204,21,0.10)', border: '1px solid #facc15' }}>
-        <DatabaseBackup size={16} style={{ color: '#facc15' }} className="shrink-0 mt-0.5" />
+        style={{ background: 'color-mix(in srgb, var(--yellow) 10%, transparent)', border: '1px solid var(--yellow)' }}>
+        <DatabaseBackup size={16} style={{ color: 'var(--yellow)' }} className="shrink-0 mt-0.5" />
         <p style={{ color: 'var(--text)' }}>
           {problem} <Link href="/settings" className="underline">Send one from Settings</Link>
         </p>

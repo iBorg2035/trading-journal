@@ -200,7 +200,7 @@ export default function BacktestClient({ backtests, recentlyDeleted, canReplay }
       <div className="flex flex-wrap gap-3 items-center justify-between">
         <div>
           <h2 className="text-xl font-semibold flex items-center gap-2">
-            <FlaskConical size={20} style={{ color: '#60a5fa' }} />
+            <FlaskConical size={20} style={{ color: 'var(--blue)' }} />
             Backtest Log
           </h2>
           <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
@@ -218,7 +218,7 @@ export default function BacktestClient({ backtests, recentlyDeleted, canReplay }
           <button onClick={() => setShowImport(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
             <Upload size={14} /> Import CSV
           </button>
-          <button onClick={() => setShowModal(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold" style={{ background: '#60a5fa', color: '#000' }}>
+          <button onClick={() => setShowModal(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold" style={{ background: 'var(--blue)', color: '#000' }}>
             <Plus size={14} /> Log Backtest Trade
           </button>
         </div>
@@ -240,7 +240,7 @@ export default function BacktestClient({ backtests, recentlyDeleted, canReplay }
                 <span className="font-semibold" style={{ color: t.net_pnl >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmt(t.net_pnl)}</span>
                 <button onClick={() => handleRestore(t)}
                   className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-opacity hover:opacity-80"
-                  style={{ background: '#60a5fa', color: '#000' }}>
+                  style={{ background: 'var(--blue)', color: '#000' }}>
                   <Undo2 size={13} /> Restore
                 </button>
               </div>
@@ -262,7 +262,7 @@ export default function BacktestClient({ backtests, recentlyDeleted, canReplay }
           </span>
         </div>
         <div className="h-2.5 rounded-full overflow-hidden" style={{ background: 'var(--bg)' }}>
-          <div className="h-full rounded-full transition-all" style={{ width: `${goalPct * 100}%`, background: goalHit ? 'var(--green)' : '#60a5fa' }} />
+          <div className="h-full rounded-full transition-all" style={{ width: `${goalPct * 100}%`, background: goalHit ? 'var(--green)' : 'var(--blue)' }} />
         </div>
         {!goalHit && (
           <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>
@@ -279,14 +279,14 @@ export default function BacktestClient({ backtests, recentlyDeleted, canReplay }
             <div className="flex gap-1">
               {sessionDate && (
                 <button onClick={() => setSessionDate(null)} title="Clear session filter"
-                  className="px-3 py-1.5 rounded-lg text-sm flex items-center gap-1" style={{ background: '#60a5fa', color: '#000', border: '1px solid var(--border)' }}>
+                  className="px-3 py-1.5 rounded-lg text-sm flex items-center gap-1" style={{ background: 'var(--blue)', color: '#000', border: '1px solid var(--border)' }}>
                   {sessionDate} <X size={12} />
                 </button>
               )}
               {PERIODS.map(p => (
                 <button key={p} onClick={() => { setPeriod(p); setSessionDate(null) }}
                   className="px-3 py-1.5 rounded-lg text-sm transition-colors"
-                  style={{ background: !sessionDate && period === p ? '#60a5fa' : 'var(--bg)', color: !sessionDate && period === p ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  style={{ background: !sessionDate && period === p ? 'var(--blue)' : 'var(--bg)', color: !sessionDate && period === p ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                   {p}
                 </button>
               ))}
@@ -347,10 +347,10 @@ export default function BacktestClient({ backtests, recentlyDeleted, canReplay }
       {/* Bulk tag bar — select rows below, set Strategy/Setup Tags once, apply to all
           of them. Blank fields are left untouched on the selected rows, not cleared. */}
       {selectedIds.size > 0 && (
-        <div className="rounded-xl p-4 space-y-3" style={{ background: 'var(--bg-card)', border: '1px solid #60a5fa' }}>
+        <div className="rounded-xl p-4 space-y-3" style={{ background: 'var(--bg-card)', border: '1px solid var(--blue)' }}>
           <div className="flex items-center justify-between">
             <span className="text-sm font-semibold flex items-center gap-2">
-              <Tag size={14} style={{ color: '#60a5fa' }} /> {selectedIds.size} selected
+              <Tag size={14} style={{ color: 'var(--blue)' }} /> {selectedIds.size} selected
             </span>
             <button onClick={clearSelection} className="flex items-center gap-1 text-xs" style={{ color: 'var(--text-muted)' }}>
               <X size={13} /> Clear
@@ -367,7 +367,7 @@ export default function BacktestClient({ backtests, recentlyDeleted, canReplay }
             </div>
             <button onClick={applyBulkTags} disabled={bulkApplying}
               className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50"
-              style={{ background: '#60a5fa', color: '#000' }}>
+              style={{ background: 'var(--blue)', color: '#000' }}>
               {bulkApplying ? 'Applying...' : `Apply to ${selectedIds.size}`}
             </button>
           </div>

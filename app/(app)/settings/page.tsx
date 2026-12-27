@@ -1,10 +1,13 @@
 import { isCombined } from '@/lib/accounts'
+import { cookies } from 'next/headers'
 import Header from '@/components/Header'
 import { getUser, getAccountContext, getServerSupabase, getTodaySignals, getBackupStatus, getOwner } from '@/lib/session'
 import { setupStatuses, signalsSummary } from '@/lib/marketSignals'
 import { isRetired } from '@/lib/accountStatus'
 import { sealingKey } from '@/lib/aiKey'
 import { signUpsOpen } from '@/lib/signIn'
+import { THEME_COOKIE, themeOf } from '@/lib/themes'
+import ThemeSettings from './ThemeSettings'
 import AccountsSettings from './AccountsSettings'
 import SignalAlertSettings from './SignalAlertSettings'
 import BackupSettings from './BackupSettings'
@@ -25,6 +28,7 @@ export default async function SettingsPage() {
     <>
       <Header title="Settings" />
       <div className="flex-1 overflow-y-auto p-4 lg:p-8 max-w-2xl">
+        <ThemeSettings initial={themeOf((await cookies()).get(THEME_COOKIE)?.value)} />
         <AccountsSettings
           email={user?.email ?? ''}
           userId={user!.id}

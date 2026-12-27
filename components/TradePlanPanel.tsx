@@ -35,7 +35,7 @@ function Levels({ rows }: { rows: [string, ReactNode][] }) {
 
 function Warning({ text }: { text: string | null }) {
   return text && (
-    <p className="text-sm mt-2 rounded-md px-3 py-2" role="alert" style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid var(--red)' }}>
+    <p className="text-sm mt-2 rounded-md px-3 py-2" role="alert" style={{ background: 'color-mix(in srgb, var(--red) 12%, transparent)', border: '1px solid var(--red)' }}>
       <b style={{ color: 'var(--red)' }}>Warning:</b> {text}
     </p>
   )
@@ -184,7 +184,7 @@ export function TradePlanCard({ view, error, typed, onType }: { view: PlanRespon
     <section className="rounded-xl p-5 mb-6" style={card} aria-labelledby="trade-plan">
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <h3 id="trade-plan" className="font-semibold flex items-center gap-2">
-          <ListChecks size={16} style={{ color: '#a78bfa' }} /> MNQ trade plan{b ? `: ${view!.today ? 'today' : dayName(b.day)}` : ''}
+          <ListChecks size={16} style={{ color: 'var(--purple)' }} /> MNQ trade plan{b ? `: ${view!.today ? 'today' : dayName(b.day)}` : ''}
         </h3>
         {view?.price != null && view.lastBar && <p className="text-sm tabular-nums">{px(view.price)} <span className="text-xs" style={muted}>at {clockOf(view.lastBar)} ET (delayed)</span></p>}
       </div>

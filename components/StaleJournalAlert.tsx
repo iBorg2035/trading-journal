@@ -41,8 +41,8 @@ export default async function StaleJournalAlert({ accounts }: {
   return (
     <div className="shrink-0 px-4 pt-4 lg:px-8">
       <div className="flex items-start gap-3 rounded-lg px-4 py-2.5 text-sm"
-        style={{ background: 'rgba(250,204,21,0.10)', border: '1px solid #facc15' }}>
-        <CalendarX2 size={16} style={{ color: '#facc15' }} className="shrink-0 mt-0.5" />
+        style={{ background: 'color-mix(in srgb, var(--yellow) 10%, transparent)', border: '1px solid var(--yellow)' }}>
+        <CalendarX2 size={16} style={{ color: 'var(--yellow)' }} className="shrink-0 mt-0.5" />
         <div className="flex-1 space-y-0.5" style={{ color: 'var(--text)' }}>
           {lines.map(l => <p key={l}>{l}</p>)}
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>

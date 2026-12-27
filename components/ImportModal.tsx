@@ -668,14 +668,14 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
         <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4">
           {done ? (
             <div className="flex flex-col items-center py-8 text-center">
-              <CheckCircle2 size={48} style={{ color: done.count > 0 ? 'var(--green)' : '#facc15' }} />
+              <CheckCircle2 size={48} style={{ color: done.count > 0 ? 'var(--green)' : 'var(--yellow)' }} />
               <h3 className="text-lg font-semibold mt-4">Imported {done.count} trades</h3>
               <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
                 {done.dupes > 0
                   ? `${done.dupes} row${done.dupes > 1 ? 's' : ''} skipped — already in your trade log (same date, time, symbol, prices & qty).`
                   : 'Your trade log has been updated.'}
               </p>
-              <button onClick={onClose} className="mt-6 px-6 py-2 rounded-lg text-sm font-semibold" style={{ background: 'var(--green)', color: '#000' }}>
+              <button onClick={onClose} className="mt-6 px-6 py-2 rounded-lg text-sm font-semibold" style={{ background: 'var(--accent)', color: '#000' }}>
                 Done
               </button>
             </div>
@@ -708,7 +708,7 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
               </div>
 
               {rawHeaders && isSyncFuturesExport(rawHeaders) && (
-                <p className="text-xs px-3 py-2 rounded-lg" style={{ background: 'rgba(96,165,250,0.1)', border: '1px solid #60a5fa', color: 'var(--text)' }}>
+                <p className="text-xs px-3 py-2 rounded-lg" style={{ background: 'color-mix(in srgb, var(--blue) 10%, transparent)', border: '1px solid var(--blue)', color: 'var(--text)' }}>
                   SyncFutures export detected. It has no account column, so import one account at a time: in SyncFutures pick
                   that account before Export CSV, then choose the same account below. Times are converted from UTC to ET,
                   contract months are dropped (MNQZ6 → MNQ) and trades already in your journal are skipped.
@@ -734,7 +734,7 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
               {parsed && (
                 <>
                   {parsed.errors.length > 0 && (
-                    <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(248,113,113,0.1)', border: '1px solid var(--red)' }}>
+                    <div className="rounded-lg p-3 space-y-1" style={{ background: 'color-mix(in srgb, var(--red) 10%, transparent)', border: '1px solid var(--red)' }}>
                       <p className="text-sm font-semibold flex items-center gap-1.5" style={{ color: 'var(--red)' }}>
                         <AlertTriangle size={14} /> {parsed.errors.length} rows skipped
                       </p>
@@ -746,8 +746,8 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
                   )}
 
                   {parsed.warnings.length > 0 && (
-                    <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(250,204,21,0.1)', border: '1px solid #facc15' }}>
-                      <p className="text-sm font-semibold flex items-center gap-1.5" style={{ color: '#facc15' }}>
+                    <div className="rounded-lg p-3 space-y-1" style={{ background: 'color-mix(in srgb, var(--yellow) 10%, transparent)', border: '1px solid var(--yellow)' }}>
+                      <p className="text-sm font-semibold flex items-center gap-1.5" style={{ color: 'var(--yellow)' }}>
                         <AlertTriangle size={14} /> {parsed.warnings.length} warnings
                       </p>
                       <div className="text-xs space-y-0.5 max-h-24 overflow-y-auto" style={{ color: 'var(--text-muted)' }}>
@@ -808,7 +808,7 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
             {accounts.length > 0 && (
               <select value={accountId} onChange={e => setAccountId(e.target.value)} aria-label="Account"
                 className="px-2 py-1.5 text-xs rounded-lg"
-                style={{ background: 'var(--bg)', border: `1px solid ${accountId ? 'var(--border)' : '#facc15'}`, color: 'var(--text)' }}>
+                style={{ background: 'var(--bg)', border: `1px solid ${accountId ? 'var(--border)' : 'var(--yellow)'}`, color: 'var(--text)' }}>
                 <option value="">Choose account…</option>
                 {accounts.map(a => <option key={a.id} value={a.id}>{a.name}{a.broker_account ? ` — ${a.broker_account}` : ''}</option>)}
               </select>
@@ -819,7 +819,7 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
             </label>
             <button onClick={safeClose} className="px-5 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>Cancel</button>
             <button onClick={handleImport} disabled={importing || !parsed || parsed.rows.length === 0}
-              className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+              className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--accent)', color: '#000' }}>
               {importing ? 'Importing...' : `Import ${parsed?.rows.length ?? 0} Trades`}
             </button>
           </div>

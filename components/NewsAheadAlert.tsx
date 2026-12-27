@@ -23,7 +23,7 @@ export default async function NewsAheadAlert({ calendar }: { calendar: MarketCal
     <div className="shrink-0 px-4 pt-4 lg:px-8">
       <div className="flex items-start gap-3 rounded-lg px-4 py-2.5 text-sm"
         style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text)' }}>
-        <CalendarClock size={16} style={{ color: '#60a5fa' }} className="shrink-0 mt-0.5" />
+        <CalendarClock size={16} style={{ color: 'var(--blue)' }} className="shrink-0 mt-0.5" />
         <div className="flex-1 space-y-0.5">
           {events.length > 0 && (
             <p>
@@ -38,7 +38,7 @@ export default async function NewsAheadAlert({ calendar }: { calendar: MarketCal
             </p>
           )}
           {ending && (
-            <p style={{ color: '#facc15' }}>
+            <p style={{ color: 'var(--yellow)' }}>
               Jobs report and CPI dates are only loaded through {dayLabel(SCHEDULED_TO)}. Next year&apos;s need adding.
             </p>
           )}

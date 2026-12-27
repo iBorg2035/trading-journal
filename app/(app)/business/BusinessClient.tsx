@@ -10,11 +10,9 @@ import {
   type BusinessAccount, type BusinessPayout, type CostCategory, type PropCost, type TimelinePoint,
 } from '@/lib/propBusiness'
 
-// One series hue for the running total and the category bars, checked with the
-// dataviz palette validator against the card surface (#141414): lightness band,
-// chroma and contrast all pass.
-const SERIES = '#4f8ff7'
-const SURFACE = '#141414'
+// One series hue for the running total and the category bars.
+const SERIES = 'var(--blue)'
+const SURFACE = 'var(--bg-card)'
 
 const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '-' : ''}${money(Math.abs(n))}`
@@ -177,7 +175,7 @@ export default function BusinessClient({ accounts, costs, payouts, today, editab
   return (
     <div className="space-y-6">
       {editable && costs.length === 0 && (
-        <div className="rounded-xl p-5 flex flex-wrap items-center justify-between gap-4" style={{ background: 'rgba(79,143,247,0.08)', border: `1px solid ${SERIES}` }}>
+        <div className="rounded-xl p-5 flex flex-wrap items-center justify-between gap-4" style={{ background: 'color-mix(in srgb, var(--blue) 8%, transparent)', border: `1px solid ${SERIES}` }}>
           <div className="text-sm space-y-1 max-w-2xl">
             <p className="font-semibold">Is the prop business making money?</p>
             <p style={muted}>
@@ -221,19 +219,19 @@ export default function BusinessClient({ accounts, costs, payouts, today, editab
           </div>
           <ResponsiveContainer width="100%" height={240}>
             <AreaChart data={points} margin={{ top: 8, right: 84, bottom: 0, left: 0 }}>
-              <CartesianGrid vertical={false} stroke="#262626" />
+              <CartesianGrid vertical={false} stroke="var(--border)" />
               <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} minTickGap={48}
                 tickFormatter={t => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
-                tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={64} tickFormatter={axisMoney} />
-              <ReferenceLine y={0} stroke="#6b7280" />
-              <Tooltip cursor={{ stroke: '#6b7280', strokeWidth: 1 }} isAnimationActive={false}
+                tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} width={64} tickFormatter={axisMoney} />
+              <ReferenceLine y={0} stroke="var(--text-muted)" />
+              <Tooltip cursor={{ stroke: 'var(--text-muted)', strokeWidth: 1 }} isAnimationActive={false}
                 content={({ active, payload }) => (active ? <TimelineTip point={payload?.[0]?.payload as Point | undefined} /> : null)} />
               <Area type="stepAfter" dataKey="total" stroke={SERIES} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
                 fill={SERIES} fillOpacity={0.1} baseValue={0} dot={false} isAnimationActive={false}
                 activeDot={{ r: 4, fill: SERIES, stroke: SURFACE, strokeWidth: 2 }} />
               <ReferenceDot x={end.t} y={end.total} r={4} fill={SERIES} stroke={SURFACE} strokeWidth={2} ifOverflow="visible"
-                label={{ value: signed(end.total), position: 'right', fill: '#f5f5f5', fontSize: 12 }} />
+                label={{ value: signed(end.total), position: 'right', fill: 'var(--text)', fontSize: 12 }} />
             </AreaChart>
           </ResponsiveContainer>
         </section>
@@ -448,7 +446,7 @@ export default function BusinessClient({ accounts, costs, payouts, today, editab
                           : c.repeats === 'once' ? 'Once'
                           : <>Monthly · {plural(n, 'charge')}{c.ends_on ? <span style={muted}>, ended {dayLabel(c.ends_on)}</span> : null}</>}
                         {stillBilling.has(c.id) && acct && (
-                          <span className="block text-xs" style={{ color: '#facc15' }}>
+                          <span className="block text-xs" style={{ color: 'var(--yellow)' }}>
                             {acct.name} {ENDED[acct.status]}. Still being charged? Edit it and set an end date.
                           </span>
                         )}

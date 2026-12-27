@@ -450,7 +450,7 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
         <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4">
           {done ? (
             <div className="flex flex-col items-center py-8 text-center">
-              <CheckCircle2 size={48} style={{ color: done.count > 0 ? 'var(--green)' : '#facc15' }} />
+              <CheckCircle2 size={48} style={{ color: done.count > 0 ? 'var(--green)' : 'var(--yellow)' }} />
               <h3 className="text-lg font-semibold mt-4">Imported {done.count} backtest trades</h3>
               <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
                 {done.dupes > 0
@@ -463,7 +463,7 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
                     View {backtestedOn} session
                   </button>
                 )}
-                <button onClick={onClose} className="px-6 py-2 rounded-lg text-sm font-semibold" style={{ background: '#60a5fa', color: '#000' }}>
+                <button onClick={onClose} className="px-6 py-2 rounded-lg text-sm font-semibold" style={{ background: 'var(--blue)', color: '#000' }}>
                   Done
                 </button>
               </div>
@@ -530,7 +530,7 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
               {parsed && (
                 <>
                   {parsed.errors.length > 0 && (
-                    <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(248,113,113,0.1)', border: '1px solid var(--red)' }}>
+                    <div className="rounded-lg p-3 space-y-1" style={{ background: 'color-mix(in srgb, var(--red) 10%, transparent)', border: '1px solid var(--red)' }}>
                       <p className="text-sm font-semibold flex items-center gap-1.5" style={{ color: 'var(--red)' }}>
                         <AlertTriangle size={14} /> {parsed.errors.length} problem{parsed.errors.length > 1 ? 's' : ''} — not imported
                       </p>
@@ -542,8 +542,8 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
                   )}
 
                   {parsed.warnings.length > 0 && (
-                    <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(250,204,21,0.1)', border: '1px solid #facc15' }}>
-                      <p className="text-sm font-semibold flex items-center gap-1.5" style={{ color: '#facc15' }}>
+                    <div className="rounded-lg p-3 space-y-1" style={{ background: 'color-mix(in srgb, var(--yellow) 10%, transparent)', border: '1px solid var(--yellow)' }}>
+                      <p className="text-sm font-semibold flex items-center gap-1.5" style={{ color: 'var(--yellow)' }}>
                         <AlertTriangle size={14} /> Worth checking
                       </p>
                       <div className="text-xs space-y-0.5 max-h-24 overflow-y-auto" style={{ color: 'var(--text-muted)' }}>
@@ -564,8 +564,8 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
                     })
                     if (mismatches.length === 0) return null
                     return (
-                      <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(250,204,21,0.1)', border: '1px solid #facc15' }}>
-                        <p className="text-sm font-semibold flex items-center gap-1.5" style={{ color: '#facc15' }}>
+                      <div className="rounded-lg p-3 space-y-1" style={{ background: 'color-mix(in srgb, var(--yellow) 10%, transparent)', border: '1px solid var(--yellow)' }}>
+                        <p className="text-sm font-semibold flex items-center gap-1.5" style={{ color: 'var(--yellow)' }}>
                           <AlertTriangle size={14} /> {mismatches.length} trade{mismatches.length > 1 ? 's' : ''} don&apos;t match the CSV&apos;s stated P&amp;L
                         </p>
                         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
@@ -627,7 +627,7 @@ export default function BacktestImportModal({ onClose, onViewImported }: { onClo
               </p>
             <button onClick={safeClose} className="px-5 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>Cancel</button>
             <button onClick={handleImport} disabled={importing || !parsed || parsed.rows.length === 0}
-              className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: '#60a5fa', color: '#000' }}>
+              className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--blue)', color: '#000' }}>
               {importing ? 'Importing...' : `Import ${parsed?.rows.length ?? 0} Trades`}
             </button>
           </div>

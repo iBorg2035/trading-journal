@@ -10,8 +10,8 @@ const signed = (n: number) => `${n > 0 ? '+' : ''}${money(n)}`
 const pnlColor = (n: number) => (n > 0 ? 'var(--green)' : n < 0 ? 'var(--red)' : 'var(--text)')
 const card = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
 const muted = { color: 'var(--text-muted)' }
-// One hue for the cost bars (validated earlier for the Business page on #141414).
-const BAR = '#4f8ff7'
+// One hue for the cost bars, the same as on the Business page.
+const BAR = 'var(--blue)'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const monthLabel = (m: string) => `${MONTHS[parseInt(m.slice(5, 7), 10) - 1]} ${m.slice(0, 4)}`
 const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'}`

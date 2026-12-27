@@ -34,17 +34,17 @@ export default async function BusinessPage() {
       <Header title="Business" />
       <div className="flex-1 overflow-y-auto p-4 lg:p-8 space-y-6">
         {missing && (
-          <div className="px-4 py-3 rounded-lg text-sm" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
+          <div className="px-4 py-3 rounded-lg text-sm" style={{ background: 'color-mix(in srgb, var(--yellow) 8%, transparent)', border: '1px solid var(--yellow)' }}>
             Run <code>{PROP_COSTS_MIGRATION}</code> in the Supabase SQL Editor to start recording costs. Payouts already count below.
           </div>
         )}
         {costsRes.error && !missing && (
-          <div className="px-4 py-3 rounded-lg text-sm" style={{ background: 'rgba(248,113,113,0.1)', border: '1px solid var(--red)', color: 'var(--red)' }}>
+          <div className="px-4 py-3 rounded-lg text-sm" style={{ background: 'color-mix(in srgb, var(--red) 10%, transparent)', border: '1px solid var(--red)', color: 'var(--red)' }}>
             Could not load your costs: {costsRes.error.message}
           </div>
         )}
         {payoutsRes.error && (
-          <div className="px-4 py-3 rounded-lg text-sm" style={{ background: 'rgba(248,113,113,0.1)', border: '1px solid var(--red)', color: 'var(--red)' }}>
+          <div className="px-4 py-3 rounded-lg text-sm" style={{ background: 'color-mix(in srgb, var(--red) 10%, transparent)', border: '1px solid var(--red)', color: 'var(--red)' }}>
             Could not load your payouts: {payoutsRes.error.message}
           </div>
         )}

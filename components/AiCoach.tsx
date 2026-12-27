@@ -64,7 +64,7 @@ export default function AiCoach({ from, to }: { from: string; to: string }) {
     <div className="mt-5 pt-4 space-y-2" style={{ borderTop: '1px solid var(--border)' }}>
       {state.kind === 'done' ? (
         <>
-          <p className="flex items-center gap-1.5 text-xs uppercase tracking-wider" style={{ color: '#c084fc' }}>
+          <p className="flex items-center gap-1.5 text-xs uppercase tracking-wider" style={{ color: 'var(--purple)' }}>
             <Sparkles size={12} /> AI coach
           </p>
           <p className="text-sm whitespace-pre-wrap">{state.text}</p>
@@ -78,7 +78,7 @@ export default function AiCoach({ from, to }: { from: string; to: string }) {
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={ask} disabled={state.kind === 'loading'}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm disabled:opacity-60" style={btn}>
-              <Sparkles size={14} style={{ color: '#c084fc' }} />
+              <Sparkles size={14} style={{ color: 'var(--purple)' }} />
               {state.kind === 'loading' ? 'Thinking…' : 'Ask AI coach'}
             </button>
             <span className="text-xs" style={muted}>Sends this range’s totals to Claude — no account names, notes or single trades.</span>

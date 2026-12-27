@@ -269,7 +269,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
             className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm disabled:opacity-50" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: shareState === 'failed' ? 'var(--red)' : 'var(--text-muted)' }}>
             <Share2 size={14} /> {shareState === 'copied' ? 'Copied' : shareState === 'failed' ? "Couldn't copy" : 'Share'}
           </button>
-          <button onClick={() => setShowModal(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold" style={{ background: 'var(--green)', color: '#000' }}>
+          <button onClick={() => setShowModal(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold" style={{ background: 'var(--accent)', color: '#000' }}>
             <Plus size={14} /> Add Trade
           </button>
         </div>
@@ -284,7 +284,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
               {PERIODS.map(p => (
                 <button key={p} onClick={() => setPeriod(period === p ? null : p)}
                   className="px-3 py-1.5 rounded-lg text-sm transition-colors"
-                  style={{ background: period === p ? 'var(--green)' : 'var(--bg)', color: period === p ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  style={{ background: period === p ? 'var(--accent)' : 'var(--bg)', color: period === p ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                   {p}
                 </button>
               ))}
@@ -416,7 +416,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
               </p>
               <div className="flex gap-2">
                 <button type="button" onClick={applyAutoTags} disabled={autoTagging || !reviewColumns}
-                  className="px-3 py-1.5 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+                  className="px-3 py-1.5 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--accent)', color: '#000' }}>
                   {autoTagging ? 'Tagging…' : `Tag ${autoTagTargets.length} trade${autoTagTargets.length === 1 ? '' : 's'}`}
                 </button>
                 <button type="button" onClick={() => setAutoTagOpen(false)} disabled={autoTagging}
@@ -507,11 +507,11 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
                 return (
                   <tr key={t.id} style={{ borderBottom: '1px solid var(--border)', cursor: 'pointer' }} className="hover:opacity-80" onClick={() => setEditTrade(t)}>
                     <td className="px-4 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>{t.date}</td>
-                    {accountNames && <td className="px-4 py-3 text-xs whitespace-nowrap" style={{ color: t.account_id ? 'var(--text-muted)' : '#facc15' }}>{t.account_id ? accountNames[t.account_id] ?? '—' : 'unassigned'}</td>}
+                    {accountNames && <td className="px-4 py-3 text-xs whitespace-nowrap" style={{ color: t.account_id ? 'var(--text-muted)' : 'var(--yellow)' }}>{t.account_id ? accountNames[t.account_id] ?? '—' : 'unassigned'}</td>}
                     <td className="px-4 py-3 text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
                       {tradeTimes(t.time, t.exit_time)}
                       {pieces > 1 && (
-                        <span className="ml-1 whitespace-nowrap" style={{ color: '#60a5fa' }}
+                        <span className="ml-1 whitespace-nowrap" style={{ color: 'var(--blue)' }}
                           title={`One position saved as ${pieces} trades (split fills). Stats and rule checks count it once.`}>· split</span>
                       )}
                     </td>
@@ -528,7 +528,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
                     <td className="px-4 py-3 font-semibold" style={{ color: isOpen ? 'var(--text-muted)' : win ? 'var(--green)' : be ? 'var(--text)' : 'var(--red)' }}>{isOpen ? '—' : fmt(pnl)}</td>
                     <td className="px-4 py-3">
                       {isOpen ? (
-                        <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: 'rgba(96,165,250,0.15)', color: '#60a5fa' }}>OPEN</span>
+                        <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: 'color-mix(in srgb, var(--blue) 15%, transparent)', color: 'var(--blue)' }}>OPEN</span>
                       ) : (
                         <span className="px-2 py-0.5 rounded text-xs font-semibold" style={{ background: win ? 'var(--green-bg)' : be ? 'var(--bg-hover)' : 'var(--red-bg)', color: win ? 'var(--green)' : be ? 'var(--text)' : 'var(--red)' }}>
                           {win ? 'WIN' : be ? 'BE' : 'LOSS'}

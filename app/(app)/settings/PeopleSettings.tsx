@@ -66,14 +66,14 @@ export default function PeopleSettings({ people, open }: {
   const plain = { background: 'var(--bg)', border: '1px solid var(--border)' }
   return (
     <div className="rounded-xl p-6 mt-6" style={cardStyle}>
-      <h3 className="font-semibold mb-1 flex items-center gap-2"><Users size={16} style={{ color: '#4f8ff7' }} /> People</h3>
+      <h3 className="font-semibold mb-1 flex items-center gap-2"><Users size={16} style={{ color: 'var(--blue)' }} /> People</h3>
       <p className="text-xs mb-4" style={muted}>
         Only people on this list can join. Each gets a private journal: they can’t see yours, your market data or your AI key.
         Your weekly backup doesn’t include theirs. Use the address of their Google account, since sign-in emails only reach
         people on your Supabase team.
       </p>
       {open === false && (
-        <p className="text-xs mb-4" style={{ color: '#facc15' }}>
+        <p className="text-xs mb-4" style={{ color: 'var(--yellow)' }}>
           Nobody can join yet: new accounts are switched off in Supabase. Turn on “Allow new users to sign up” under Authentication → Sign In / Providers.
         </p>
       )}

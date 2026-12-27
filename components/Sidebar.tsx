@@ -80,7 +80,7 @@ export default function Sidebar({ email, accounts, selection, owner, blockedSess
     {/* Phone/tablet top bar (hidden at lg+, where the sidebar is always visible). */}
     <div className="lg:hidden shrink-0 h-14 flex items-center justify-between px-4" style={{ background: 'var(--bg-card)', borderBottom: '1px solid var(--border)' }}>
       <div className="flex items-center gap-3">
-        <div className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold shrink-0" style={{ background: 'var(--green)', color: '#000' }}>
+        <div className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold shrink-0" style={{ background: 'var(--accent)', color: '#000' }}>
           TJ
         </div>
         <div className="text-xs font-semibold tracking-widest uppercase" style={{ color: 'var(--text-muted)' }}>Trading Journal</div>
@@ -100,7 +100,7 @@ export default function Sidebar({ email, accounts, selection, owner, blockedSess
       )}
       {/* Logo */}
       <div className="px-5 py-5 flex items-center gap-3" style={{ borderBottom: '1px solid var(--border)' }}>
-        <div className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold shrink-0" style={{ background: 'var(--green)', color: '#000' }}>
+        <div className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold shrink-0" style={{ background: 'var(--accent)', color: '#000' }}>
           TJ
         </div>
         <div>
@@ -146,8 +146,8 @@ export default function Sidebar({ email, accounts, selection, owner, blockedSess
               onClick={() => setOpen(false)}
               className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors"
               style={{
-                background: active ? 'rgba(74,222,128,0.1)' : 'transparent',
-                color: active ? 'var(--green)' : 'var(--text-muted)',
+                background: active ? 'color-mix(in srgb, var(--accent) 10%, transparent)' : 'transparent',
+                color: active ? 'var(--accent)' : 'var(--text-muted)',
               }}
             >
               <Icon size={16} />
@@ -160,7 +160,7 @@ export default function Sidebar({ email, accounts, selection, owner, blockedSess
       {/* User */}
       <div className="px-4 py-4" style={{ borderTop: '1px solid var(--border)' }}>
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0" style={{ background: 'var(--green-dim, #16a34a)', color: '#fff' }}>
+          <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0" style={{ background: 'var(--accent)', color: '#000' }}>
             {email[0]?.toUpperCase()}
           </div>
           <div className="flex-1 min-w-0">

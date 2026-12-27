@@ -45,7 +45,7 @@ export default function BackupSettings({ userId, email, status }: { userId: stri
   return (
     <div className="rounded-xl p-6 mt-6" style={cardStyle}>
       <h3 className="font-semibold mb-1 flex items-center gap-2">
-        <DatabaseBackup size={16} style={{ color: 'var(--green)' }} /> Weekly backup
+        <DatabaseBackup size={16} style={{ color: 'var(--accent)' }} /> Weekly backup
       </h3>
       <p className="text-xs mb-4" style={muted}>
         A file with everything you&apos;ve put in the journal: trades, journal days, notebook, plan, rules, goals and settings.

@@ -75,7 +75,7 @@ function ItemList({ table, userId, initial, placeholder, empty }: {
       <div className="flex gap-2">
         <input value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => e.key === 'Enter' && add()}
           placeholder={placeholder} className="flex-1 px-3 py-2 text-sm" style={inputStyle} />
-        <button onClick={add} aria-label="Add" className="px-3 py-2 rounded-lg" style={{ background: 'var(--green)', color: '#000' }}><Plus size={16} /></button>
+        <button onClick={add} aria-label="Add" className="px-3 py-2 rounded-lg" style={{ background: 'var(--accent)', color: '#000' }}><Plus size={16} /></button>
       </div>
       {error && <p className="text-xs mt-2" style={{ color: 'var(--red)' }}>{error}</p>}
     </div>
@@ -156,7 +156,7 @@ export default function PlanClient({ userId, accounts, planText, planUpdatedAt, 
               ))}
             </div>
             {pending && (
-              <div className="mt-4 rounded-lg px-4 py-3 text-sm space-y-1" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
+              <div className="mt-4 rounded-lg px-4 py-3 text-sm space-y-1" style={{ background: 'color-mix(in srgb, var(--yellow) 8%, transparent)', border: '1px solid var(--yellow)' }}>
                 <p className="font-semibold">Scheduled for {account.pending_effective_date}</p>
                 {Object.entries(pending).map(([f, v]) => (
                   <p key={f} style={{ color: 'var(--text-muted)' }}>{LIMIT_LABELS[f] ?? f} → <span style={{ color: 'var(--text)' }}>{formatLimit(f, v, sb)}</span></p>
@@ -185,7 +185,7 @@ export default function PlanClient({ userId, accounts, planText, planUpdatedAt, 
           {planError && <span className="text-sm" style={{ color: 'var(--red)' }}>{planError}</span>}
           {plan !== savedPlan && !planSaving && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Unsaved changes</span>}
           <button onClick={savePlan} disabled={planSaving || plan === savedPlan}
-            className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+            className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--accent)', color: '#000' }}>
             {planSaving ? 'Saving...' : 'Save Plan'}
           </button>
         </div>
@@ -219,8 +219,8 @@ export default function PlanClient({ userId, accounts, planText, planUpdatedAt, 
         <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>Every change to your limits and account rules, recorded automatically.</p>
 
         {frequent.length > 0 && (
-          <div className="mb-4 rounded-lg px-4 py-3 text-sm flex items-start gap-2" style={{ background: 'rgba(250,204,21,0.08)', border: '1px solid #facc15' }}>
-            <AlertTriangle size={15} style={{ color: '#facc15' }} className="mt-0.5 shrink-0" />
+          <div className="mb-4 rounded-lg px-4 py-3 text-sm flex items-start gap-2" style={{ background: 'color-mix(in srgb, var(--yellow) 8%, transparent)', border: '1px solid var(--yellow)' }}>
+            <AlertTriangle size={15} style={{ color: 'var(--yellow)' }} className="mt-0.5 shrink-0" />
             <span>
               {frequent.map(f => `${multi ? `${f.account} ` : ''}${LIMIT_LABELS[f.field]} changed ${f.count} times`).join(' · ')} in the last {FREQUENT_WINDOW_DAYS} days.
               Constantly moving your limits makes them meaningless — pick numbers and keep them for a few weeks.
@@ -258,14 +258,14 @@ export default function PlanClient({ userId, accounts, planText, planUpdatedAt, 
                         {h.status === 'cancelled'
                           ? <>cancelled → {formatLimit(h.field, h.new_value, sb)}</>
                           : <>{formatLimit(h.field, h.old_value, sb)} → <span className="font-semibold">{formatLimit(h.field, h.new_value, sb)}</span></>}
-                        {loosened && <span className="ml-2 text-xs" style={{ color: '#facc15' }}>raised</span>}
+                        {loosened && <span className="ml-2 text-xs" style={{ color: 'var(--yellow)' }}>raised</span>}
                         {loosened && redDay < 0 && (
-                          <span className="ml-2 px-1.5 py-0.5 rounded text-xs font-semibold" style={{ background: 'rgba(248,113,113,0.15)', color: 'var(--red)' }}>
+                          <span className="ml-2 px-1.5 py-0.5 rounded text-xs font-semibold" style={{ background: 'color-mix(in srgb, var(--red) 15%, transparent)', color: 'var(--red)' }}>
                             after a {formatLimit('daily_loss_limit', Math.abs(Math.round(redDay)))} red day
                           </span>
                         )}
                       </td>
-                      <td className="py-2 pr-4 whitespace-nowrap" style={{ color: h.status === 'scheduled' ? '#facc15' : 'var(--text-muted)' }}>
+                      <td className="py-2 pr-4 whitespace-nowrap" style={{ color: h.status === 'scheduled' ? 'var(--yellow)' : 'var(--text-muted)' }}>
                         {h.status === 'scheduled' ? `scheduled for ${h.effective_date}` : h.status}
                       </td>
                       <td className="py-2 pr-4" style={{ color: 'var(--text-muted)' }}>{h.reason ?? ''}</td>

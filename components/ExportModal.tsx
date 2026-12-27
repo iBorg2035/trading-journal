@@ -264,7 +264,7 @@ export default function ExportModal({ onClose, initialIncludeTrades = true, init
               {([['all', 'All Time'], ['ytd', 'Year to Date'], ['3m', 'Last 3 Months']] as const).map(([v, l]) => (
                 <button key={v} onClick={() => { setQuickRange(q => q === v ? null : v); setUseCustom(false) }}
                   className="flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors"
-                  style={{ background: quickRange === v ? 'var(--green)' : 'var(--bg)', color: quickRange === v ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  style={{ background: quickRange === v ? 'var(--accent)' : 'var(--bg)', color: quickRange === v ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                   {l}
                 </button>
               ))}
@@ -284,7 +284,7 @@ export default function ExportModal({ onClose, initialIncludeTrades = true, init
               {MONTH_NAMES.map((name, i) => (
                 <button key={name} onClick={() => selectMonth(i)}
                   className="py-1.5 rounded text-xs font-semibold transition-colors"
-                  style={{ background: !useCustom && !quickRange && month === i ? 'var(--green)' : 'var(--bg)', color: !useCustom && !quickRange && month === i ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  style={{ background: !useCustom && !quickRange && month === i ? 'var(--accent)' : 'var(--bg)', color: !useCustom && !quickRange && month === i ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                   {name}
                 </button>
               ))}
@@ -323,7 +323,7 @@ export default function ExportModal({ onClose, initialIncludeTrades = true, init
               ] as const).map(([key, l, checked, setter]) => (
                 <button key={key} onClick={() => setter(v => !v)}
                   className="flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors"
-                  style={{ background: checked ? 'var(--green)' : 'var(--bg)', color: checked ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  style={{ background: checked ? 'var(--accent)' : 'var(--bg)', color: checked ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                   {l}
                 </button>
               ))}
@@ -340,7 +340,7 @@ export default function ExportModal({ onClose, initialIncludeTrades = true, init
               {([['csv', 'CSV'], ['json', 'JSON']] as const).map(([v, l]) => (
                 <button key={v} onClick={() => setFormat(v)}
                   className="flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors"
-                  style={{ background: format === v ? 'var(--green)' : 'var(--bg)', color: format === v ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                  style={{ background: format === v ? 'var(--accent)' : 'var(--bg)', color: format === v ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                   {l}
                 </button>
               ))}
@@ -355,7 +355,7 @@ export default function ExportModal({ onClose, initialIncludeTrades = true, init
 
         <div className="flex justify-end gap-3 px-6 py-4 shrink-0" style={{ borderTop: '1px solid var(--border)' }}>
           <button onClick={onClose} className="px-5 py-2 rounded-lg text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>Cancel</button>
-          <button onClick={handleExport} disabled={exporting} className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+          <button onClick={handleExport} disabled={exporting} className="px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--accent)', color: '#000' }}>
             {exporting ? 'Exporting...' : 'Export'}
           </button>
         </div>

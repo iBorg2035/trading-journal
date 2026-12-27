@@ -34,7 +34,7 @@ export default function IctClient({ trades, backtests }: { trades: IctTrade[]; b
           </p>
         </div>
         <a href={ICT_SITE} target="_blank" rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold shrink-0" style={{ background: 'var(--green)', color: '#000' }}>
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold shrink-0" style={{ background: 'var(--accent)', color: '#000' }}>
           theinnercircletraders.com <ExternalLink size={13} />
         </a>
       </div>
@@ -44,7 +44,7 @@ export default function IctClient({ trades, backtests }: { trades: IctTrade[]; b
           {(['live', 'backtest'] as const).map(s => (
             <button key={s} onClick={() => setSource(s)} aria-pressed={source === s}
               className="px-3 py-1.5 rounded-md text-xs font-semibold"
-              style={source === s ? { background: 'var(--green)', color: '#000' } : muted}>
+              style={source === s ? { background: 'var(--accent)', color: '#000' } : muted}>
               {s === 'live' ? `Live trades (${trades.length})` : `Backtests (${backtests.length})`}
             </button>
           ))}

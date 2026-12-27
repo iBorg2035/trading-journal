@@ -28,7 +28,7 @@ export default function PretradeResults({ stats }: { stats: PretradeStats }) {
       </div>
       {stats.recorded === 0 ? (
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-          Add checks on the <Link href="/plan" className="underline" style={{ color: 'var(--green)' }}>Trading Plan</Link> page, then tick them in the trade form when you log trades.
+          Add checks on the <Link href="/plan" className="underline" style={{ color: 'var(--accent)' }}>Trading Plan</Link> page, then tick them in the trade form when you log trades.
         </p>
       ) : (
         <div className="space-y-4">

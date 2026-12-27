@@ -52,7 +52,7 @@ export default function PrivacyPage() {
     <main className="min-h-screen px-4 py-12" style={{ background: 'var(--bg)' }}>
       <div className="w-full max-w-xl mx-auto">
         <Link href="/login" className="flex items-center gap-3 mb-8 w-fit">
-          <span className="w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold" style={{ background: 'var(--green)', color: '#000' }}>
+          <span className="w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold" style={{ background: 'var(--accent)', color: '#000' }}>
             TJ
           </span>
           <span className="font-semibold text-lg">Trading Journal</span>

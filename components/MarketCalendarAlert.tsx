@@ -34,8 +34,8 @@ export default function MarketCalendarAlert({ calendar, health }: { calendar: Ma
   return (
     <div className="shrink-0 px-4 pt-4 lg:px-8">
       <div className="flex items-start gap-3 rounded-lg px-4 py-2.5 text-sm"
-        style={{ background: 'rgba(96,165,250,0.10)', border: '1px solid #60a5fa' }}>
-        <CalendarClock size={16} style={{ color: '#60a5fa' }} className="shrink-0 mt-0.5" />
+        style={{ background: 'color-mix(in srgb, var(--blue) 10%, transparent)', border: '1px solid var(--blue)' }}>
+        <CalendarClock size={16} style={{ color: 'var(--blue)' }} className="shrink-0 mt-0.5" />
         <div className="space-y-0.5" style={{ color: 'var(--text)' }}>
           {holidays.map(h => <p key={h.date}>{when(h.date)} · {h.name}: {holidaySentence(h)}.</p>)}
           {group(events).map(g => (
@@ -44,7 +44,7 @@ export default function MarketCalendarAlert({ calendar, health }: { calendar: Ma
             </p>
           ))}
           {stale && (
-            <p style={{ color: '#facc15' }}>
+            <p style={{ color: 'var(--yellow)' }}>
               The market calendar hasn&apos;t updated {health.lastSync ? `since ${dayLabel(health.lastSync.slice(0, 10))}` : 'yet'}
               {' '}— upcoming releases may be missing.{health.lastError?.detail ? ` Last error: ${health.lastError.detail}` : ''}
             </p>

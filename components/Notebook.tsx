@@ -112,7 +112,7 @@ function NoteRow({ entry, onSave, onDelete, onSaveAsNew, onDiscard, onDirty }: {
           {gone ? (
             <>
               <button onClick={() => onDiscard(entry.id)} disabled={saving} className="px-3 py-1 rounded-lg text-xs disabled:opacity-50" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>Discard</button>
-              <button onClick={saveAsNew} disabled={saving || !text.trim()} className="px-3 py-1 rounded-lg text-xs font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+              <button onClick={saveAsNew} disabled={saving || !text.trim()} className="px-3 py-1 rounded-lg text-xs font-semibold disabled:opacity-50" style={{ background: 'var(--accent)', color: '#000' }}>
                 {saving ? 'Saving...' : 'Save as new note'}
               </button>
             </>
@@ -120,7 +120,7 @@ function NoteRow({ entry, onSave, onDelete, onSaveAsNew, onDiscard, onDirty }: {
             <>
               {/* Disabled mid-save: closing the editor then would drop the text if the save fails. */}
               <button onClick={cancel} disabled={saving} className="px-3 py-1 rounded-lg text-xs disabled:opacity-50" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>Cancel</button>
-              <button onClick={save} disabled={saving || !text.trim()} className="px-3 py-1 rounded-lg text-xs font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+              <button onClick={save} disabled={saving || !text.trim()} className="px-3 py-1 rounded-lg text-xs font-semibold disabled:opacity-50" style={{ background: 'var(--accent)', color: '#000' }}>
                 {saving ? 'Saving...' : 'Save'}
               </button>
             </>
@@ -355,12 +355,12 @@ export default function Notebook({ userId, initialEntries, today: initialToday, 
           </span>
           {error && <span className="text-xs" style={{ color: 'var(--red)' }}>{error}</span>}
           {savedToToday && !viewingToday && (
-            <button onClick={() => { setSavedToToday(false); onSelectDay(today) }} className="text-xs underline" style={{ color: 'var(--green)' }}>
+            <button onClick={() => { setSavedToToday(false); onSelectDay(today) }} className="text-xs underline" style={{ color: 'var(--accent)' }}>
               Saved under today — show it
             </button>
           )}
           <button onClick={addNote} disabled={adding || !draft.trim()}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--green)', color: '#000' }}>
+            className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--accent)', color: '#000' }}>
             <Send size={13} /> {adding ? 'Saving...' : 'Add Note'}
           </button>
         </div>

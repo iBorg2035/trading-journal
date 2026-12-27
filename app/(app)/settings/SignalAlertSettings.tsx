@@ -50,17 +50,17 @@ export default function SignalAlertSettings({ userId, email, initialOn, ready, s
   return (
     <div className="rounded-xl p-6 mt-6" style={cardStyle}>
       <h3 className="font-semibold mb-1 flex items-center gap-2">
-        <Radio size={16} style={{ color: '#a78bfa' }} /> Market signal alerts
+        <Radio size={16} style={{ color: 'var(--purple)' }} /> Market signal alerts
       </h3>
       <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
         The journal watches for the stat hunt&apos;s hits that can be known by 11:00 ET, plus your picks (see Stats → Findings). When one fires,
         a banner shows until the close and the day gets a badge on the Calendar.
       </p>
-      <p className="text-xs mb-2 rounded-lg px-3 py-2" style={{ background: 'rgba(167,139,250,0.10)', color: 'var(--text)' }}>{summary}</p>
+      <p className="text-xs mb-2 rounded-lg px-3 py-2" style={{ background: 'color-mix(in srgb, var(--purple) 10%, transparent)', color: 'var(--text)' }}>{summary}</p>
       <ul className="text-xs mb-4 space-y-1.5">
         {statuses.map(s => (
           <li key={s.id} className="flex gap-2">
-            <span className="shrink-0 w-14 font-semibold" style={{ color: s.state === 'fired' ? '#a78bfa' : 'var(--text-muted)' }}>
+            <span className="shrink-0 w-14 font-semibold" style={{ color: s.state === 'fired' ? 'var(--purple)' : 'var(--text-muted)' }}>
               {s.state === 'fired' ? 'Fired' : s.state === 'not' ? 'Not today' : s.state === 'waiting' ? 'Waiting' : '—'}
             </span>
             <span><b>{setupLabel(s.meta)}. {s.meta.title}.</b> <span style={{ color: 'var(--text-muted)' }}>{s.text}</span></span>

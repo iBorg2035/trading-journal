@@ -16,7 +16,7 @@ export default async function MarketDataAlert({ status }: { status: Promise<Mark
   const when = last ? new Date(last.ran_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'never'
   return (
     <div className="shrink-0 px-4 lg:px-8 pt-4">
-      <div className="rounded-lg px-4 py-2.5 text-sm" style={{ background: 'rgba(250,204,21,0.10)', border: '1px solid #facc15' }}>
+      <div className="rounded-lg px-4 py-2.5 text-sm" style={{ background: 'color-mix(in srgb, var(--yellow) 10%, transparent)', border: '1px solid var(--yellow)' }}>
         Market data capture for Replay hasn&apos;t succeeded since <strong>{when}</strong>
         {failedSince && failed.detail ? <> (last error: {failed.detail.slice(0, 140)})</> : null}.
         Yahoo keeps only 30 days of 1-minute bars — fix it before those days are lost.

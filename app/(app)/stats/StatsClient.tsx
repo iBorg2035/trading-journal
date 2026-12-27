@@ -71,7 +71,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
       {options.map(o => (
         <button key={o.id} onClick={() => onChange(o.id)} aria-pressed={value === o.id}
           className="px-3 py-1.5 rounded-md text-xs font-semibold"
-          style={value === o.id ? { background: 'var(--green)', color: '#000' } : muted}>
+          style={value === o.id ? { background: 'var(--accent)', color: '#000' } : muted}>
           {o.label}
         </button>
       ))}
@@ -133,7 +133,7 @@ function Overview({ p, selected, onSelect }: { p: PeriodStats; selected: string;
               const on = r.id === selected
               return (
                 <tr key={r.id} onClick={() => onSelect(r.id)} className="cursor-pointer"
-                  style={{ borderBottom: '1px solid var(--border)', background: on ? 'var(--bg-hover)' : undefined, boxShadow: on ? 'inset 3px 0 0 var(--green)' : undefined }}>
+                  style={{ borderBottom: '1px solid var(--border)', background: on ? 'var(--bg-hover)' : undefined, boxShadow: on ? 'inset 3px 0 0 var(--accent)' : undefined }}>
                   <td className="px-4 py-3 pl-6">
                     <button onClick={e => { e.stopPropagation(); onSelect(r.id) }} aria-pressed={on} className="font-semibold text-left">
                       {r.label}

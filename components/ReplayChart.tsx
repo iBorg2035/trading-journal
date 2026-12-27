@@ -27,6 +27,9 @@ function cssVar(name: string, fallback: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
 }
 
+// The chart is drawn on a canvas, which can't read var(--green) and the like by itself.
+const paint = (color: string) => color.replace(/^var\((--[\w-]+)\)$/, (_, name) => cssVar(name, '#9ca3af'))
+
 export default function ReplayChart({ candles, dataKey, markers, lines }: {
   candles: Candle[]
   dataKey: string // changes when the day or timeframe changes -> full redraw + reframe
@@ -44,6 +47,7 @@ export default function ReplayChart({ candles, dataKey, markers, lines }: {
     if (!box.current) return
     const text = cssVar('--text-muted', '#9ca3af')
     const border = cssVar('--border', '#27272a')
+    const up = cssVar('--green', '#4ade80'), down = cssVar('--red', '#f87171')
     const c = createChart(box.current, {
       autoSize: true,
       layout: { background: { color: cssVar('--bg-card', '#111113') }, textColor: text, fontSize: 11 },
@@ -53,8 +57,8 @@ export default function ReplayChart({ candles, dataKey, markers, lines }: {
       crosshair: { mode: 0 },
     })
     const s = c.addSeries(CandlestickSeries, {
-      upColor: '#4ade80', downColor: '#f87171', borderUpColor: '#4ade80', borderDownColor: '#f87171',
-      wickUpColor: '#4ade80', wickDownColor: '#f87171', priceLineVisible: false,
+      upColor: up, downColor: down, borderUpColor: up, borderDownColor: down,
+      wickUpColor: up, wickDownColor: down, priceLineVisible: false,
     })
     chart.current = c
     series.current = s
@@ -87,7 +91,7 @@ export default function ReplayChart({ candles, dataKey, markers, lines }: {
 
   const markerKey = JSON.stringify(markers)
   useEffect(() => {
-    markerApi.current?.setMarkers(markers.map(m => ({ ...m, time: toChartTime(m.time) })) as SeriesMarker<Time>[])
+    markerApi.current?.setMarkers(markers.map(m => ({ ...m, color: paint(m.color), time: toChartTime(m.time) })) as SeriesMarker<Time>[])
     // markerKey captures the contents; the array identity changes every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markerKey])
@@ -98,7 +102,7 @@ export default function ReplayChart({ candles, dataKey, markers, lines }: {
     if (!s) return
     for (const pl of priceLines.current) s.removePriceLine(pl)
     priceLines.current = lines.map(l => s.createPriceLine({
-      price: l.price, color: l.color, title: l.title, lineWidth: 1,
+      price: l.price, color: paint(l.color), title: l.title, lineWidth: 1,
       lineStyle: l.dashed ? LineStyle.Dashed : LineStyle.Solid, axisLabelVisible: true,
     }))
     // eslint-disable-next-line react-hooks/exhaustive-deps

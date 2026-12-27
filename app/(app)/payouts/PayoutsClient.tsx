@@ -15,7 +15,7 @@ const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--borde
 const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }
 const labelCls = 'text-xs uppercase tracking-wider'
 const STATUSES: PayoutStatus[] = ['requested', 'approved', 'paid', 'denied']
-const STATUS_COLOR: Record<PayoutStatus, string> = { requested: '#facc15', approved: '#60a5fa', paid: 'var(--green)', denied: 'var(--red)' }
+const STATUS_COLOR: Record<PayoutStatus, string> = { requested: 'var(--yellow)', approved: 'var(--blue)', paid: 'var(--green)', denied: 'var(--red)' }
 
 export default function PayoutsClient({ account, trades, payouts, showName }: {
   account: Account
@@ -107,7 +107,7 @@ export default function PayoutsClient({ account, trades, payouts, showName }: {
         </div>
         <div className="rounded-xl p-5" style={cardStyle}>
           <p className={`${labelCls} mb-1`} style={{ color: 'var(--text-muted)' }}>Drawdown Cushion</p>
-          <p className="text-2xl font-semibold" style={{ color: status.cushionPct > 0.5 ? 'var(--green)' : status.cushionPct > 0.25 ? '#facc15' : 'var(--red)' }}>
+          <p className="text-2xl font-semibold" style={{ color: status.cushionPct > 0.5 ? 'var(--green)' : status.cushionPct > 0.25 ? 'var(--yellow)' : 'var(--red)' }}>
             {status.hasTrailing ? money(status.cushion) : '—'}
           </p>
           <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
@@ -122,8 +122,8 @@ export default function PayoutsClient({ account, trades, payouts, showName }: {
           <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
             <h3 className="text-sm font-semibold flex items-center gap-2"><Banknote size={15} /> Payout #{elig.payoutNumber} eligibility</h3>
             <span className="text-xs px-2 py-1 rounded-full font-semibold" style={elig.eligible
-              ? { background: 'rgba(74,222,128,0.12)', color: 'var(--green)' }
-              : { background: 'rgba(248,113,113,0.12)', color: 'var(--red)' }}>
+              ? { background: 'color-mix(in srgb, var(--green) 12%, transparent)', color: 'var(--green)' }
+              : { background: 'color-mix(in srgb, var(--red) 12%, transparent)', color: 'var(--red)' }}>
               {elig.eligible ? 'ELIGIBLE' : 'NOT YET'}
             </span>
           </div>
@@ -190,7 +190,7 @@ export default function PayoutsClient({ account, trades, payouts, showName }: {
           </div>
           <button onClick={addPayout} disabled={busy}
             className="flex items-center gap-1 px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50"
-            style={{ background: 'var(--green)', color: '#000' }}>
+            style={{ background: 'var(--accent)', color: '#000' }}>
             <Plus size={14} /> {busy ? 'Saving…' : 'Add'}
           </button>
         </div>
