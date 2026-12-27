@@ -8,7 +8,7 @@ import { collapseCopies } from '@/lib/copies'
 type T = { id: string; date: string; time: string; exit_time: string; net_pnl: number; account_id: string; entry_qty?: number; exit_qty?: number; session?: string | null }
 const tr = (id: string, time: string, exit_time: string, net_pnl: number, extra: Partial<T> = {}): T =>
   ({ id, date: '2026-12-01', time, exit_time, net_pnl, account_id: 'A', entry_qty: 1, exit_qty: 1, ...extra })
-const rules = (r: Partial<PlanRules>): PlanRules => ({ blocked_sessions: [], max_trades_per_day: null, max_losses_in_row: null, rules_from: null, max_loss_per_trade: null, reentry_minutes: null, entry_start: null, entry_end: null, ...r })
+const rules = (r: Partial<PlanRules>): PlanRules => ({ blocked_sessions: [], max_trades_per_day: null, max_losses_in_row: null, rules_from: null, max_loss_per_trade: null, reentry_minutes: null, entry_start: null, entry_end: null, skip_start: null, skip_end: null, flat_by: null, ...r })
 const noLimits = limitsFor([{ id: 'A', daily_loss_limit: null, max_contracts: null }])
 const keys = (m: Map<T, { key: string }[]>, t: T) => (m.get(t) ?? []).map(b => b.key)
 
@@ -146,6 +146,34 @@ describe('checkRules: max loss, wait after a loss, entry window', () => {
     expect(inEntryWindow('02:00', '18:00', '02:00')).toBe(false)
   })
 
+  it('flags entries in the hours you skip', () => {
+    const [before, first, last, after] = ['08:59:59', '09:00:00', '09:59:59', '10:00:00'].map((t, i) => tr(String(i), t, '10:30:00', 10))
+    const m = checkRules([before, first, last, after], rules({ skip_start: '09:00', skip_end: '10:00' }), noLimits)
+    expect([...m.keys()]).toEqual([first, last])
+    expect(m.get(first)).toEqual([{ key: 'skip_hours', detail: 'Opened 9:00 AM (you skip 9:00 AM–10:00 AM ET)' }])
+  })
+
+  it('flags a trade still open past the flat-by time, when its exit time is known', () => {
+    const list = [
+      tr('in time', '10:00:00', '12:00:59', 10), tr('late', '10:00:00', '12:01:00', 10),
+      tr('after it', '13:00:00', '13:30:00', 10), // opened later: the entry window's business
+      tr('overnight', '21:30:00', '02:08:00', 10), tr('to the next afternoon', '21:30:00', '14:00:00', 10),
+      { ...tr('no exit', '10:00:00', '', 10), exit_time: null as unknown as string },
+    ]
+    const m = checkRules(list, rules({ flat_by: '12:00' }), noLimits)
+    expect([...m.keys()].map(t => t.id)).toEqual(['late', 'to the next afternoon'])
+    expect(m.get(list[1])).toEqual([{ key: 'flat_by', detail: 'Closed 12:01 PM (flat by 12:00 PM ET)' }])
+  })
+
+  it('reads and describes the hours you skip and the flat-by time', () => {
+    const r = parsePlanRules({ skip_start: '09:00:00', skip_end: '10:00:00', flat_by: '12:00:00' })
+    expect(r).toMatchObject({ skip_start: '09:00', skip_end: '10:00', flat_by: '12:00' })
+    expect(hasPlanRules(r)).toBe(true)
+    expect(describeRules(r, {})).toEqual(['no entries 9:00 AM–10:00 AM ET', 'flat by 12:00 PM ET'])
+    expect(parsePlanRules({ skip_start: '09:00', skip_end: null })).toMatchObject({ skip_start: null, skip_end: null })
+    expect(isMissingPlanRuleColumns('column trading_plan.flat_by does not exist')).toBe(true)
+  })
+
   it('parses the new settings and describes them', () => {
     const r = parsePlanRules({ max_loss_per_trade: '250.00', reentry_minutes: 10, entry_start: '05:00:00', entry_end: '11:00:00' })
     expect(r).toMatchObject({ max_loss_per_trade: 250, reentry_minutes: 10, entry_start: '05:00', entry_end: '11:00' })
@@ -159,8 +187,8 @@ describe('checkRules: max loss, wait after a loss, entry window', () => {
 describe('plan rule settings', () => {
   it('cleans a trading_plan row', () => {
     expect(parsePlanRules({ blocked_sessions: ['asia', 'bogus', 'asia'], max_trades_per_day: 5, max_losses_in_row: 0, rules_from: '2026-11-26' }))
-      .toEqual({ blocked_sessions: ['asia'], max_trades_per_day: 5, max_losses_in_row: null, rules_from: '2026-11-26', max_loss_per_trade: null, reentry_minutes: null, entry_start: null, entry_end: null })
-    expect(parsePlanRules(null)).toEqual({ blocked_sessions: [], max_trades_per_day: null, max_losses_in_row: null, rules_from: null, max_loss_per_trade: null, reentry_minutes: null, entry_start: null, entry_end: null })
+      .toEqual({ blocked_sessions: ['asia'], max_trades_per_day: 5, max_losses_in_row: null, rules_from: '2026-11-26', max_loss_per_trade: null, reentry_minutes: null, entry_start: null, entry_end: null, skip_start: null, skip_end: null, flat_by: null })
+    expect(parsePlanRules(null)).toEqual({ blocked_sessions: [], max_trades_per_day: null, max_losses_in_row: null, rules_from: null, max_loss_per_trade: null, reentry_minutes: null, entry_start: null, entry_end: null, skip_start: null, skip_end: null, flat_by: null })
     expect(hasPlanRules(parsePlanRules({ max_trades_per_day: 3 }))).toBe(true)
     expect(hasPlanRules(parsePlanRules({}))).toBe(false)
   })

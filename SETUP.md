@@ -13,7 +13,7 @@ From an empty project to a working journal, in this order:
 
    That puts every migration on the clipboard as one script (`pbcopy` is for a Mac). Paste it into the **SQL Editor** and press **Run**. If it asks you to confirm, go ahead: the project is empty. Leave out `supabase/schema.sql`, an old copy of the first migration.
 3. In **Authentication → URL Configuration**, set **Site URL** to the journal's address and add that address plus `/auth/callback` to **Redirect URLs**. Otherwise the sign-in link opens `localhost`.
-4. Deploy the online functions (market data, calendar, signals, weekly backup, deleting accounts), then add `AGENTMAIL_API_KEY` and `AGENTMAIL_INBOX` under **Edge Functions → Secrets** so they can send email:
+4. Deploy the online functions (market data, calendar, signals, weekly backup, rules check, deleting accounts), then add `AGENTMAIL_API_KEY` and `AGENTMAIL_INBOX` under **Edge Functions → Secrets** so they can send email:
 
    ```bash
    npx supabase@3 login
@@ -95,7 +95,13 @@ To set it up, run `20261224000200_weekly_backup.sql` and deploy the `weekly-back
 
 **Not in the file:** other people's journals and the list of people, saved Claude keys, the screenshot pictures (Storage bucket `journal-screenshots`; only the list of them is included), market prices and signals, and two tables the journal doesn't use (`journal_data`, `edge_signals`). `./scripts/backup-db.sh` copies the whole database, all of those tables included.
 
-## 6. Deploy to Vercel
+## 6. Rules check
+
+On the 1st and the 16th, the `rules-report` Edge Function checks the half month before against the rules in **Trading Plan** and files a report under **Reports → Rules check**. The switch there emails it to the owner too, through AgentMail with the same secrets as `market-signals`. Trades logged late are added to the newest report for the first five days. Its first run also writes a report for every earlier half month with trades.
+
+To set it up, run `20261227000100_rules_report.sql` and deploy `rules-report`. It uses files from `lib/`, so deploy it again after changing `planRules`, `sequence`, `splitFills`, `copies`, `sessions`, `tradingDay` or `reports` there.
+
+## 7. Deploy to Vercel
 
 1. Push to GitHub
 2. Import repo in Vercel

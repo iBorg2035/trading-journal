@@ -14,7 +14,7 @@ const inputStyle = { background: 'var(--bg)', border: '1px solid var(--border)',
 const labelStyle = { color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '0.05em' }
 const hours = (h: string) => `${fmt12(h.slice(0, 5))}–${fmt12(h.slice(-5))}`
 
-interface Form { blocked: string[]; maxTrades: string; maxLosses: string; from: string; maxLoss: string; wait: string; winStart: string; winEnd: string }
+interface Form { blocked: string[]; maxTrades: string; maxLosses: string; from: string; maxLoss: string; wait: string; winStart: string; winEnd: string; skipStart: string; skipEnd: string; flatBy: string }
 const toForm = (r: PlanRules | null, today: string): Form => ({
   blocked: r?.blocked_sessions ?? [],
   maxTrades: r?.max_trades_per_day != null ? String(r.max_trades_per_day) : '',
@@ -26,10 +26,15 @@ const toForm = (r: PlanRules | null, today: string): Form => ({
   wait: r?.reentry_minutes != null ? String(r.reentry_minutes) : '',
   winStart: r?.entry_start ?? '',
   winEnd: r?.entry_end ?? '',
+  skipStart: r?.skip_start ?? '',
+  skipEnd: r?.skip_end ?? '',
+  flatBy: r?.flat_by ?? '',
 })
+const sameTimes = (a: Form, b: Form) => a.skipStart === b.skipStart && a.skipEnd === b.skipEnd && a.flatBy === b.flatBy
 const same = (a: Form, b: Form) =>
   a.maxTrades === b.maxTrades && a.maxLosses === b.maxLosses && a.from === b.from
   && a.maxLoss === b.maxLoss && a.wait === b.wait && a.winStart === b.winStart && a.winEnd === b.winEnd
+  && sameTimes(a, b)
   && a.blocked.length === b.blocked.length && a.blocked.every(s => b.blocked.includes(s))
 
 // '' → null; otherwise a whole number 1–99, or undefined when invalid.
@@ -84,6 +89,9 @@ export default function PlanRulesCard({ userId, initial, unavailable, extrasUnav
     if (!form.winStart !== !form.winEnd || (form.winStart && form.winStart === form.winEnd)) {
       setMsg({ ok: false, text: 'Entry window: set a start and a different end time, or clear both.' }); return
     }
+    if (!form.skipStart !== !form.skipEnd || (form.skipStart && form.skipStart === form.skipEnd)) {
+      setMsg({ ok: false, text: 'Hours you skip: set a start and a different end time, or clear both.' }); return
+    }
     setSaving(true)
     setMsg(null)
     const { error } = await createClient().from('trading_plan').upsert({
@@ -98,6 +106,8 @@ export default function PlanRulesCard({ userId, initial, unavailable, extrasUnav
         entry_start: form.winStart || null,
         entry_end: form.winEnd || null,
       }),
+      // Only when changed, so the other rules still save if this database update is missing.
+      ...(sameTimes(form, saved) ? {} : { skip_start: form.skipStart || null, skip_end: form.skipEnd || null, flat_by: form.flatBy || null }),
     }, { onConflict: 'user_id' })
     setSaving(false)
     if (error) {
@@ -197,6 +207,23 @@ export default function PlanRulesCard({ userId, initial, unavailable, extrasUnav
                 className="w-full px-3 py-2 text-sm" style={inputStyle} />
             </div>
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Empty: any time. Entries outside it broke it.</p>
+          </div>
+          <div className="space-y-1">
+            <span style={labelStyle}>Hours you skip (ET)</span>
+            <div className="flex items-center gap-2">
+              <input aria-label="Hours you skip, start" type="time" value={form.skipStart} onChange={e => set('skipStart', e.target.value)}
+                className="w-full px-3 py-2 text-sm" style={inputStyle} />
+              <span style={{ color: 'var(--text-muted)' }}>–</span>
+              <input aria-label="Hours you skip, end" type="time" value={form.skipEnd} onChange={e => set('skipEnd', e.target.value)}
+                className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            </div>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Entries inside these hours broke it.</p>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="rule-flat-by" style={labelStyle}>Flat by (ET)</label>
+            <input id="rule-flat-by" type="time" value={form.flatBy} onChange={e => set('flatBy', e.target.value)}
+              className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>A trade still open then broke it. Only checked on trades with an exit time.</p>
           </div>
         </fieldset>
       </fieldset>
