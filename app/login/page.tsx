@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, Suspense } from 'react'
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { useSearchParams } from 'next/navigation'
 import { PROBLEMS, signInProblem, type SignInProblem } from '@/lib/signIn'
@@ -119,7 +120,8 @@ export default function LoginPage() {
           <LoginForm />
         </Suspense>
         <p className="text-xs mt-4 px-2 text-center" style={{ color: 'var(--text-muted)' }}>
-          Other people here can’t see your journal. The person who runs it looks after the database, so they could.
+          Other people here can’t see your journal. The person who runs it looks after the database, so they could.{' '}
+          <Link href="/privacy" className="underline">Privacy</Link>
         </p>
       </div>
     </div>

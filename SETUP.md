@@ -26,7 +26,7 @@ From an empty project to a working journal, in this order:
 
 Each person gets a private journal of their own. Nobody can make an account unless you've added their email under **Settings → People**.
 
-1. In **Authentication → Sign In / Providers**, turn on **Allow new users to sign up** and **Google**. Google needs a client ID and secret from [Google Cloud](https://console.cloud.google.com/auth/clients), with `https://YOUR-REF.supabase.co/auth/v1/callback` as its redirect address. In the same place, set the app's name (**Branding**) and publish it (**Audience**); until then Google only lets in the test users you list.
+1. In **Authentication → Sign In / Providers**, turn on **Allow new users to sign up** and **Google**. Google needs a client ID and secret from [Google Cloud](https://console.cloud.google.com/auth/clients), with `https://YOUR-REF.supabase.co/auth/v1/callback` as its redirect address. In the same place, set the app's name (**Branding**) and publish it (**Audience**, as **External**); until then Google only lets in the test users you list. Before it can be published, Google wants a home page (your site's address) and a privacy policy (the same with `/privacy` after it) under **Branding**. Read `app/privacy/page.tsx` first: it has to be true for your copy too.
 2. Set `AI_KEY_SECRET` (section 2), so people can save their own Claude key for the AI coach. Your own key is never used for them.
 3. Add them under **Settings → People** and send them the message it gives you.
 

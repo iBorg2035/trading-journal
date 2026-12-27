@@ -36,6 +36,8 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL(`/auth/callback?${q}`, request.url))
   }
 
+  if (request.nextUrl.pathname === '/privacy') return supabaseResponse // open to everyone
+
   if (!user && !isAuthRoute) {
     return NextResponse.redirect(new URL('/login', request.url))
   }
