@@ -428,6 +428,7 @@ export default function CalendarClient({ trades: rawTrades, today: initialToday,
                     background: dayData ? (isWin ? 'rgba(74,222,128,0.05)' : isLoss ? 'rgba(248,113,113,0.05)' : 'transparent') : 'transparent',
                   }}>
                   {noteDays.has(dateStr) && <div className="flex justify-end -mt-1 -mr-1"><NotesMark /></div>}
+                  <MarketBadges date={dateStr} calendar={calendar} signals={signalDays[dateStr] ?? []} />
                   {dayData && (
                     <>
                       <p className="text-sm font-semibold" style={{ color: isWin ? 'var(--green)' : isLoss ? 'var(--red)' : 'var(--text)' }}>

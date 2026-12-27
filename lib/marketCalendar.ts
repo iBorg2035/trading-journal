@@ -9,6 +9,8 @@
 //     Fed's calendar). Pages load it on the server (lib/marketCalendarLoad) and pass
 //     it down as a MarketCalendar. STATIC_CALENDAR — the hand-entered Sep–Dec 2026
 //     list the table was seeded with — is the fallback until the migration runs.
+//   • Jobs report and CPI dates further ahead than this week come from the government's
+//     yearly schedule (SCHEDULED_EVENTS), added by hand once a year.
 
 import { summarize, type BreakdownRow } from './breakdown'
 import { shiftDateISO, tradingDate } from './risk'
@@ -65,7 +67,28 @@ export const STATIC_EVENTS: MarketEvent[] = [
   { date: '2026-12-10', time: '08:30', kind: 'CPI', name: 'CPI (Nov)' },
 ]
 export const STATIC_COVERED: [string, string][] = [['2026-09-01', '2026-12-24']]
-export const STATIC_CALENDAR: MarketCalendar = { events: STATIC_EVENTS, covered: STATIC_COVERED, syncedAt: null }
+
+// The jobs report and CPI for a whole year, by release day of each month, from the White
+// House's "Schedule of Release Dates for Principal Federal Economic Indicators for 2027"
+// (OMB; posted each autumn). BLS's own schedule refuses automated readers, and the weekly
+// feed only knows the current week. To add a year: its two lists, and SCHEDULED_TO.
+const RELEASE_DAYS: Record<number, { NFP: number[]; CPI: number[] }> = {
+  2027: {
+    NFP: [8, 5, 5, 2, 7, 4, 2, 6, 3, 8, 5, 3],
+    CPI: [13, 11, 10, 13, 12, 10, 14, 11, 14, 14, 10, 10],
+  },
+}
+export const SCHEDULED_TO = '2027-12-31'
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+export const SCHEDULED_EVENTS: MarketEvent[] = Object.entries(RELEASE_DAYS).flatMap(([year, days]) =>
+  (['NFP', 'CPI'] as const).flatMap(kind => days[kind].map((day, m) => ({
+    date: `${year}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+    time: '08:30',
+    kind,
+    name: `${kind === 'NFP' ? 'Jobs report' : 'CPI'} (${MONTHS[(m + 11) % 12]})`, // about the month before
+  })))).sort((a, b) => a.date.localeCompare(b.date))
+
+export const STATIC_CALENDAR: MarketCalendar = { events: [...STATIC_EVENTS, ...SCHEDULED_EVENTS], covered: STATIC_COVERED, syncedAt: null }
 
 const KIND_ORDER = (k: EventKind) => (k === 'OTHER' ? 3 : NEWS_KINDS.indexOf(k))
 const byTime = (a: MarketEvent, b: MarketEvent) =>
@@ -98,8 +121,9 @@ const inWindows = (ws: [string, string][], d: string) => ws.some(([a, b]) => d >
 
 // market_events rows + successful market_calendar_syncs rows → the calendar. For
 // any date the weekly ForexFactory sync covered, its rows are the truth; otherwise
-// the hand-entered rows; otherwise the Fed's FOMC dates (which mark meetings ahead
-// but don't make a day count as "covered" — CPI/NFP dates aren't known there).
+// the hand-entered rows; otherwise the Fed's FOMC dates and the yearly jobs/CPI schedule
+// (which mark days ahead but don't make one count as "covered": a date can still move,
+// and Analytics should only split days whose releases are confirmed).
 export function buildCalendar(rows: EventRow[], syncs: SyncRow[]): MarketCalendar {
   const windows = (source: string) => mergeWindows(syncs
     .filter(s => s.source === source && s.covered_from && s.covered_to)
@@ -107,11 +131,11 @@ export function buildCalendar(rows: EventRow[], syncs: SyncRow[]): MarketCalenda
   const ff = windows('forexfactory'), hand = windows('static')
   const seen = new Set<string>()
   const events: MarketEvent[] = []
-  for (const r of rows) {
+  for (const r of [...rows, ...SCHEDULED_EVENTS.map(e => ({ ...e, source: 'scheduled' }))]) {
     if (!KINDS.has(r.kind) || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) continue
     const keep = r.source === 'forexfactory' ? true
       : r.source === 'static' ? !inWindows(ff, r.date)
-      : r.source === 'fed' ? !inWindows(ff, r.date) && !inWindows(hand, r.date)
+      : r.source === 'fed' || r.source === 'scheduled' ? !inWindows(ff, r.date) && !inWindows(hand, r.date)
       : false
     // One FOMC / CPI / NFP per day, whatever the sources say.
     const key = r.kind === 'OTHER' ? `${r.date}|${r.name}` : `${r.date}|${r.kind}`
@@ -171,6 +195,20 @@ export function upcoming(cal: MarketCalendar, today: string, days: number): { ho
     events: cal.events.filter(e => e.date >= today && e.date <= last).sort(byTime),
   }
 }
+
+// The FOMC / CPI / jobs-report days to warn about early: from the day after tomorrow (the
+// banner covers today and tomorrow) through NEWS_DAYS_AHEAD days from now. `seen` is the
+// last date that was showing when the user hid the warning: it stays hidden until a later
+// one comes into range.
+export const NEWS_DAYS_AHEAD = 14
+export function newsAhead(cal: MarketCalendar, today: string, seen?: string): MarketEvent[] {
+  const from = shiftDateISO(today, 2)
+  const events = upcoming(cal, today, NEWS_DAYS_AHEAD).events.filter(e => e.kind !== 'OTHER' && e.date >= from)
+  return seen && events.every(e => e.date <= seen) ? [] : events
+}
+
+// Three weeks before the yearly schedule ends: time to add the next one.
+export const scheduleEnding = (today: string) => shiftDateISO(today, 21) > SCHEDULED_TO
 
 // P&L on news days vs normal days, by trading day (a Sunday-evening trade belongs to
 // Monday's session — and Monday's 8:30 release). Days the calendar doesn't cover are

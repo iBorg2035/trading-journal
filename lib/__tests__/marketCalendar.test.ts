@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   etTimeLabel, holidayOn, holidaysForYear, holidaysBetween, holidayText, holidaySentence, eventsOn, newsEventsOn, isCovered, upcoming,
   newsDayBreakdown, buildCalendar, mergeWindows, coverageText, newsOnly, STATIC_CALENDAR, STATIC_EVENTS,
+  SCHEDULED_EVENTS, SCHEDULED_TO, newsAhead, scheduleEnding,
   type EventRow, type SyncRow,
 } from '@/lib/marketCalendar'
 
@@ -120,7 +121,7 @@ describe('buildCalendar', () => {
       sync('forexfactory', '2026-11-22', '2026-11-28', '2026-11-25T23:05:00Z'),
       sync('fed', '2021-01-01', '2027-12-31'),
     ])
-    expect(cal.events.map(e => [e.date, e.kind, e.name])).toEqual([
+    expect(cal.events.filter(e => !SCHEDULED_EVENTS.some(x => x.date === e.date)).map(e => [e.date, e.kind, e.name])).toEqual([
       ['2026-12-03', 'OTHER', 'ISM Services PMI'],
       ['2026-12-04', 'NFP', 'Jobs report (NFP)'],
       ['2026-12-09', 'FOMC', 'FOMC rate decision'],
@@ -179,5 +180,67 @@ describe('newsDayBreakdown', () => {
       ['Jobs report (NFP) day', 1, -80],
       ['Normal day', 1, 40],
     ])
+  })
+})
+
+describe('jobs report and CPI, a year ahead', () => {
+  const sync = (from: string, to: string): SyncRow => ({ source: 'forexfactory', covered_from: from, covered_to: to, ran_at: '2026-12-27T11:05:00Z' })
+  const fomc: EventRow = { source: 'fed', date: '2027-01-27', time: '14:00', kind: 'FOMC', name: 'FOMC rate decision' }
+  const cal = buildCalendar([fomc], [sync('2026-12-27', '2027-01-01')])
+  const show = (events: { date: string; kind: string }[]) => events.map(e => `${e.date} ${e.kind}`)
+
+  it('has one of each every month, on days the market trades', () => {
+    for (const kind of ['NFP', 'CPI']) {
+      const of = SCHEDULED_EVENTS.filter(e => e.kind === kind)
+      expect(of.map(e => e.date.slice(0, 7))).toEqual(Array.from({ length: 12 }, (_, m) => `2027-${String(m + 1).padStart(2, '0')}`))
+      for (const e of of) {
+        expect([1, 2, 3, 4, 5]).toContain(new Date(`${e.date}T00:00:00Z`).getUTCDay())
+        expect([e.date, holidayOn(e.date)]).toEqual([e.date, null])
+      }
+    }
+    // The jobs report comes out on a Friday.
+    expect(SCHEDULED_EVENTS.filter(e => e.kind === 'NFP').every(e => new Date(`${e.date}T00:00:00Z`).getUTCDay() === 5)).toBe(true)
+    expect(SCHEDULED_EVENTS.slice(0, 3).map(e => [e.date, e.time, e.name])).toEqual([
+      ['2027-01-08', '08:30', 'Jobs report (Dec)'], ['2027-01-13', '08:30', 'CPI (Dec)'], ['2027-02-05', '08:30', 'Jobs report (Jan)']])
+    expect(SCHEDULED_EVENTS.every(e => e.date <= SCHEDULED_TO)).toBe(true)
+  })
+
+  it('gives way to the weekly feed, which knows about late changes', () => {
+    const moved: EventRow = { source: 'forexfactory', date: '2027-01-07', time: '10:00', kind: 'NFP', name: 'Jobs report (NFP)' }
+    const c = buildCalendar([moved, fomc], [sync('2026-12-27', '2027-01-01'), sync('2027-01-03', '2027-01-08')])
+    expect(show(c.events).slice(0, 3)).toEqual(['2027-01-07 NFP', '2027-01-13 CPI', '2027-01-27 FOMC'])
+  })
+
+  it("doesn't count those days as known for Analytics", () => {
+    expect(isCovered(cal, '2027-01-08')).toBe(false)
+    expect(coverageText(cal)).toBe('2026-12-27 to 2027-01-01')
+    expect(newsDayBreakdown([{ date: '2027-01-08', time: '09:00', net_pnl: 100 }], cal)).toEqual([])
+  })
+
+  it('warns from exactly two weeks before until the day-before banner takes over', () => {
+    expect(show(newsAhead(cal, '2026-12-24'))).toEqual([])
+    expect(show(newsAhead(cal, '2026-12-25'))).toEqual(['2027-01-08 NFP'])
+    expect(show(newsAhead(cal, '2026-12-30'))).toEqual(['2027-01-08 NFP', '2027-01-13 CPI'])
+    expect(show(newsAhead(cal, '2027-01-06'))).toEqual(['2027-01-08 NFP', '2027-01-13 CPI'])
+    expect(show(newsAhead(cal, '2027-01-07'))).toEqual(['2027-01-13 CPI']) // tomorrow's is in the other banner
+    expect(show(upcoming(cal, '2027-01-07', 1).events)).toEqual(['2027-01-08 NFP'])
+    expect(show(newsAhead(cal, '2027-01-13'))).toEqual(['2027-01-27 FOMC'])
+  })
+
+  it('stays hidden once dismissed, until a later one comes into range', () => {
+    expect(newsAhead(cal, '2026-12-28', '2027-01-08')).toEqual([])
+    expect(show(newsAhead(cal, '2026-12-30', '2027-01-08'))).toEqual(['2027-01-08 NFP', '2027-01-13 CPI'])
+    expect(newsAhead(cal, '2027-01-07', '2027-01-13')).toEqual([])
+    expect(show(newsAhead(cal, '2026-12-28', ''))).toEqual(['2027-01-08 NFP'])
+  })
+
+  it('leaves other releases to the day-before banner', () => {
+    const c = buildCalendar([{ source: 'forexfactory', date: '2026-12-30', time: '14:00', kind: 'OTHER', name: 'FOMC Meeting Minutes' }], [sync('2026-12-27', '2027-01-01')])
+    expect(show(newsAhead(c, '2026-12-27'))).toEqual(['2027-01-08 NFP'])
+  })
+
+  it('says three weeks early that the next year is needed', () => {
+    expect(scheduleEnding('2027-12-10')).toBe(false)
+    expect(scheduleEnding('2027-12-11')).toBe(true)
   })
 })

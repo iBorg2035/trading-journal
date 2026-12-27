@@ -1,8 +1,6 @@
 import { CalendarClock } from 'lucide-react'
-import { upcoming, etTimeLabel, holidaySentence, type MarketCalendar } from '@/lib/marketCalendar'
+import { upcoming, etTimeLabel, holidaySentence, NEWS_DAYS_AHEAD, type MarketCalendar } from '@/lib/marketCalendar'
 import { MARKET_CALENDAR_MIGRATION, type CalendarHealth } from '@/lib/marketCalendarLoad'
-
-export const UPCOMING_DAYS = 14
 
 const dayLabel = (date: string) =>
   new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -18,7 +16,7 @@ export default function UpcomingMarketEvents({ calendar, health, today }: {
   health: CalendarHealth
   today: string // ET calendar date
 }) {
-  const { holidays, events } = upcoming(calendar, today, UPCOMING_DAYS - 1)
+  const { holidays, events } = upcoming(calendar, today, NEWS_DAYS_AHEAD)
   const days = [...new Set([...holidays.map(h => h.date), ...events.map(e => e.date)])].sort()
   const muted = { color: 'var(--text-muted)' }
 
@@ -59,7 +57,7 @@ export default function UpcomingMarketEvents({ calendar, health, today }: {
 
       <p className="text-xs" style={muted}>
         {health.live
-          ? <>Releases: this week&apos;s high-impact US releases from ForexFactory&apos;s calendar, refreshed twice a day, so later weeks fill in as they arrive. FOMC meetings come from the Fed&apos;s calendar. Holidays follow CME&apos;s equity-futures schedule. All times ET.</>
+          ? <>FOMC meetings come from the Fed&apos;s calendar, and jobs report and CPI dates from the government&apos;s yearly schedule. Other high-impact US releases, and any late change, come from ForexFactory&apos;s calendar for the current week, refreshed twice a day. Holidays follow CME&apos;s equity-futures schedule. All times ET.</>
           : <>Run <code>{MARKET_CALENDAR_MIGRATION}</code> in the Supabase SQL Editor to have this fill itself. Holidays follow CME&apos;s equity-futures schedule. All times ET.</>}
         {health.lastError && <span style={{ color: '#facc15' }}> Last update failed ({stamp(health.lastError.at)} ET){health.lastError.detail ? `: ${health.lastError.detail}` : ''}.</span>}
       </p>
