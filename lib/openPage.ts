@@ -25,6 +25,7 @@ export interface OpenPage {
   calendar: { events: EventRow[]; syncs: SyncRow[]; failed: RunNote | null }
   capture: MarketCapture
   signals: SignalRow[]
+  owner?: boolean // is this whoever runs the journal (lib/owner)? Since the sign-ups migration.
 }
 
 export async function loadOpenPage(supabase: SupabaseClient): Promise<OpenPage | null> {

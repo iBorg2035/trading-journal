@@ -34,10 +34,10 @@ describe('monthly billing', () => {
 describe('businessSummary', () => {
   const accounts = [
     acct('me', 'Personal', 'personal', 'active', '2026-10-01T10:00:00Z'),
-    acct('e6', 'APEX-655162-06', 'evaluation', 'failed', '2026-10-10T10:00:00Z'),
-    acct('pa1', 'PA-APEX-655162-01', 'performance', 'failed', '2026-10-10T11:00:00Z'),
-    acct('e7', 'APEX-655162-07', 'evaluation', 'failed', '2026-11-02T10:00:00Z'),
-    acct('e18', 'APEX-655162-18', 'evaluation', 'active', '2026-12-01T10:00:00Z'),
+    acct('e6', 'APEX-123456-06', 'evaluation', 'failed', '2026-10-10T10:00:00Z'),
+    acct('pa1', 'PA-APEX-123456-01', 'performance', 'failed', '2026-10-10T11:00:00Z'),
+    acct('e7', 'APEX-123456-07', 'evaluation', 'failed', '2026-11-02T10:00:00Z'),
+    acct('e18', 'APEX-123456-18', 'evaluation', 'active', '2026-12-01T10:00:00Z'),
   ]
   const costs = [
     cost('c1', { account_id: 'e6', category: 'evaluation', amount: 35, spent_on: '2026-10-01' }),
@@ -66,10 +66,10 @@ describe('businessSummary', () => {
 
   it('splits it by account, oldest first, with unassigned costs last', () => {
     expect(s.accounts.map(r => [r.name, r.spent, r.paidOut, r.pending, r.net, r.costs])).toEqual([
-      ['APEX-655162-06', 35, 0, 0, -35, 1],
-      ['PA-APEX-655162-01', 130, 1500, 500, 1370, 1],
-      ['APEX-655162-07', 150, 0, 0, -150, 2],
-      ['APEX-655162-18', 0, 0, 0, 0, 1],
+      ['APEX-123456-06', 35, 0, 0, -35, 1],
+      ['PA-APEX-123456-01', 130, 1500, 500, 1370, 1],
+      ['APEX-123456-07', 150, 0, 0, -150, 2],
+      ['APEX-123456-18', 0, 0, 0, 0, 1],
       ['Not tied to an account', 80, 0, 0, -80, 1],
     ])
     expect(s.accounts.reduce((t, r) => t + r.spent, 0)).toBe(s.spent)

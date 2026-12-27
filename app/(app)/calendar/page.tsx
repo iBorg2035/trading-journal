@@ -1,6 +1,5 @@
-import { getServerSupabase, getUser, getAccountContext, getMarketCalendar } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getMarketCalendar, getSignalDays } from '@/lib/session'
 import { newsOnly } from '@/lib/marketCalendar'
-import { loadSignalDaysShared } from '@/lib/marketSignals'
 import UpcomingMarketEvents from '@/components/UpcomingMarketEvents'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
@@ -12,7 +11,7 @@ import { noteDay } from '@/lib/notebook'
 export default async function CalendarPage() {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const [{ selection }, { calendar, health }, signalDays] = await Promise.all([getAccountContext(user!.id), getMarketCalendar(), loadSignalDaysShared(supabase)])
+  const [{ selection }, { calendar, health }, signalDays] = await Promise.all([getAccountContext(user!.id), getMarketCalendar(), getSignalDays()])
 
   // Ordered newest-first: an UNORDERED limit lets Postgres return an arbitrary 5000
   // rows once the account outgrows the cap — random days would show wrong totals

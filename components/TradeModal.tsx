@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import NotesField from '@/components/NotesField'
 import { SESSIONS, sessionFor } from '@/lib/sessions'
 import { EDGES } from '@/lib/edges'
+import { uploadProblem } from '@/lib/screenshotUrls'
 import { MISTAKES, REVIEW_MIGRATION, mistakeLabel, SUGGESTION_REASON } from '@/lib/mistakes'
 import { RATING_HINTS, RATING_MIGRATION } from '@/lib/rating'
 import { isRecorded, pretradeToSave } from '@/lib/pretrade'
@@ -315,11 +316,11 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
   }
 
   // Upload one screenshot for an EXISTING trade (edit mode / post-insert).
-  async function uploadShotForTrade(file: File, tradeId: string, userId: string, date: string): Promise<JournalScreenshot | null> {
+  async function uploadShotForTrade(file: File, tradeId: string, userId: string, date: string): Promise<JournalScreenshot | { problem: string }> {
     const ext = file.name.split('.').pop() || 'png'
     const path = `${userId}/${date}/${crypto.randomUUID()}.${ext}`
     const { error: upErr } = await supabase.storage.from('journal-screenshots').upload(path, file, { contentType: file.type })
-    if (upErr) return null
+    if (upErr) return { problem: uploadProblem(upErr.message) }
     const { data, error: dbErr } = await supabase
       .from('journal_screenshots')
       .insert({ user_id: userId, trade_id: tradeId, journal_entry_id: null, date, storage_path: path, filename: file.name })
@@ -327,7 +328,7 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
       .single()
     if (dbErr || !data) {
       await supabase.storage.from('journal-screenshots').remove([path])
-      return null
+      return { problem: uploadProblem('') }
     }
     return data
   }
@@ -350,8 +351,8 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
       // under a date that was never actually saved would misfile it in the day-level
       // gallery with no trade to find it under.
       const row = await uploadShotForTrade(file, trade.id, user.id, trade.date)
-      if (row) setShots(prev => [...prev, row])
-      else setShotError('Upload failed, please try again')
+      if ('problem' in row) setShotError(row.problem)
+      else setShots(prev => [...prev, row])
       setUploadingShot(false)
     }
   }
@@ -570,13 +571,13 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
     // Upload screenshots staged before the trade existed. The trade itself is saved
     // at this point, so a failed upload must not fail the save — report and move on.
     if (newTradeId && pendingShots.length > 0) {
-      let failed = 0
+      let failed = 0, why = ''
       for (const file of pendingShots) {
         const row = await uploadShotForTrade(file, newTradeId, user.id, form.date)
-        if (!row) failed++
+        if ('problem' in row) { failed++; why = row.problem }
       }
       if (failed > 0) {
-        window.alert(`Trade saved, but ${failed} screenshot${failed > 1 ? 's' : ''} failed to upload — attach ${failed > 1 ? 'them' : 'it'} again by editing the trade.`)
+        window.alert(`Trade saved, but ${failed} screenshot${failed > 1 ? 's' : ''} failed to upload (${why}). To attach ${failed > 1 ? 'them' : 'it'} again, edit the trade.`)
       }
     }
 

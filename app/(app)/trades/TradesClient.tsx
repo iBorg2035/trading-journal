@@ -19,10 +19,11 @@ import RuleBreaksCard from '@/components/RuleBreaksCard'
 import { RULE_KEYS, RULE_LABEL, checkRules, summarizeBreaks, describeRules, matchesRuleFilter, parseRuleFilter, type RuleBreak, type RuleCheck, type RuleFilter } from '@/lib/planRules'
 import { countTrades, indexSplitFills, spreadToFills } from '@/lib/splitFills'
 
-export default function TradesClient({ trades, initialFrom = '', initialTo = '', accountNames, ruleCheck, initialRule = '' }: {
+export default function TradesClient({ trades, initialFrom = '', initialTo = '', accountNames, ruleCheck, initialRule = '', canReplay }: {
   trades: Trade[], initialFrom?: string, initialTo?: string, accountNames?: Record<string, string>
   ruleCheck?: RuleCheck   // plan rules + account limits every trade is checked against
   initialRule?: RuleFilter // ?rule= (Dashboard / Weekly Review "See these trades")
+  canReplay: boolean // the Replay page is only the owner's (lib/owner)
 }) {
   const router = useRouter()
   const [showModal, setShowModal] = useState(false)
@@ -541,7 +542,7 @@ export default function TradesClient({ trades, initialFrom = '', initialTo = '',
                       )}
                     </td>
                     <td className="px-2 py-3" onClick={e => e.stopPropagation()}>
-                      {t.time && (
+                      {canReplay && t.time && (
                         <Link prefetch={false} href={`/replay?day=${tradingDate(t.date, t.time)}&trade=${t.id}&kind=live`} title="Replay this trade on the chart"
                           className="inline-flex p-1.5 rounded-md hover:opacity-80" style={{ color: 'var(--text-muted)', border: '1px solid var(--border)' }}>
                           <PlayCircle size={14} />

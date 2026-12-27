@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ChevronLeft, ChevronRight, Plus, Trash2, Image as ImageIcon, Upload, X, Paperclip, Check } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { screenshotUrl } from '@/lib/screenshotUrls'
+import { screenshotUrl, uploadProblem } from '@/lib/screenshotUrls'
 import TradeModal from '@/components/TradeModal'
 import NotesField from '@/components/NotesField'
 import { isOpenTrade, type JournalEntry, type JournalScreenshot, type Rule, type Trade } from '@/lib/types'
@@ -201,7 +201,7 @@ export default function JournalClient({ userId, entries, rules: initRules, ruleD
     const { error: uploadErr } = await supabase.storage
       .from('journal-screenshots')
       .upload(path, file, { contentType: file.type })
-    if (uploadErr) { setUploadError('Upload failed, please try again'); setUploading(false); return }
+    if (uploadErr) { setUploadError(uploadProblem(uploadErr.message)); setUploading(false); return }
 
     const entry = localEntries.find(e => e.date === selectedDate)
     const { data, error: dbErr } = await supabase

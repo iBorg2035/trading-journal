@@ -13,14 +13,24 @@ From an empty project to a working journal, in this order:
 
    That puts every migration on the clipboard as one script (`pbcopy` is for a Mac). Paste it into the **SQL Editor** and press **Run**. If it asks you to confirm, go ahead: the project is empty. Leave out `supabase/schema.sql`, an old copy of the first migration.
 3. In **Authentication → URL Configuration**, set **Site URL** to the journal's address and add that address plus `/auth/callback` to **Redirect URLs**. Otherwise the sign-in link opens `localhost`.
-4. Deploy the online functions (market data, calendar, signals, weekly backup), then add `AGENTMAIL_API_KEY` and `AGENTMAIL_INBOX` under **Edge Functions → Secrets** so they can send email:
+4. Deploy the online functions (market data, calendar, signals, weekly backup, deleting accounts), then add `AGENTMAIL_API_KEY` and `AGENTMAIL_INBOX` under **Edge Functions → Secrets** so they can send email:
 
    ```bash
    npx supabase@3 login
    npx supabase@3 functions deploy --project-ref YOUR-REF
    ```
-5. Point the site at the new project (section 2) and sign in, with an email address that's on your Supabase team: Supabase's own mail only goes to those.
-6. In **Authentication → Sign In / Providers**, turn off **Allow new users to sign up**, so nobody else can make an account.
+5. Point the site at the new project (section 2) and sign in, with an email address that's on your Supabase team: Supabase's own mail only goes to those. The first account made is the owner's. Only the owner has market prices, Replay, Stats, Reports, the emails and the list of people.
+6. In **Authentication → Sign In / Providers**, turn off **Allow new users to sign up**, unless you want to let others in (next).
+
+### Letting other people in
+
+Each person gets a private journal of their own. Nobody can make an account unless you've added their email under **Settings → People**.
+
+1. In **Authentication → Sign In / Providers**, turn on **Allow new users to sign up** and **Google**. Google needs a client ID and secret from [Google Cloud](https://console.cloud.google.com/auth/clients), with `https://YOUR-REF.supabase.co/auth/v1/callback` as its redirect address. In the same place, set the app's name (**Branding**) and publish it (**Audience**); until then Google only lets in the test users you list.
+2. Set `AI_KEY_SECRET` (section 2), so people can save their own Claude key for the AI coach. Your own key is never used for them.
+3. Add them under **Settings → People** and send them the message it gives you.
+
+Someone can keep 10 MB of trades, 3 MB in each other table and 100 MB of screenshots; the owner has no limit. Anyone can delete their own account in Settings, and the owner can remove people there.
 
 ## 2. Environment variables
 
@@ -30,7 +40,10 @@ NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_publishable_key
 ```
 
-The live site needs the same two in Vercel (**Settings → Environment Variables**), then a new deployment.
+The live site needs the same two in Vercel (**Settings → Environment Variables**), then a new deployment. Two more are for the AI coach:
+
+- `AI_KEY_SECRET`: encrypts the Claude keys people save in Settings. Make one with `openssl rand -base64 32` and keep it: with a different one, everybody has to add their key again.
+- `ANTHROPIC_API_KEY` (optional): the owner's coach uses this one when the owner hasn't saved a key in Settings.
 
 ## 3. Local dev
 
@@ -39,7 +52,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 — you'll be redirected to `/login`. Enter your email to receive a magic link.
+Open http://localhost:3000 — you'll be redirected to `/login`. To come back there after signing in, add `http://localhost:3000/auth/callback` to **Redirect URLs** (section 1).
 
 ## 4. Database migrations
 
@@ -68,7 +81,7 @@ A new project is built from these files alone, so everything the database needs 
 
 ## 5. Backups
 
-The free Supabase plan has no automatic backups, so the journal emails you one: every Sunday afternoon, a file with everything you've put in (trades, journal days, notebook, plan, rules, goals and settings). Switch it on or off, or send one right away, under **Settings → Weekly backup**. If they stop arriving, a banner says so.
+The free Supabase plan has no automatic backups, so the journal emails its owner one: every Sunday afternoon, a file with everything they've put in (trades, journal days, notebook, plan, rules, goals and settings). Switch it on or off, or send one right away, under **Settings → Weekly backup**. If they stop arriving, a banner says so.
 
 To set it up, run `20261224000200_weekly_backup.sql` and deploy the `weekly-backup` Edge Function. It sends through AgentMail with the same secrets as `market-signals`.
 
@@ -80,13 +93,13 @@ To set it up, run `20261224000200_weekly_backup.sql` and deploy the `weekly-back
 
 **Into a new Supabase project:** do section 1 there first, including signing in once. Then replace the old user id (named at the top of the file) with your new one (**Authentication → Users**) everywhere in the file, and run it.
 
-**Not in the file:** the screenshot pictures (Storage bucket `journal-screenshots`; only the list of them is included), market prices and signals, and two tables the journal doesn't use (`journal_data`, `edge_signals`). `./scripts/backup-db.sh` copies the whole database, all of those tables included.
+**Not in the file:** other people's journals and the list of people, saved Claude keys, the screenshot pictures (Storage bucket `journal-screenshots`; only the list of them is included), market prices and signals, and two tables the journal doesn't use (`journal_data`, `edge_signals`). `./scripts/backup-db.sh` copies the whole database, all of those tables included.
 
 ## 6. Deploy to Vercel
 
 1. Push to GitHub
 2. Import repo in Vercel
-3. Add the two env vars (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`)
+3. Add the env vars (section 2)
 4. Deploy
 
 ## Pages

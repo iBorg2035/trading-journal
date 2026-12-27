@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { DatabaseBackup } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { functionError } from '@/lib/functionError'
 import { backupTime, type BackupStatus } from '@/lib/backups'
 
 const cardStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
@@ -34,13 +35,7 @@ export default function BackupSettings({ userId, email, status }: { userId: stri
     const { data, error } = await supabase.functions.invoke('weekly-backup', { body: { now: true } })
     setBusy(false)
     if (error) {
-      // The function answers errors as {"error": "..."}; show that rather than the generic status text.
-      let text = error.message
-      try {
-        const body = await (error as { context?: Response }).context?.json()
-        if (body?.error) text = body.error
-      } catch { /* keep the generic message */ }
-      setMsg({ ok: false, text: `Not sent: ${text}` })
+      setMsg({ ok: false, text: `Not sent: ${await functionError(error)}` })
     } else {
       setMsg({ ok: true, text: `Sent to ${data?.to ?? email}. It should arrive within a minute.` })
     }

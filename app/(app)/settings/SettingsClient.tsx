@@ -250,11 +250,11 @@ export default function SettingsClient({ initial }: { initial: Account }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
           <div className="space-y-1">
             <label style={labelStyle}>Account name (as your firm shows it)</label>
-            <input value={form.name} onChange={e => set('name', e.target.value)} placeholder="PA-APEX-655162-01" className="w-full px-3 py-2 text-sm" style={inputStyle} />
+            <input value={form.name} onChange={e => set('name', e.target.value)} placeholder="PA-APEX-123456-01" className="w-full px-3 py-2 text-sm" style={inputStyle} />
           </div>
           <div className="space-y-1">
             <label style={labelStyle}>Platform account ID (as Tradovate shows it)</label>
-            <input value={form.broker_account} onChange={e => set('broker_account', e.target.value)} placeholder="PAAPEX6551620000001" className="w-full px-3 py-2 text-sm font-mono" style={inputStyle} />
+            <input value={form.broker_account} onChange={e => set('broker_account', e.target.value)} placeholder="PAAPEX1234560000001" className="w-full px-3 py-2 text-sm font-mono" style={inputStyle} />
           </div>
           <div className="space-y-1">
             <label style={labelStyle}>Type</label>

@@ -1,10 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { sessionUser } from '@/lib/supabase/sessionUser'
+import { ownerOnly } from '@/lib/owner'
 import { shiftDateISO } from '@/lib/risk'
 
 // One trading day of 1-minute bars (+ the previous trading day, for prior-day levels
-// and context). Signed-in users only — market_days RLS also enforces that; the data
+// and context). The owner only — market_days RLS also enforces that; the data
 // sources don't allow republishing it.
 export async function GET(request: NextRequest) {
   const day = request.nextUrl.searchParams.get('day') ?? ''
@@ -14,6 +15,8 @@ export async function GET(request: NextRequest) {
   const supabase = await createClient()
   const user = await sessionUser(supabase)
   if (!user) return NextResponse.json({ error: 'not signed in' }, { status: 401 })
+  const refused = await ownerOnly(supabase, user.id)
+  if (refused) return refused
 
   const [{ data: cur, error }, { data: prev }] = await Promise.all([
     supabase.from('market_days').select('trading_day, source, bars').eq('symbol', symbol).eq('trading_day', day).maybeSingle(),

@@ -1,12 +1,12 @@
 // Weekly backup of the journal, by email. pg_cron calls this on Sunday afternoons
-// (supabase/migrations/20261224000200_weekly_backup.sql); everyone who has it on in
-// Settings (backup_prefs) gets one email with a file holding everything they've put in the
-// journal (./backup.ts). Each try is recorded in backup_runs, which Settings and the
+// (supabase/migrations/20261224000200_weekly_backup.sql); if the journal's owner has it on
+// in Settings (backup_prefs), they get one email with a file holding everything they've put
+// in the journal (./backup.ts). Each try is recorded in backup_runs, which Settings and the
 // app's banner read; one that failed is tried again by the next hourly run.
 //
 // Other way in:
-//   POST {"now":true} - signed-in users only (Settings' "Send one now"): emails the
-//                       caller their own backup. Once per 2 minutes.
+//   POST {"now":true} - the owner only (Settings' "Send one now"): emails them their own
+//                       backup. Once per 2 minutes.
 //
 // Email goes out through AgentMail, with the secrets market-signals already uses:
 // AGENTMAIL_API_KEY, AGENTMAIL_INBOX and, optionally, APP_URL.
@@ -89,8 +89,9 @@ Deno.serve(async (req: Request) => {
   // ---- "Send one now": a signed-in user, to themselves ----
   if (body?.now) {
     const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? ''
-    const { data: auth } = await supabase.auth.getUser(token)
+    const [{ data: auth }, { data: own }] = await Promise.all([supabase.auth.getUser(token), supabase.from('app_owner').select('owner_id').maybeSingle()])
     if (!auth?.user) return json({ error: 'sign in to send a backup' }, 401)
+    if (auth.user.id !== own?.owner_id) return json({ error: 'only the owner of this journal can send backups' }, 403)
     const { data: recent } = await supabase.from('backup_runs').select('id')
       .eq('user_id', auth.user.id).gte('started_at', minutesAgo(2)).limit(1)
     if (recent?.length) return json({ error: 'one was sent or tried less than 2 minutes ago' }, 429)

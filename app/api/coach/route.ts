@@ -9,15 +9,16 @@ import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { shiftDateISO } from '@/lib/risk'
 import { parseCoachRange, buildCoachInput, inTradingRange, MIN_COACH_TRADES } from '@/lib/coachInput'
+import { claudeProblem, coachKey, COACH_MODEL } from '@/lib/aiKey'
+import { readOwner } from '@/lib/owner'
 import type { InsightTrade } from '@/lib/insights'
 
 // "Ask AI coach": Claude writes the insight of the week from the AGGREGATED stats of
 // the signed-in user's own trades (lib/coachInput) — the stats are computed here from
 // the database, never taken from the request, so this can't be used as a general
-// proxy for the API key. Needs ANTHROPIC_API_KEY (Vercel env vars / .env.local).
+// proxy for the API key. Each person pays with their own key (Settings); the owner can
+// use the site's instead: ANTHROPIC_API_KEY (Vercel env vars / .env.local).
 export const maxDuration = 60
-
-const MODEL = 'claude-opus-5-5'
 
 const SYSTEM = `You are a trading performance coach reviewing a futures day trader's journal for one period. You receive aggregated statistics for the period (and usually the period before it), plus findings already computed from the trades.
 
@@ -37,7 +38,8 @@ export async function POST(request: NextRequest) {
   const supabase = await createClient()
   const user = await sessionUser(supabase)
   if (!user) return NextResponse.json({ error: 'not_signed_in' }, { status: 401 })
-  if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: 'not_configured' }, { status: 503 })
+  const key = await coachKey(supabase, user.id, () => readOwner(supabase))
+  if ('error' in key) return NextResponse.json({ error: key.error }, { status: { no_key: 409, key_unreadable: 409, not_configured: 503, load_failed: 500 }[key.error] })
 
   const range = parseCoachRange(await request.json().catch(() => null))
   if (!range) return NextResponse.json({ error: 'bad_range' }, { status: 400 })
@@ -80,10 +82,10 @@ export async function POST(request: NextRequest) {
   const { calendar } = await calendarP
   const input = buildCoachInput(trades, prev, range, { calendar, ruleBreaks })
 
-  const client = new Anthropic({ maxRetries: 1, timeout: 55_000 })
+  const client = new Anthropic({ apiKey: key.apiKey, maxRetries: 1, timeout: 55_000 })
   try {
     const response = await client.beta.messages.create({
-      model: MODEL,
+      model: COACH_MODEL,
       max_tokens: 8000,
       thinking: { type: 'adaptive' },
       output_config: { effort: 'medium' },
@@ -102,9 +104,7 @@ export async function POST(request: NextRequest) {
     if (!text) return NextResponse.json({ error: 'empty' }, { status: 502 })
     return NextResponse.json({ text })
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) return NextResponse.json({ error: 'invalid_key' }, { status: 503 })
-    if (e instanceof Anthropic.RateLimitError) return NextResponse.json({ error: 'rate_limited' }, { status: 429 })
-    if (e instanceof Anthropic.APIError) return NextResponse.json({ error: 'api_error', status: e.status ?? null }, { status: 502 })
-    return NextResponse.json({ error: 'failed' }, { status: 500 })
+    const problem = claudeProblem(e)
+    return NextResponse.json({ ...problem, own: key.own }, { status: problem.error === 'rate_limited' ? 429 : problem.error === 'failed' ? 500 : 502 })
   }
 }

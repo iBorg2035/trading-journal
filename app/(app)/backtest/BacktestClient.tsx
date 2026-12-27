@@ -42,7 +42,10 @@ function filterByPeriod(rows: BacktestTrade[], period: Period, today: string): B
 
 const fmt = signedUsd
 
-export default function BacktestClient({ backtests, recentlyDeleted }: { backtests: BacktestTrade[]; recentlyDeleted: BacktestTrade[] }) {
+export default function BacktestClient({ backtests, recentlyDeleted, canReplay }: {
+  backtests: BacktestTrade[]; recentlyDeleted: BacktestTrade[]
+  canReplay: boolean // the Replay page is only the owner's (lib/owner)
+}) {
   const router = useRouter()
   const supabase = createClient()
   // Captured once — the purity rule bans new Date()/Date.now() during render.
@@ -387,7 +390,7 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
               <>
                 <p className="font-semibold mb-1">No backtests logged yet</p>
                 <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                  Log a hypothetical trade from a historical setup — try starting from the Replay page.
+                  Log a hypothetical trade from a historical setup{canReplay ? ' — try starting from the Replay page' : ''}.
                 </p>
               </>
             )}
@@ -431,7 +434,7 @@ export default function BacktestClient({ backtests, recentlyDeleted }: { backtes
                     </td>
                     <td className="px-4 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>{t.strategy || '—'}</td>
                     <td className="px-2 py-3" onClick={e => e.stopPropagation()}>
-                      {t.time && (
+                      {canReplay && t.time && (
                         <Link prefetch={false} href={`/replay?day=${tradingDate(t.date, t.time)}&trade=${t.id}&kind=backtest`} title="Replay this trade on the chart"
                           className="inline-flex p-1.5 rounded-md hover:opacity-80" style={{ color: 'var(--text-muted)', border: '1px solid var(--border)' }}>
                           <PlayCircle size={14} />

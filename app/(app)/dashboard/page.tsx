@@ -1,11 +1,12 @@
 import type { ComponentProps } from 'react'
-import { getServerSupabase, getUser, getAccountContext, getGoals, getRuleCheck, getMarketCalendar, getTradeLimits } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getGoals, getRuleCheck, getMarketCalendar, getTradeLimits, getOwner } from '@/lib/session'
 import { newsOnly } from '@/lib/marketCalendar'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import DashboardClient from './DashboardClient'
 import OrbLivePanel from '@/components/OrbLivePanel'
 import TradePlanPanel from '@/components/TradePlanPanel'
+import FirstSteps from '@/components/FirstSteps'
 import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { serverCurrentTradingDate } from '@/lib/risk'
@@ -14,8 +15,8 @@ import { goalsByPeriod, isMissingGoalsTable } from '@/lib/goals'
 export default async function DashboardPage() {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const [{ accounts, selection }, ruleCheck, { calendar }, limits] = await Promise.all([
-    getAccountContext(user!.id), getRuleCheck(user!.id), getMarketCalendar(), getTradeLimits(user!.id)])
+  const [{ accounts, selection }, ruleCheck, { calendar }, limits, owner] = await Promise.all([
+    getAccountContext(user!.id), getRuleCheck(user!.id), getMarketCalendar(), getTradeLimits(user!.id), getOwner()])
 
   // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare
   // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
@@ -56,9 +57,13 @@ export default async function DashboardPage() {
         {trades.length === 5000 && (
           <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>Showing your most recent 5,000 trades.</p>
         )}
-        <TradePlanPanel limits={limits} />
-        <OrbLivePanel />
-        <DashboardClient
+        {owner !== false && (
+          <>
+            <TradePlanPanel limits={limits} />
+            <OrbLivePanel />
+          </>
+        )}
+        {accounts.length === 0 && trades.length === 0 && !tradesRes.error ? <FirstSteps /> : <DashboardClient
           trades={statsTrades(trades, selection)}
           userId={user!.id}
           goals={{
@@ -71,7 +76,7 @@ export default async function DashboardPage() {
           today={serverCurrentTradingDate()}
           ruleCheck={ruleCheck}
           calendar={newsOnly(calendar)}
-        />
+        />}
       </div>
     </>
   )

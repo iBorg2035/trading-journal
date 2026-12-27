@@ -1,4 +1,4 @@
-import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, ownerPage } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import ReplayClient, { type ReplayTrade } from './ReplayClient'
@@ -23,6 +23,7 @@ async function loadAvailableDays(supabase: Awaited<ReturnType<typeof getServerSu
 const FIELDS = 'id, date, time, exit_time, symbol, side, entry_price, exit_price, stop_loss, take_profit, net_pnl, exit_qty, strategy, setup_tags'
 
 export default async function ReplayPage({ searchParams }: { searchParams: Promise<{ day?: string; trade?: string; kind?: string; start?: string }> }) {
+  await ownerPage()
   const params = await searchParams
   const supabase = await getServerSupabase()
   const user = await getUser()

@@ -6,8 +6,8 @@
 create table if not exists accounts (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users on delete cascade,
-  name text not null,                     -- as the firm's dashboard shows it, e.g. PA-APEX-655162-01
-  broker_account text,                    -- as the platform shows it, e.g. PAAPEX6551620000001 (Tradovate)
+  name text not null,                     -- as the firm's dashboard shows it, e.g. PA-APEX-123456-01
+  broker_account text,                    -- as the platform shows it, e.g. PAAPEX1234560000001 (Tradovate)
   kind text not null default 'evaluation' check (kind in ('evaluation', 'performance', 'personal')),
   status text not null default 'active' check (status in ('active', 'passed', 'failed', 'closed')),
   sort_order int not null default 0,

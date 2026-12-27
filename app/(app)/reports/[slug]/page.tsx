@@ -2,12 +2,13 @@ import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 import Header from '@/components/Header'
 import ReportBody from '@/components/ReportBody'
-import { getServerSupabase, getUser } from '@/lib/session'
+import { getServerSupabase, getUser, ownerPage } from '@/lib/session'
 import { reportDay, type Report } from '@/lib/reports'
 
 const muted = { color: 'var(--text-muted)' }
 
 export default async function ReportPage({ params }: { params: Promise<{ slug: string }> }) {
+  await ownerPage()
   const { slug } = await params
   const supabase = await getServerSupabase()
   const user = await getUser()

@@ -14,10 +14,6 @@ import { SESSIONS, sessionFor, sessionLabel } from './sessions'
 import { inEntryWindow, entryWindowLabel, parseHHMM, type LimitsByAccount } from './planRules'
 import type { StopCheck } from './stopCheck'
 
-// Risk per trade when the Trading Plan doesn't set a max loss per trade (its text
-// says "$250 per trade max"). A loss bigger than this means the stop didn't hold;
-// what went past it is the cost.
-export const MAX_RISK_PER_TRADE = 250
 // "Stop after N losses in a row" when the Trading Plan doesn't set one.
 export const DEFAULT_LOSSES_IN_ROW = 2
 
@@ -32,7 +28,9 @@ export interface LeakOptions {
   limits: LimitsByAccount        // daily loss limit per account
   blockedSessions: string[]      // Trading Plan: sessions you don't trade
   maxLossesInRow: number | null  // Trading Plan: stop after N losses in a row
-  maxRisk?: number               // Trading Plan max loss per trade; default MAX_RISK_PER_TRADE
+  // Trading Plan max loss per trade. A bigger loss means the stop didn't hold; what went past it
+  // is the cost. Not set: nothing to measure losses against, so they aren't.
+  maxRisk?: number | null
   reentryMinutes?: number        // Trading Plan wait after a loss; default: within REENTRY_MINUTES
   entryWindow?: { start: string; end: string } | null // Trading Plan entry window ('HH:MM' ET)
 }
@@ -143,7 +141,7 @@ function stopWhatIf(seen: Seen[], maxRisk: number): WhatIf[] {
 const hourOrder = (h: number) => (h + 6) % 24
 
 export function leakReport(trades: LeakTrade[], o: LeakOptions): LeakReport {
-  const maxRisk = o.maxRisk ?? MAX_RISK_PER_TRADE
+  const maxRisk = o.maxRisk ?? null
   const streakStop = o.maxLossesInRow ?? DEFAULT_LOSSES_IN_ROW
   const reentryText = `New trade within ${o.reentryMinutes ?? REENTRY_MINUTES} min of a loss`
   const windowText = o.entryWindow ? entryWindowLabel(o.entryWindow.start, o.entryWindow.end) : ''
@@ -157,11 +155,10 @@ export function leakReport(trades: LeakTrade[], o: LeakOptions): LeakReport {
     const b = summarize(seen.filter(pick).map(s => s.pnl))
     return { key, label, note, ...b, cost: Math.max(0, -b.netPnl) }
   }
-  const big = seen.filter(s => s.pnl < -maxRisk)
-  const bigBucket = summarize(big.map(s => s.pnl))
+  const big = maxRisk == null ? [] : seen.filter(s => s.pnl < -maxRisk)
   const leaks: Leak[] = [
     leak('reentry', reentryText, 'Jumping back in right after a losing trade', s => s.reentry),
-    leak('loss_streak', `After ${streakStop} losses in a row`, `Your plan: stop after ${streakStop} losses in a row`, s => s.streak <= -streakStop),
+    leak('loss_streak', `After ${streakStop} losses in a row`, o.maxLossesInRow == null ? 'Trading on after a losing streak' : `Your plan: stop after ${streakStop} losses in a row`, s => s.streak <= -streakStop),
     leak('past_limit', 'After the daily loss limit', 'Trades opened once the day was already past the limit', s => s.pastLimit),
     leak('late', `${LATE_TRADE_NUMBER}th+ trade of the day`, 'Overtrading', s => s.n >= LATE_TRADE_NUMBER),
     ...(o.blockedSessions.length
@@ -169,7 +166,7 @@ export function leakReport(trades: LeakTrade[], o: LeakOptions): LeakReport {
       : []),
     ...(o.entryWindow ? [leak('outside_window', 'Outside your entry window', `Your window: ${windowText}`, s => s.outside)] : []),
     { key: 'big_loss' as const, label: `Losses over $${maxRisk}`, note: `Stop didn't hold: cost is the part beyond $${maxRisk}, not counting trades a stop would also have closed`,
-      ...bigBucket, cost: r2(-big.reduce((sum, s) => sum + (s.pnl + maxRisk), 0)) },
+      ...summarize(big.map(s => s.pnl)), cost: r2(-big.reduce((sum, s) => sum + (s.pnl + (maxRisk ?? 0)), 0)) },
   ].filter(l => l.count > 0).sort((a, b) => b.cost - a.cost || b.count - a.count)
 
   // Days that ended past their limit.
@@ -194,7 +191,7 @@ export function leakReport(trades: LeakTrade[], o: LeakOptions): LeakReport {
     ...(o.blockedSessions.length ? [{ key: 'no_blocked', label: "Skip sessions you don't trade", ...sumIf(s => !s.blocked) }] : []),
     ...(o.entryWindow ? [{ key: 'no_window', label: `Only enter ${windowText}`, ...sumIf(s => !s.outside) }] : []),
     { key: 'all', label: 'All of the above', ...sumIf(core) },
-    ...stopWhatIf(seen, maxRisk),
+    ...(maxRisk == null ? [] : stopWhatIf(seen, maxRisk)),
   ]
 
   const bySession = SESSIONS
