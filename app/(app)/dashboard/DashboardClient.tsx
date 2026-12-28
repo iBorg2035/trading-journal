@@ -40,6 +40,7 @@ interface DashboardTrade {
   session: string | null
   playbook: string | null
   emotion: string | null
+  setup_tags: string | null
   // From later migrations — absent until they run.
   mistakes?: string[] | null
   followed_plan?: boolean | null
