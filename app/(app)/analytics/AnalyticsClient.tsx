@@ -2,7 +2,7 @@
 
 import { dayAxis, withIndex } from '@/lib/chartAxis'
 import { axisUsd, negUsd, signedUsd, usd } from '@/lib/format'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, AreaChart, Area,
@@ -30,6 +30,9 @@ import AiCoach from '@/components/AiCoach'
 import Combinations from '@/components/Combinations'
 import { computeInsights } from '@/lib/insights'
 import { ratingBreakdown } from '@/lib/rating'
+import HandClosedTrades from '@/components/HandClosedTrades'
+import { handClosed, loadRanges, withRanges, type TradeRange } from '@/lib/tradeRange'
+import { createClient } from '@/lib/supabase/client'
 
 interface AnalyticsTrade {
   date: string
@@ -326,6 +329,15 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
     return { avg: Math.round(avg), shortest, longest, count: durations.length }
   }, [trades])
 
+  // How far each trade ran for and against you, from the saved prices. Looked up once the
+  // page is showing, so Analytics doesn't open any slower for it.
+  const [ranges, setRanges] = useState<Map<AnalyticsTrade, TradeRange> | null>(null)
+  useEffect(() => {
+    let alive = true
+    loadRanges(createClient(), allTrades).then(r => { if (alive) setRanges(r) }, () => {})
+    return () => { alive = false }
+  }, [allTrades])
+
   // Execution analytics — MAE/MFE, exit efficiency, commission drag.
   // MAE/MFE must be PRICES; a points value typed into those fields (e.g. "20" on a
   // 24,600 futures entry) computes a five-figure fake excursion. Futures never move
@@ -333,7 +345,7 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
   // instead of letting one typo turn Avg MAE into $59,000.
   const { execTrades, suspectMaeMfe } = useMemo(() => {
     let suspect = 0
-    const out = trades.map(t => {
+    const out = withRanges(trades, ranges).map(t => {
       const implausible = (p: number | null) =>
         p != null && t.asset_type === 'futures' && t.entry_price > 0 && Math.abs(p - t.entry_price) / t.entry_price > 0.25
       if (implausible(t.mae_price) || implausible(t.mfe_price)) {
@@ -343,7 +355,8 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
       return t
     })
     return { execTrades: out, suspectMaeMfe: suspect }
-  }, [trades])
+  }, [trades, ranges])
+  const byHand = useMemo(() => handClosed(execTrades), [execTrades])
   const execStats = useMemo(() => computeExecutionStats(execTrades as unknown as ExecutionTrade[]), [execTrades])
   const commissionDrag = useMemo(() => computeCommissionDrag(trades as unknown as ExecutionTrade[]), [trades])
 
@@ -525,8 +538,8 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
       {(execStats.count > 0 || suspectMaeMfe > 0) && (
         <div className="rounded-xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold">Execution Quality (MAE / MFE)</h3>
-            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{execStats.count} trades with excursion data</span>
+            <h3 className="text-sm font-semibold">How far your trades ran</h3>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{execStats.count} of {trades.length} trades, from the saved 1-minute prices</span>
           </div>
           {suspectMaeMfe > 0 && (
             <p className="text-xs mb-4 px-3 py-2 rounded-lg" style={{ background: 'color-mix(in srgb, var(--yellow) 10%, transparent)', border: '1px solid var(--yellow)', color: 'var(--yellow)' }}>
@@ -536,10 +549,10 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
           )}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
             {[
-              { label: 'Avg MFE', value: usd(execStats.avgMfe), color: 'var(--green)', sub: 'best move in favor' },
-              { label: 'Avg MAE', value: usd(execStats.avgMae), color: 'var(--red)', sub: 'worst move against' },
-              { label: 'Exit Efficiency', value: execStats.exitEfficiency != null ? `${(execStats.exitEfficiency * 100).toFixed(0)}%` : 'N/A', sub: 'of best move captured' },
-              { label: 'Edge Ratio', value: execStats.edgeRatio != null ? `${execStats.edgeRatio.toFixed(2)}×` : 'N/A', sub: 'MFE ÷ MAE' },
+              { label: 'Up at best', value: usd(execStats.avgMfe), color: 'var(--green)', sub: 'average per trade (MFE)' },
+              { label: 'Down at worst', value: usd(execStats.avgMae), color: 'var(--red)', sub: 'average per trade (MAE)' },
+              { label: 'Kept', value: execStats.exitEfficiency != null ? `${(execStats.exitEfficiency * 100).toFixed(0)}%` : 'N/A', sub: 'of the best point, on average' },
+              { label: 'Best ÷ worst', value: execStats.edgeRatio != null ? `${execStats.edgeRatio.toFixed(2)}×` : 'N/A', sub: 'above 1 is good' },
             ].map(s => (
               <div key={s.label} className="rounded-lg p-4" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
                 <p className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>{s.label}</p>
@@ -548,13 +561,14 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
               </div>
             ))}
           </div>
+          {byHand && <HandClosedTrades stats={byHand} />}
           {/* MAE vs MFE scatter — points above the diagonal had more room in favor than against */}
           <ResponsiveContainer width="100%" height={240}>
             <ScatterChart margin={{ top: 8, right: 16, bottom: 16, left: 8 }}>
-              <XAxis type="number" dataKey="mae" name="MAE" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} tickFormatter={axisUsd} />
-              <YAxis type="number" dataKey="mfe" name="MFE" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} width={55} tickFormatter={axisUsd} />
+              <XAxis type="number" dataKey="mae" name="mae" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} tickFormatter={axisUsd} />
+              <YAxis type="number" dataKey="mfe" name="mfe" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} width={55} tickFormatter={axisUsd} />
               <ZAxis range={[50, 50]} />
-              <Tooltip contentStyle={tooltipStyle} cursor={{ strokeDasharray: '3 3' }} formatter={(v, name) => [usd(Number(v)), name === 'mae' ? 'MAE (against)' : 'MFE (favor)']} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ strokeDasharray: '3 3' }} formatter={(v, name) => [usd(Number(v)), name === 'mae' ? 'Down at worst' : 'Up at best']} />
               {/* MFE = MAE diagonal — the caption tells the user to read points against
                   this line, so it has to actually exist on the chart. */}
               {(() => {
@@ -567,8 +581,8 @@ export default function AnalyticsClient({ trades: allTrades, rules = [], ruleDay
             </ScatterChart>
           </ResponsiveContainer>
           <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>
-            Each point is a trade: heat to the right (MAE) is how far it went against you, height (MFE) is how far it ran in your favor.
-            Green = winner, red = loser. Low exit efficiency means you&apos;re leaving runs on the table.
+            Each dot is a trade: further right means it went further against you, higher means it ran further your way.
+            Green = winner, red = loser. The dots need an exact entry and exit time, so older trades aren&apos;t here.
           </p>
         </div>
       )}

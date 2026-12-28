@@ -7,6 +7,8 @@ import DashboardClient from './DashboardClient'
 import OrbLivePanel from '@/components/OrbLivePanel'
 import TradePlanPanel from '@/components/TradePlanPanel'
 import FirstSteps from '@/components/FirstSteps'
+import SetupTagger from '@/components/SetupTagger'
+import { needsSetup } from '@/lib/setupTags'
 import { statsTrades } from '@/lib/splitFills'
 import { fetchAll } from '@/lib/supabase/fetchAll'
 import { serverCurrentTradingDate } from '@/lib/risk'
@@ -32,7 +34,7 @@ export default async function DashboardPage() {
     .range(from, to), 5000)
   // exit_time onward feed the coach insights (hold times, sessions, your own tags);
   // entry_qty, the rule checks (max contracts).
-  const BASE = 'date, time, symbol, asset_type, side, net_pnl, gross_pnl, fees, id, entry_price, stop_loss, exit_qty, point_value, created_at, account_id, exit_time, session, playbook, emotion, entry_qty'
+  const BASE = 'date, time, symbol, asset_type, side, net_pnl, gross_pnl, fees, id, entry_price, stop_loss, exit_qty, point_value, created_at, account_id, exit_time, session, playbook, emotion, entry_qty, setup_tags'
   const [tradesRes, goalsRes] = await Promise.all([
     (async () => {
       let res = await load(`${BASE}, mistakes, followed_plan, rating`)
@@ -45,6 +47,9 @@ export default async function DashboardPage() {
   ])
   // A select built from a variable string can't be typed by supabase-js.
   const trades = (tradesRes.data ?? []) as unknown as ComponentProps<typeof DashboardClient>['trades']
+  const counted = statsTrades(trades, selection)
+  const today = serverCurrentTradingDate()
+  const active = accounts.filter(a => a.status === 'active')
   const goalsMissing = isMissingGoalsTable(goalsRes.error?.message)
   const scopeLabel = selection === 'all' ? 'All accounts'
     : selection === 'lead' ? 'All accounts · copies once'
@@ -61,10 +66,12 @@ export default async function DashboardPage() {
           <>
             <TradePlanPanel limits={limits} />
             <OrbLivePanel />
+            <SetupTagger trades={needsSetup(counted, active.map(a => a.id), today)}
+              accountNames={active.length > 1 ? Object.fromEntries(active.map(a => [a.id, a.name])) : undefined} />
           </>
         )}
         {accounts.length === 0 && trades.length === 0 && !tradesRes.error ? <FirstSteps /> : <DashboardClient
-          trades={statsTrades(trades, selection)}
+          trades={counted}
           userId={user!.id}
           goals={{
             scope: selection,
@@ -73,7 +80,7 @@ export default async function DashboardPage() {
             unavailable: goalsMissing,
             error: goalsRes.error && !goalsMissing ? goalsRes.error.message : null,
           }}
-          today={serverCurrentTradingDate()}
+          today={today}
           ruleCheck={ruleCheck}
           calendar={newsOnly(calendar)}
         />}
