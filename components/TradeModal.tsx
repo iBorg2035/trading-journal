@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import NotesField from '@/components/NotesField'
-import { SESSIONS, sessionFor } from '@/lib/sessions'
+import { SESSIONS, sessionFor, sessionHours } from '@/lib/sessions'
 import { EDGES } from '@/lib/edges'
 import { uploadProblem } from '@/lib/screenshotUrls'
 import { MISTAKES, REVIEW_MIGRATION, mistakeLabel, SUGGESTION_REASON } from '@/lib/mistakes'
@@ -147,7 +147,7 @@ function defaultForm(trade?: Trade): TradeFormData {
     mae_price: '',
     mfe_price: '',
     exit_time: '',
-    session: sessionFor(now.toTimeString().slice(0, 5)),
+    session: sessionFor(now.toTimeString().slice(0, 5), localDate),
     setup_tags: '',
     edges: [],
     pretrade: [],
@@ -372,7 +372,8 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
     setForm(f => {
       const next = { ...f, [field]: value }
       // Entry time decides the session (ET); pick another button to override.
-      if (field === 'time') next.session = sessionFor(value)
+      if (field === 'time') next.session = sessionFor(value, f.date)
+      if (field === 'date' && f.session === sessionFor(f.time, f.date)) next.session = sessionFor(f.time, value)
       // Auto-fill point value for known futures symbols
       if (field === 'symbol' && next.asset_type === 'futures') {
         const preset = FUTURES_PRESETS[value.toUpperCase()]
@@ -738,8 +739,8 @@ export default function TradeModal({ onClose, onSaved, trade, onDeleted, suggest
             <div className="space-y-1">
               <label style={labelStyle}>Session</label>
               <div className="flex flex-wrap gap-1">
-                {SESSIONS.map(({ value, label, hours }) => (
-                  <button key={value} title={`${label} ${hours} ET`} onClick={() => set('session', form.session === value ? '' : value)}
+                {SESSIONS.map(({ value, label }) => (
+                  <button key={value} title={`${label} ${sessionHours(value, form.date)} ET`} onClick={() => set('session', form.session === value ? '' : value)}
                     className="flex-1 py-1.5 rounded-md text-xs font-semibold transition-colors"
                     style={{ background: form.session === value ? 'var(--accent)' : 'var(--bg)', color: form.session === value ? '#000' : 'var(--text-muted)', border: '1px solid var(--border)' }}>
                     {label}

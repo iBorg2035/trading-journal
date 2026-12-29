@@ -3,6 +3,8 @@
 // Bars are [epochSecondsUTC, open, high, low, close, volume]; a trading day D runs
 // 18:00 ET on D-1 to 17:00 ET on D.
 
+import { londonOpens } from './sessions'
+
 export type Bar = [number, number, number, number, number, number]
 
 export interface Candle { time: number; open: number; high: number; low: number; close: number }
@@ -48,6 +50,8 @@ export function etToEpoch(ymd: string, hhmm: string): number {
   t = guess - etOffsetSec(t) // settle DST edges
   return t
 }
+
+export const londonOpen = (ymd: string) => etToEpoch(ymd, londonOpens(ymd))
 
 export function addDaysYMD(ymd: string, n: number): string {
   const d = new Date(`${ymd}T12:00:00Z`)
@@ -125,15 +129,17 @@ export function referenceLevels(day: string, bars: Bar[], prev: Bar[]): Level[] 
   const midnight = etToEpoch(day, '00:00')
   const mo = bars.find(b => b[0] >= midnight)
   if (mo && mo[0] < midnight + 600) out.push({ key: 'mo', label: 'Midnight open', price: mo[1], color: '#f59e0b', knownAt: mo[0] })
-  const asia = hl(bars, dayStart, etToEpoch(day, '02:00'))
+  // Asia runs until London opens; London is its first four hours, the same window as the London lines on the TradingView indicator.
+  const ldnOpen = londonOpen(day), ldnEnd = ldnOpen + 4 * 3600
+  const asia = hl(bars, dayStart, ldnOpen)
   if (asia) {
-    out.push({ key: 'ash', label: 'Asia H', price: asia[0], color: '#38bdf8', knownAt: etToEpoch(day, '02:00') })
-    out.push({ key: 'asl', label: 'Asia L', price: asia[1], color: '#38bdf8', knownAt: etToEpoch(day, '02:00') })
+    out.push({ key: 'ash', label: 'Asia H', price: asia[0], color: '#38bdf8', knownAt: ldnOpen })
+    out.push({ key: 'asl', label: 'Asia L', price: asia[1], color: '#38bdf8', knownAt: ldnOpen })
   }
-  const london = hl(bars, etToEpoch(day, '02:00'), etToEpoch(day, '07:00'))
+  const london = hl(bars, ldnOpen, ldnEnd)
   if (london) {
-    out.push({ key: 'lnh', label: 'London H', price: london[0], color: '#34d399', knownAt: etToEpoch(day, '07:00') })
-    out.push({ key: 'lnl', label: 'London L', price: london[1], color: '#34d399', knownAt: etToEpoch(day, '07:00') })
+    out.push({ key: 'lnh', label: 'London H', price: london[0], color: '#34d399', knownAt: ldnEnd })
+    out.push({ key: 'lnl', label: 'London L', price: london[1], color: '#34d399', knownAt: ldnEnd })
   }
   const on = hl(bars, dayStart, etToEpoch(day, '09:30'))
   if (on) {
@@ -146,7 +152,7 @@ export function referenceLevels(day: string, bars: Bar[], prev: Bar[]): Level[] 
 // Practice-mode starting points (ET) for a trading day.
 export const PRACTICE_STARTS: { key: string; label: string; at: (day: string) => number }[] = [
   { key: 'asia', label: 'Asia 18:00', at: d => etToEpoch(addDaysYMD(d, -1), '18:00') },
-  { key: 'london', label: 'London 02:00', at: d => etToEpoch(d, '02:00') },
+  { key: 'london', label: 'London open', at: londonOpen },
   { key: 'ny_pre', label: 'NY Pre-open 07:00', at: d => etToEpoch(d, '07:00') },
   { key: 'ny_am', label: 'NY Open 09:30', at: d => etToEpoch(d, '09:30') },
 ]

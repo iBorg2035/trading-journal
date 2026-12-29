@@ -222,7 +222,7 @@ export function parseReplayOrders(headers: string[], csvRows: string[][]): Parse
       entry_qty: qty,
       exit_qty: qty,
       exit_time: last.closed!.split(' ')[1],
-      session: sessionFor(time) || null,
+      session: sessionFor(time, date) || null,
       stop_loss,
       take_profit,
       mae_price: null, // not in this export

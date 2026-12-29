@@ -166,7 +166,7 @@ export function whatChanged<T extends CompareTrade>(a: T[], b: T[], limit = 8): 
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
   const dims: { name: string; get: (t: T) => string | null }[] = [
     { name: 'Side', get: t => (t.side === 'long' ? 'Long' : t.side === 'short' ? 'Short' : null) },
-    { name: 'Session', get: t => { const s = t.session || sessionFor(t.time); return s ? sessionLabel(s) : null } },
+    { name: 'Session', get: t => { const s = t.session || sessionFor(t.time, t.date); return s ? sessionLabel(s) : null } },
     { name: 'Weekday', get: t => WEEKDAYS[new Date(`${tradingDate(t.date, t.time)}T12:00:00Z`).getUTCDay()] },
     { name: 'Symbol', get: t => t.symbol?.trim().toUpperCase() || null },
   ]

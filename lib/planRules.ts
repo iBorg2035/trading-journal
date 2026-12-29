@@ -183,7 +183,7 @@ export function checkRules<T extends RuleTrade>(trades: T[], rules: PlanRules | 
   walkSequence(trades, (t, { n, streak, lossGap, dayPnl }) => {
     const found: RuleBreak[] = []
     if (rules && (!rules.rules_from || tradingDate(t.date, t.time) >= rules.rules_from)) {
-      const s = t.session || sessionFor(t.time)
+      const s = t.session || sessionFor(t.time, t.date)
       if (s && blocked.has(s)) found.push({ key: 'session', detail: `${sessionLabel(s)} session` })
       if (rules.max_trades_per_day != null && n > rules.max_trades_per_day) {
         found.push({ key: 'trades_per_day', detail: `Trade #${n} of the day (max ${rules.max_trades_per_day})` })

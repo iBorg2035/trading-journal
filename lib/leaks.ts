@@ -100,7 +100,7 @@ function walk(trades: LeakTrade[], o: LeakOptions): Seen[] {
       reentry: o.reentryMinutes != null ? ctx.lossGap != null && ctx.lossGap < o.reentryMinutes : ctx.reentry,
       outside: !!w && !!at && !inEntryWindow(at, w.start, w.end),
       stopStreak: stopped.has(day), stopLimit: limitHit.has(day), dayKey: day,
-      blocked: blocked.has(t.session || sessionFor(t.time)),
+      blocked: blocked.has(t.session || sessionFor(t.time, t.date)),
     })
   })
   return out
@@ -195,7 +195,7 @@ export function leakReport(trades: LeakTrade[], o: LeakOptions): LeakReport {
   ]
 
   const bySession = SESSIONS
-    .map(x => ({ session: x.value, label: x.label, hours: x.hours, ...summarize(seen.filter(s => (s.t.session || sessionFor(s.t.time)) === x.value).map(s => s.pnl)) }))
+    .map(x => ({ session: x.value, label: x.label, hours: x.hours, ...summarize(seen.filter(s => (s.t.session || sessionFor(s.t.time, s.t.date)) === x.value).map(s => s.pnl)) }))
     .filter(r => r.count > 0)
   const hours = new Map<number, number[]>()
   for (const s of seen) {
