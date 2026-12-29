@@ -4,7 +4,7 @@
 // with a daily break 5–6pm, plus the holiday closures in lib/marketCalendar (worked
 // out by CME's rules for any year).
 
-import { SESSIONS, sessionFor } from './sessions'
+import { londonOpens, SESSIONS, sessionFor, sessionHours } from './sessions'
 import { holidaysForYear, holidayOn } from './marketCalendar'
 import { shiftDateISO } from './risk'
 import type { Session } from './types'
@@ -16,7 +16,7 @@ export interface ClockState {
   blocked: boolean       // open, in a session you don't trade
   until: string | null   // open: when this session ends ('7:00 AM ET')
   earlyClose: boolean    // the market closes early today, at `until`
-  next: string | null    // blocked: your next session ('London at 2:00 AM ET'); closed: when it opens
+  next: string | null    // blocked: your next session ('London at 3:00 AM ET'); closed: when it opens
 }
 
 // '18:00' → '6:00 PM'
@@ -58,9 +58,13 @@ function closures(year: number): Closure[] {
   return list
 }
 
-const START = Object.fromEntries(SESSIONS.map(s => [s.value, s.hours.slice(0, 5)])) as Record<Session, string>
-// Session ends; NY PM runs to the 5pm close (6pm is the next day's Asia open).
-const END = { ...Object.fromEntries(SESSIONS.map(s => [s.value, s.hours.slice(-5)])), ny_pm: '17:00' } as Record<Session, string>
+// The next morning after `date` with a market: not a weekend, nor a holiday closed outright.
+function nextMorning(date: string): string {
+  let d = date
+  do d = shiftDateISO(d, 1)
+  while ([0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay()) || holidayOn(d)?.close === null)
+  return d
+}
 
 export function marketClock(now: Date, blocked: readonly string[] = []): ClockState {
   const { date, hhmm, dow } = etParts(now)
@@ -81,8 +85,11 @@ export function marketClock(now: Date, blocked: readonly string[] = []): ClockSt
   if (dow === 0 && hhmm < '18:00') return closed('Market closed', 'Opens 6:00 PM ET')
   if (hhmm >= '17:00' && hhmm < '18:00') return closed('Daily break', 'Opens 6:00 PM ET')
 
-  const session = sessionFor(hhmm) as Session
-  let until = END[session]
+  const session = sessionFor(hhmm, date) as Session
+  // The morning whose London open comes next: Asia ends there, and it may be days away.
+  const morning = hhmm < londonOpens(date) ? date : nextMorning(date)
+  // NY PM runs to the 5pm close (6pm is the next day's Asia open).
+  let until = session === 'ny_pm' ? '17:00' : sessionHours(session, session === 'asia' ? morning : date).slice(-5)
   const today = holidayOn(date)
   const early = today?.close && hhmm < today.close ? today.close : null
   const earlyClose = !!early && session !== 'asia' && early < until
@@ -94,7 +101,7 @@ export function marketClock(now: Date, blocked: readonly string[] = []): ClockSt
     const i = SESSIONS.findIndex(s => s.value === session)
     for (let k = 1; k < SESSIONS.length; k++) {
       const s = SESSIONS[(i + k) % SESSIONS.length]
-      if (!blocked.includes(s.value)) { next = `${s.label} at ${fmt12(START[s.value])} ET`; break }
+      if (!blocked.includes(s.value)) { next = `${s.label} at ${fmt12(sessionHours(s.value, morning).slice(0, 5))} ET`; break }
     }
   }
   return {

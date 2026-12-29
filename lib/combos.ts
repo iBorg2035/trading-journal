@@ -78,7 +78,7 @@ export function attributes<T extends ComboTrade>(trades: T[], calendar: MarketCa
   walkSequence(trades, (t, { n, streak }) => {
     const day = tradingDate(t.date, t.time)
     const kinds = isCovered(calendar, day) ? [...new Set(newsEventsOn(calendar, day).map(e => e.kind))] : null
-    const session = t.session || sessionFor(t.time)
+    const session = t.session || sessionFor(t.time, t.date)
     out.set(t, {
       symbol: t.symbol?.trim().toUpperCase() || null,
       side: t.side === 'long' ? 'Long' : t.side === 'short' ? 'Short' : null,

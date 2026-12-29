@@ -22,18 +22,19 @@ describe('parseCSV', () => {
 
 describe('sessionFor', () => {
   it.each([
-    ['18:00', 'asia'], ['23:59', 'asia'], ['00:00', 'asia'], ['01:59', 'asia'],
-    ['02:00', 'london'], ['06:59', 'london'],
+    ['18:00', 'asia'], ['23:59', 'asia'], ['00:00', 'asia'], ['02:59:59', 'asia'],
+    ['03:00', 'london'], ['06:59', 'london'],
     ['07:00', 'ny_pre'], ['09:29:59', 'ny_pre'],
     ['09:30', 'ny_am'], ['11:59', 'ny_am'],
     ['12:00', 'ny_lunch'], ['13:29', 'ny_lunch'],
     ['13:30', 'ny_pm'], ['17:59', 'ny_pm'],
   ])('%s -> %s', (time, session) => {
-    expect(sessionFor(time)).toBe(session)
+    expect(sessionFor(time, '2026-12-28')).toBe(session)
+    expect(sessionFor(time, null)).toBe(session) // no date: the usual hours
   })
   it('returns empty for no time', () => {
-    expect(sessionFor(null)).toBe('')
-    expect(sessionFor('')).toBe('')
+    expect(sessionFor(null, '2026-12-28')).toBe('')
+    expect(sessionFor('', '2026-12-28')).toBe('')
   })
 })
 

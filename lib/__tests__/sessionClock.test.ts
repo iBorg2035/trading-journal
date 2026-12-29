@@ -9,12 +9,25 @@ describe('marketClock', () => {
     expect(marketClock(et('2026-12-02', '10:00'))).toMatchObject({ open: true, title: 'NY AM', until: '12:00 PM ET', blocked: false, next: null })
     expect(marketClock(et('2026-12-02', '03:15'))).toMatchObject({ title: 'London', until: '7:00 AM ET' })
     expect(marketClock(et('2026-12-02', '15:00'))).toMatchObject({ title: 'NY PM', until: '5:00 PM ET' })
-    expect(marketClock(et('2026-12-02', '23:30'))).toMatchObject({ title: 'Asia', until: '2:00 AM ET' })
+    expect(marketClock(et('2026-12-02', '23:30'))).toMatchObject({ title: 'Asia', until: '3:00 AM ET' })
   })
 
   it('marks a session you do not trade and names your next one', () => {
-    expect(marketClock(et('2026-12-02', '21:00'), ['asia'])).toMatchObject({ open: true, title: 'Asia', blocked: true, next: 'London at 2:00 AM ET' })
+    expect(marketClock(et('2026-12-02', '21:00'), ['asia'])).toMatchObject({ open: true, title: 'Asia', blocked: true, next: 'London at 3:00 AM ET' })
     expect(marketClock(et('2026-12-02', '07:30'), ['ny_pre', 'ny_am'])).toMatchObject({ blocked: true, next: 'NY Lunch at 12:00 PM ET' })
+  })
+
+  it("follows London's open through the clock changes", () => {
+    const edt = (date: string, hhmm: string) => new Date(`${date}T${hhmm}:00-04:00`)
+    // New York changes on Sunday March 14, 2027, London two weeks later.
+    expect(marketClock(et('2027-03-11', '23:30'))).toMatchObject({ title: 'Asia', until: '3:00 AM ET' })
+    expect(marketClock(et('2027-03-12', '15:00'), ['ny_pm', 'asia'])).toMatchObject({ title: 'NY PM', next: 'London at 4:00 AM ET' }) // Friday: the next one is Monday's
+    expect(marketClock(edt('2027-03-14', '18:30'))).toMatchObject({ title: 'Asia', until: '4:00 AM ET' })
+    expect(marketClock(edt('2027-03-15', '03:30'), ['asia'])).toMatchObject({ title: 'Asia', until: '4:00 AM ET', next: 'London at 4:00 AM ET' })
+    expect(marketClock(edt('2027-03-15', '04:00'))).toMatchObject({ title: 'London', until: '7:00 AM ET' })
+    expect(marketClock(edt('2027-03-24', '16:00'), ['ny_pm', 'asia'])).toMatchObject({ next: 'London at 4:00 AM ET' })
+    expect(marketClock(edt('2027-03-25', '16:00'), ['ny_pm', 'asia'])).toMatchObject({ next: 'London at 3:00 AM ET' }) // past Good Friday
+    expect(marketClock(edt('2027-03-29', '03:00'))).toMatchObject({ title: 'London' })
   })
 
   it('knows the daily break and the weekend', () => {

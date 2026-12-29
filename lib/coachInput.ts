@@ -78,7 +78,7 @@ export function buildCoachInput(trades: InsightTrade[], prevTrades: InsightTrade
       sixthOrLaterTradeOfDay: bucket(b.lateTrades),
     },
     byWeekday: rows(breakdownBy(closed, t => WEEKDAYS[new Date(`${tradingDate(t.date, t.time)}T12:00:00Z`).getUTCDay()])),
-    bySession: rows(breakdownBy(closed, t => { const s = t.session || sessionFor(t.time); return s ? sessionLabel(s) : null })),
+    bySession: rows(breakdownBy(closed, t => { const s = t.session || sessionFor(t.time, t.date); return s ? sessionLabel(s) : null })),
     bySide: rows(breakdownBy(closed, t => (t.side === 'long' ? 'Long' : t.side === 'short' ? 'Short' : null))),
     bySymbol: symbols.length > 1 ? symbols : undefined,
     taggedMistakes: m && m.byMistake.length

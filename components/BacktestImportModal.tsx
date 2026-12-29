@@ -136,7 +136,7 @@ function parseRows(csvRows: string[][], headerMap: Map<string, number>, pointVal
 
     // Overnight detection — the same-day validation in BacktestModal would otherwise
     // reject an exit time that's numerically "before" the entry time.
-    const session = sessionFor(entryDT.time) || null
+    const session = sessionFor(entryDT.time, entryDT.date) || null
 
     // Adverse/Favorable excursion arrive as DOLLAR amounts already scaled by qty —
     // divide back out to points, then apply directionally to recover a PRICE level

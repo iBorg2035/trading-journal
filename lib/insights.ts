@@ -128,7 +128,7 @@ export function computeInsights(trades: InsightTrade[], opts: InsightOptions): I
   const worstOf = (rows: ReturnType<typeof breakdownBy>) =>
     rows.filter(r => r.key !== '' && r.count >= min && worse(r)).sort((x, y) => x.netPnl - y.netPnl)[0]
   const hour = worstOf(breakdownBy(closed, t => hourLabel(t.time)))
-  const session = worstOf(breakdownBy(closed, t => { const s = t.session || sessionFor(t.time); return s ? sessionLabel(s) : null }))
+  const session = worstOf(breakdownBy(closed, t => { const s = t.session || sessionFor(t.time, t.date); return s ? sessionLabel(s) : null }))
   const when = hour && (!session || hour.netPnl <= session.netPnl * 0.6) ? { row: hour, kind: 'hour' } : session ? { row: session, kind: 'session' } : null
   if (when) {
     const o = rest(all, when.row)

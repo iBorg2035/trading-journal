@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
-import { SESSIONS } from '@/lib/sessions'
+import { SESSIONS, sessionHours } from '@/lib/sessions'
 import { fmt12 } from '@/lib/sessionClock'
 import { isISODate } from '@/lib/weekly'
 import { PLAN_RULES_MIGRATION, PLAN_RULES_2_MIGRATION, isMissingPlanRuleColumns, hasPlanRules, type PlanRules } from '@/lib/planRules'
@@ -153,7 +153,7 @@ export default function PlanRulesCard({ userId, initial, unavailable, extrasUnav
                 <label key={s.value} className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm cursor-pointer"
                   style={{ background: on ? 'color-mix(in srgb, var(--red) 10%, transparent)' : 'var(--bg)', border: `1px solid ${on ? 'var(--red)' : 'var(--border)'}` }}>
                   <input type="checkbox" checked={on} onChange={() => toggle(s.value)} />
-                  {s.label} <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{hours(s.hours)}</span>
+                  {s.label} <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{hours(sessionHours(s.value, today))}</span>
                 </label>
               )
             })}
