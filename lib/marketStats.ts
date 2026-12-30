@@ -1,12 +1,13 @@
 // Market stats computed from Databento 1-minute data outside this app, by
 // scripts/export_stats.py in the "back testing MNQ" project. Re-run that script to
-// refresh lib/data/mnqOrbStats.json; nothing here touches Supabase.
+// refresh lib/data/mnqOrbStats.json, then scripts/half-hour-range.mjs here for 9:30-10am;
+// nothing here touches Supabase.
 import data from './data/mnqOrbStats.json'
 
 export type Shares = { onlyOne: number; both: number; neither: number; atLeastOne: number }
 export type Dist = { mean: number; median: number; p25: number; p75: number }
 
-// One hour's high/low treated as a range, e.g. 9–10am, with the hour after it.
+// The high/low of an hour (or of 9:30–10am) treated as a range, with the hour after it.
 export type RangeStats = {
   id: string
   label: string
