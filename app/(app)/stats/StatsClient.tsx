@@ -103,15 +103,15 @@ function Legend() {
   )
 }
 
-// Every range hour side by side; a row picks the hour shown in detail below.
+// Every range side by side; a row picks the one shown in detail below.
 function Overview({ p, selected, onSelect }: { p: PeriodStats; selected: string; onSelect: (id: string) => void }) {
   const maxRange = Math.max(...p.ranges.map(r => r.hour.orRange.median))
   return (
     <div className="rounded-xl overflow-hidden" style={card}>
       <div className="px-6 pt-5 pb-3 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold">Hour by hour</h2>
-          <p className="text-xs mt-1" style={muted}>Each hour’s high and low, treated as a range. Pick an hour for the details.</p>
+          <h2 className="text-sm font-semibold">Side by side</h2>
+          <p className="text-xs mt-1" style={muted}>Each range is the high and low of those minutes. Pick one for the details.</p>
         </div>
         <Legend />
       </div>
@@ -119,7 +119,7 @@ function Overview({ p, selected, onSelect }: { p: PeriodStats; selected: string;
         <table className="w-full text-sm">
           <thead>
             <tr style={{ borderBottom: '1px solid var(--border)', ...muted }}>
-              <th className={`${th} text-left pl-6`}>Hour</th>
+              <th className={`${th} text-left pl-6`}>Range</th>
               <th className={`${th} text-left`}>Size</th>
               <th className={`${th} text-left min-w-48`}>Within the next hour</th>
               <th className={`${th} text-left min-w-52`}>Through 16:00</th>
@@ -264,7 +264,7 @@ function RangeDetail({ r, pointValue, instrument }: { r: RangeStats; pointValue:
           <Tile label="Typical net move" value={`${h.net.median.toFixed(0)} pts`} sub={`average ${pts(h.net.mean)} · ${perContract(h.net.mean, pointValue)}`} />
           <Tile label="Typical range" value={`${h.range.median.toFixed(0)} pts`} sub={`average ${pts(h.range.mean)} · ${perContract(h.range.mean, pointValue)}`} />
           <Tile label="Closed up" value={pct(h.upPct)} sub={`average ${h.signedMean > 0 ? '+' : ''}${h.signedMean.toFixed(1)} pts`} />
-          <Tile label="Vs the range hour" value={`${h.rangeRatio.toFixed(2)}×`} sub={`the ${r.label} range’s size`} />
+          <Tile label="Vs the range" value={`${h.rangeRatio.toFixed(2)}×`} sub={`the ${r.label} range’s size`} />
         </div>
         <Table title="Size of the hour" head={['Measure', 'Average', 'Median', 'Middle half', 'Average per contract']}
           rows={[
@@ -313,7 +313,7 @@ export default function StatsClient() {
     <div className="space-y-6 max-w-5xl">
       <div className="rounded-xl p-5 flex flex-col sm:flex-row sm:items-center gap-4" style={card}>
         <div className="flex-1">
-          <p className="text-sm">{s.instrument} hourly opening-range stats, from Databento market data.</p>
+          <p className="text-sm">{s.instrument} opening-range stats, from Databento market data.</p>
           <p className="text-xs mt-1" style={muted}>
             {day(p.start)} – {day(p.end)} · {r.days.toLocaleString('en-US')} trading days · updated {day(s.generatedAt)}
           </p>
@@ -326,7 +326,7 @@ export default function StatsClient() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2" style={{ borderTop: '1px solid var(--border)' }}>
         <h2 className="text-base font-semibold pt-4">{r.label} in detail</h2>
         <div className="sm:pt-4">
-          <Segmented label="Range hour" value={r.id} onChange={setRangeId} options={p.ranges.map(x => ({ id: x.id, label: x.label }))} />
+          <Segmented label="Range" value={r.id} onChange={setRangeId} options={p.ranges.map(x => ({ id: x.id, label: x.label }))} />
         </div>
       </div>
 
@@ -336,7 +336,10 @@ export default function StatsClient() {
         <p className="font-semibold">How these are counted</p>
         <p>Range: {s.definitions.range}. Break: {s.definitions.break}. Window: {s.definitions.window}, unless a shorter cutoff is shown.</p>
         <p>{s.definitions.days}</p>
-        <p>Data: {s.source}. To refresh, run scripts/export_stats.py in the back testing MNQ project.</p>
+        <p>
+          Data: {s.source}. To refresh, run scripts/export_stats.py in the back testing MNQ project, then scripts/half-hour-range.mjs in this one:
+          9:30–10am is counted from the prices Replay uses, which come from Yahoo since mid-September 2026.
+        </p>
       </div>
     </div>
   )
