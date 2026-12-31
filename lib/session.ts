@@ -6,7 +6,7 @@ import { loadSignalDaysShared, loadTodaySignalsShared, toSignalRow } from './mar
 import { loadMarketCapture } from './marketCapture'
 import { createClient } from './supabase/server'
 import { sessionUser } from './supabase/sessionUser'
-import { accountContext, isCombined } from './accounts'
+import { accountContext, isCombined, savedSelection, type AccountSelection } from './accounts'
 import { loadRiskInputs, riskInputsOf } from './riskInputs'
 import { backupStatusOf, loadBackupStatus } from './backups'
 import { loadOpenPage } from './openPage'
@@ -116,6 +116,21 @@ export const getAccountContext = cache(async (userId: string) => {
   const [supabase, page] = await Promise.all([getServerSupabase(), getOpenPage()])
   return accountContext(supabase, userId, page?.accounts)
 })
+
+// What a page reads for the account view picked in the sidebar. The view's cookie is there from
+// the start, so this begins at once instead of after the accounts are in. They're only needed to
+// see that a saved account is gone; then it's read again, for the view the app falls back to.
+export async function readForView<T>(userId: string, read: (selection: AccountSelection) => Promise<T>): Promise<{ selection: AccountSelection; data: T }> {
+  const saved = await savedSelection()
+  if (!saved) {
+    const { selection } = await getAccountContext(userId)
+    return { selection, data: await read(selection) }
+  }
+  const early = read(saved)
+  if (isCombined(saved)) return { selection: saved, data: await early } // covers whatever accounts there are
+  const [{ selection }, data] = await Promise.all([getAccountContext(userId), early])
+  return selection === saved ? { selection, data } : { selection, data: await read(selection) }
+}
 
 // One account's risk inputs (trades + payouts), cached per request on the account id
 // (a stable primitive, unlike the account object) — the layout's risk banner and the

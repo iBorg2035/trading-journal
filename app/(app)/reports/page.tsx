@@ -25,13 +25,13 @@ function Cards({ reports }: { reports: ReportListItem[] }) {
 
 // Every saved report, the answer first. The text is private to the signed-in user.
 export default async function ReportsPage() {
-  await ownerPage()
   const supabase = await getServerSupabase()
   const user = await getUser()
   const [{ data, error }, plan, failed] = await Promise.all([
     supabase.from('reports').select('slug, topic, title, summary, tested_on').eq('user_id', user!.id).order('position').order('title'),
     supabase.from('trading_plan').select('report_email').eq('user_id', user!.id).maybeSingle(),
     supabase.from('reports').select('title, email_error').eq('user_id', user!.id).not('email_error', 'is', null).is('emailed_at', null).order('position').limit(1),
+    ownerPage(),
   ])
   const reports = (data ?? []) as ReportListItem[]
   return (

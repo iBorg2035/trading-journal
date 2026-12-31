@@ -18,12 +18,18 @@ export async function loadAccounts(supabase: SupabaseClient, userId: string): Pr
   return (data ?? []) as Account[]
 }
 
+// The view the cookie asks for, before anyone has checked that the account exists. Null when
+// there's no cookie, or it says something that can't be one.
+export async function savedSelection(): Promise<AccountSelection | null> {
+  const raw = (await cookies()).get(ACCOUNT_COOKIE)?.value ?? ''
+  return isCombined(raw) || /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(raw) ? raw : null
+}
+
 // Cookie value if it names one of the user's accounts (or 'all'); otherwise the
 // first active account, so a stale cookie never scopes the app to a deleted account.
 export async function getSelectedAccount(accounts: Account[]): Promise<AccountSelection> {
-  const raw = (await cookies()).get(ACCOUNT_COOKIE)?.value
-  if (raw === 'all' || raw === 'lead') return raw
-  if (raw && accounts.some(a => a.id === raw)) return raw
+  const saved = await savedSelection()
+  if (saved && (isCombined(saved) || accounts.some(a => a.id === saved))) return saved
   return accounts.find(a => a.status === 'active')?.id ?? accounts[0]?.id ?? 'all'
 }
 

@@ -9,7 +9,7 @@ const flat = (from: number, to: number): Bar[] => Array.from({ length: (to - fro
 const dayBars = (day: string) => { const b = flat(at(day, 18) - 86400, at(day, 16)); b[b.length - 100] = [b[b.length - 100][0], 1000, 1050, 950, 1000, 1]; return b }
 
 const state = vi.hoisted(() => ({
-  user: 'owner' as string | null, dbError: null as string | null, stored: [] as { trading_day: string; bars: unknown }[], feed: (() => []) as (from: number, to: number) => unknown[],
+  user: 'owner' as string | null, owner: 'owner', dbError: null as string | null, stored: [] as { trading_day: string; bars: unknown }[], feed: (() => []) as (from: number, to: number) => unknown[],
   asked: 0, ownerError: false, // "is this the owner?": how often that was asked, and whether it fails
   reads: [] as number[], // how many stored days each database read brought back
   kept: new Map<string, { at: number; json: string }>(), work: [] as Promise<unknown>[],
@@ -31,7 +31,7 @@ vi.mock('@/lib/supabase/server', () => ({
     rpc: async (name: string) => {
       if (name !== 'is_owner') throw new Error(`unexpected ${name}`)
       state.asked++
-      return state.ownerError ? { data: null, error: { message: 'timeout' } } : { data: state.user === 'owner', error: null }
+      return state.ownerError ? { data: null, error: { message: 'timeout' } } : { data: state.user === state.owner, error: null }
     },
     from: (table: string) => {
       if (table !== 'market_days') throw new Error(`the card asks every minute: it must not read ${table}`)
@@ -66,7 +66,7 @@ describe('/api/market/trade-plan', { timeout: 30_000 }, () => {
     vi.setSystemTime(etToUtc(DAY, 9, 45))
     const days: string[] = []
     for (let d = DAY; days.length < 45;) { d = prevTradingDay(d); days.push(d) }
-    Object.assign(state, { user: 'owner', asked: 0, ownerError: false, dbError: null, reads: [], kept: new Map(), work: [], stored: days.map(d => ({ trading_day: d, bars: dayBars(d) })) })
+    Object.assign(state, { user: 'owner', owner: 'owner', asked: 0, ownerError: false, dbError: null, reads: [], kept: new Map(), work: [], stored: days.map(d => ({ trading_day: d, bars: dayBars(d) })) })
     state.feed = (from, to) => flat(from, to).filter(b => b[0] < Date.now() / 1000 - 600)
   })
   afterEach(() => { vi.useRealTimers() })
@@ -78,8 +78,11 @@ describe('/api/market/trade-plan', { timeout: 30_000 }, () => {
   it('is only for the owner, even once the owner’s plan is ready to hand out', async () => {
     await get()
     await get()
-    expect(state.asked).toBe(1) // not every minute
-    const kept = [...state.kept.values()].map(k => k.json)
+    newServer()
+    await get()
+    expect(state.asked).toBe(1) // not every minute, nor on every new server
+    const plans = () => [...state.kept].filter(([key]) => !key.startsWith('owner,')).map(([, k]) => k.json)
+    const before = plans()
     Object.assign(state, { user: 'guest', reads: [] })
     const nothing = async (status: number) => {
       const r = await get()
@@ -89,10 +92,22 @@ describe('/api/market/trade-plan', { timeout: 30_000 }, () => {
     await nothing(403) // on the server that just answered the owner
     newServer()
     await nothing(403)
-    state.ownerError = true
+    Object.assign(state, { user: 'another guest', ownerError: true })
     await nothing(503)
+    state.ownerError = false
+    await nothing(403) // “couldn’t tell” wasn't kept
     expect(state.reads).toEqual([])
-    expect([...state.kept.values()].map(k => k.json)).toEqual(kept)
+    expect(plans()).toEqual(before)
+  })
+  it('notices within a day that the journal has another owner', async () => {
+    await get()
+    state.owner = 'someone else'
+    vi.setSystemTime(etToUtc(addDays(DAY, 1), 9, 46))
+    newServer()
+    await get() // the last time: asked again behind this one
+    await Promise.all(state.work)
+    newServer()
+    expect((await get()).status).toBe(403)
   })
   it('gives today’s plan from 41 stored days, loaded once', async () => {
     const { status, body } = await get()

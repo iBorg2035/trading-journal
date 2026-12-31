@@ -10,9 +10,9 @@ import BusinessClient from './BusinessClient'
 export default async function BusinessPage() {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const { accounts } = await getAccountContext(user!.id)
 
-  const [costsRes, payoutsRes] = await Promise.all([
+  const [{ accounts }, costsRes, payoutsRes] = await Promise.all([
+    getAccountContext(user!.id),
     fetchAll<PropCost>((from, to) => supabase.from('prop_costs')
       .select('id, account_id, category, label, amount, spent_on, repeats, ends_on, notes')
       .eq('user_id', user!.id)

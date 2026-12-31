@@ -18,10 +18,10 @@ import DeleteAccount from './DeleteAccount'
 export default async function SettingsPage() {
   const user = await getUser()
   const supabase = await getServerSupabase()
-  const owner = await getOwner()
-  const [{ accounts, selection }, key] = await Promise.all([
+  const [{ accounts, selection }, key, owner] = await Promise.all([
     getAccountContext(user!.id),
     supabase.from('ai_keys').select('last4, saved_at').eq('person_id', user!.id).maybeSingle(),
+    getOwner(),
   ])
 
   return (

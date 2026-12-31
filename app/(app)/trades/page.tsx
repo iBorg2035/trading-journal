@@ -1,4 +1,4 @@
-import { getServerSupabase, getUser, getAccountContext, getRuleCheck, getOwner } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getRuleCheck, getOwner, readForView } from '@/lib/session'
 import { accountMatch, isCombined } from '@/lib/accounts'
 import Header from '@/components/Header'
 import { parseRuleFilter } from '@/lib/planRules'
@@ -9,21 +9,23 @@ import { fetchAll } from '@/lib/supabase/fetchAll'
 export default async function TradesPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; rule?: string }> }) {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const [{ accounts, selection }, ruleCheck, owner] = await Promise.all([getAccountContext(user!.id), getRuleCheck(user!.id), getOwner()])
   const params = await searchParams
   const initialRule = parseRuleFilter(params.rule)
 
   // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare
   // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
-  const { data: trades } = await fetchAll((from, to) => supabase
-    .from('trades')
-    .select('*')
-    .eq('user_id', user!.id).match(accountMatch(selection))
-    .order('date', { ascending: false })
-    .order('time', { ascending: false, nullsFirst: false })
-    .order('created_at', { ascending: false })
-    .order('id')
-    .range(from, to), 5000)
+  const [{ selection, data: { data: trades } }, { accounts }, ruleCheck, owner] = await Promise.all([
+    readForView(user!.id, view => fetchAll((from, to) => supabase
+      .from('trades')
+      .select('*')
+      .eq('user_id', user!.id).match(accountMatch(view))
+      .order('date', { ascending: false })
+      .order('time', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(from, to), 5000)),
+    getAccountContext(user!.id), getRuleCheck(user!.id), getOwner(),
+  ])
 
   return (
     <>

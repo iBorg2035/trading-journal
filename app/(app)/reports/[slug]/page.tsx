@@ -8,12 +8,14 @@ import { checkedOn, type Report } from '@/lib/reports'
 const muted = { color: 'var(--text-muted)' }
 
 export default async function ReportPage({ params }: { params: Promise<{ slug: string }> }) {
-  await ownerPage()
   const { slug } = await params
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const { data, error } = await supabase.from('reports').select('slug, topic, title, summary, tested_on, body')
-    .eq('user_id', user!.id).eq('slug', slug).maybeSingle()
+  const [{ data, error }] = await Promise.all([
+    supabase.from('reports').select('slug, topic, title, summary, tested_on, body')
+      .eq('user_id', user!.id).eq('slug', slug).maybeSingle(),
+    ownerPage(),
+  ])
   const report = data as Report | null
   return (
     <>

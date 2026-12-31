@@ -1,4 +1,4 @@
-import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { getServerSupabase, getUser, readForView } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import PortfolioClient from './PortfolioClient'
@@ -9,7 +9,6 @@ import { fetchAll } from '@/lib/supabase/fetchAll'
 export default async function PortfolioPage() {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const { selection } = await getAccountContext(user!.id)
 
   // Both open (net_pnl NULL) and closed trades — the page shows current positions
   // on top of per-symbol history. Full row (not a narrow column list) so an open
@@ -17,13 +16,13 @@ export default async function PortfolioPage() {
   // elsewhere, and so exposure can be computed from point_value.
   // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare
   // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
-  const { data: trades } = await fetchAll((from, to) => supabase
+  const { selection, data: { data: trades } } = await readForView(user!.id, view => fetchAll((from, to) => supabase
     .from('trades')
     .select('*')
-    .eq('user_id', user!.id).match(accountMatch(selection))
+    .eq('user_id', user!.id).match(accountMatch(view))
     .order('date', { ascending: false })
     .order('id')
-    .range(from, to), 5000)
+    .range(from, to), 5000))
 
   // Closed trades are counted like on every stats page (copies once in the 'lead' view).
   // Open positions are all listed: each account's copy has to be closed on its own.

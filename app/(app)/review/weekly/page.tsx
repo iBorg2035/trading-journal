@@ -1,4 +1,4 @@
-import { getServerSupabase, getUser, getAccountContext, getRuleCheck, getMarketCalendar } from '@/lib/session'
+import { getServerSupabase, getUser, getRuleCheck, getMarketCalendar, getGoals, readForView } from '@/lib/session'
 import { newsOnly } from '@/lib/marketCalendar'
 import { checkRules, summarizeBreaks, describeRules } from '@/lib/planRules'
 import { accountMatch } from '@/lib/accounts'
@@ -17,7 +17,6 @@ export default async function WeeklyReviewPage({ searchParams }: { searchParams:
   const supabase = await getServerSupabase()
   const user = await getUser()
   const uid = user!.id
-  const [{ selection }, ruleCheck, { calendar }] = await Promise.all([getAccountContext(uid), getRuleCheck(uid), getMarketCalendar()])
 
   // The trading week in progress (ET, 18:00 rollover — so on Sunday evening it's
   // already the new week). Any ?week= date snaps to its Monday; future weeks clamp.
@@ -30,11 +29,11 @@ export default async function WeeklyReviewPage({ searchParams }: { searchParams:
   // This week and last week, by trading day: from the evening before last week's
   // Monday (its Sunday-evening open) through this week's Sunday. Paged (fetchAll):
   // PostgREST caps each request at 1,000 rows; 'id' is the unique tiebreaker.
-  const [{ data: raw }, { data: reviews, error: reviewsError }, { data: goalRows }] = await Promise.all([
-    fetchAll((from, to) => supabase
+  const [{ selection, data: { data: raw } }, { data: reviews, error: reviewsError }, ruleCheck, { calendar }] = await Promise.all([
+    readForView(uid, view => fetchAll((from, to) => supabase
       .from('trades')
       .select('*')
-      .eq('user_id', uid).match(accountMatch(selection))
+      .eq('user_id', uid).match(accountMatch(view))
       .not('net_pnl', 'is', null)
       .gte('date', shiftDateISO(prevWeek, -1))
       .lte('date', weekEnd)
@@ -42,22 +41,18 @@ export default async function WeeklyReviewPage({ searchParams }: { searchParams:
       .order('time', { ascending: true, nullsFirst: true })
       .order('created_at', { ascending: true })
       .order('id')
-      .range(from, to), 20000),
+      .range(from, to), 20000)),
     supabase
       .from('weekly_reviews')
       .select('*')
       .eq('user_id', uid)
       .order('week_start', { ascending: false })
       .limit(520),
-    // The weekly goal for this account view (none until the goals migration runs —
-    // the Dashboard explains that, so an error here just means "no goal").
-    supabase
-      .from('trading_goals')
-      .select('period, profit_target, loss_limit')
-      .eq('user_id', uid)
-      .eq('scope', selection)
-      .eq('period', 'week'),
+    getRuleCheck(uid), getMarketCalendar(),
   ])
+  // The goals for this account view, from the shared read (none until the goals migration
+  // runs — the Dashboard explains that, so an error here just means "no goal").
+  const { data: goalRows } = await getGoals(uid, selection)
 
   // Only the fields the page uses (select('*') keeps working before the Review
   // columns exist; they're just undefined then).

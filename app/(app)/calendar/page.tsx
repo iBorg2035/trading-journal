@@ -1,4 +1,4 @@
-import { getServerSupabase, getUser, getAccountContext, getMarketCalendar, getSignalDays } from '@/lib/session'
+import { getServerSupabase, getUser, getMarketCalendar, getSignalDays, readForView } from '@/lib/session'
 import { newsOnly } from '@/lib/marketCalendar'
 import UpcomingMarketEvents from '@/components/UpcomingMarketEvents'
 import { accountMatch } from '@/lib/accounts'
@@ -11,26 +11,27 @@ import { noteDay } from '@/lib/notebook'
 export default async function CalendarPage() {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const [{ selection }, { calendar, health }, signalDays] = await Promise.all([getAccountContext(user!.id), getMarketCalendar(), getSignalDays()])
 
   // Ordered newest-first: an UNORDERED limit lets Postgres return an arbitrary 5000
   // rows once the account outgrows the cap — random days would show wrong totals
   // that change between reloads.
   // Paged via fetchAll: PostgREST returns at most 1,000 rows per request, so a bare
   // .limit(5000) silently stopped at 1,000. 'id' is the unique tiebreaker paging needs.
-  const [{ data: trades }, { data: notes }, { data: shots }] = await Promise.all([fetchAll((from, to) => supabase
-    .from('trades')
-    .select('date, time, net_pnl, gross_pnl, fees, symbol, side, entry_price, account_id, created_at')
-    .eq('user_id', user!.id).match(accountMatch(selection))
-    .not('net_pnl', 'is', null)
-    .order('date', { ascending: false })
-    .order('id')
-    .range(from, to), 5000),
+  const [{ selection, data: { data: trades } }, { data: notes }, { data: shots }, { calendar, health }, signalDays] = await Promise.all([
+    readForView(user!.id, view => fetchAll((from, to) => supabase
+      .from('trades')
+      .select('date, time, net_pnl, gross_pnl, fees, symbol, side, entry_price, account_id, created_at')
+      .eq('user_id', user!.id).match(accountMatch(view))
+      .not('net_pnl', 'is', null)
+      .order('date', { ascending: false })
+      .order('id')
+      .range(from, to), 5000)),
     // Days with notebook notes or journal screenshots get a link to that day's Notebook.
     fetchAll((from, to) => supabase.from('notebook_entries').select('id, created_at').eq('user_id', user!.id)
       .order('created_at', { ascending: false }).order('id').range(from, to), 20000),
     fetchAll((from, to) => supabase.from('journal_screenshots').select('id, date').eq('user_id', user!.id)
       .order('date', { ascending: false }).order('id').range(from, to), 5000),
+    getMarketCalendar(), getSignalDays(),
   ])
   const noteDays = [...new Set([
     ...(notes ?? []).map(n => noteDay(n.created_at as string)),
