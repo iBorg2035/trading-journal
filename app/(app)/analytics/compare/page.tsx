@@ -1,4 +1,4 @@
-import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { getServerSupabase, getUser, readForView } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import { statsTrades } from '@/lib/splitFills'
@@ -11,18 +11,17 @@ import CompareClient, { type CompareRow } from './CompareClient'
 export default async function ComparePage() {
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const { selection } = await getAccountContext(user!.id)
 
-  const { data } = await fetchAll((from, to) => supabase
+  const { selection, data: { data } } = await readForView(user!.id, view => fetchAll((from, to) => supabase
     .from('trades')
     .select('date, time, net_pnl, gross_pnl, fees, side, symbol, session, account_id, entry_price, created_at')
-    .eq('user_id', user!.id).match(accountMatch(selection))
+    .eq('user_id', user!.id).match(accountMatch(view))
     .not('net_pnl', 'is', null)
     .order('date', { ascending: false })
     .order('time', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false })
     .order('id')
-    .range(from, to), 5000)
+    .range(from, to), 5000))
   const rows = (data ?? []) as CompareRow[]
   const trades = statsTrades(rows, selection)
 

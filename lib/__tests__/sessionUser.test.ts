@@ -1,5 +1,7 @@
-import { describe, it, expect, beforeAll } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createServerClient } from '@supabase/ssr'
+import { PHASE_PRODUCTION_BUILD, PHASE_PRODUCTION_SERVER } from 'next/constants'
+import config from '../../next.config'
 import { sessionUser } from '../supabase/sessionUser'
 
 // Runs the real auth library path — session cookie → getClaims → signing key → WebCrypto
@@ -80,5 +82,52 @@ describe('sessionUser', () => {
     const other = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
     expect(await sessionUser(project.request(await accessToken(other.privateKey)))).toBeNull()
     expect(project.calls).toContain('/auth/v1/user')
+  })
+})
+
+// next.config.ts reads the keys while the site is built.
+describe('signing keys built into the site', () => {
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
+  // A server running a site built while Supabase answered like this.
+  const builtWhen = async (answer: () => Promise<Response>) => {
+    vi.stubGlobal('fetch', answer)
+    const { env } = await config(PHASE_PRODUCTION_BUILD)
+    vi.unstubAllGlobals()
+    vi.stubEnv('SUPABASE_SIGNING_KEYS', env!.SUPABASE_SIGNING_KEYS)
+    vi.resetModules()
+    return (await import('../supabase/sessionUser')).sessionUser
+  }
+
+  it('checks a session without asking the network anything', async () => {
+    const project = fakeProject('built-in')
+    const check = await builtWhen(async () => Response.json({ keys: [publicJwk] }))
+    expect(await check(project.request(await accessToken()))).toEqual({ id: USER_ID, email: EMAIL })
+    expect(project.calls).toEqual([])
+  })
+
+  it('still turns away a token signed with another key', async () => {
+    const project = fakeProject('built-in-forged')
+    const check = await builtWhen(async () => Response.json({ keys: [publicJwk] }))
+    const other = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+    expect(await check(project.request(await accessToken(other.privateKey)))).toBeNull()
+  })
+
+  it.each([
+    ['a key was made after the build', async () => Response.json({ keys: [{ ...publicJwk, kid: 'older-key' }] })],
+    ['the project has none', async () => Response.json({ keys: [] })],
+    ['Supabase answered with something else', async () => new Response('<html>', { status: 502 })],
+    ['Supabase didn’t answer', async () => { throw new Error('timeout') }],
+  ])('fetches the key once, as before, when %s', async (_, answer) => {
+    const project = fakeProject(`built-in-${_.length}`)
+    const check = await builtWhen(answer)
+    for (let i = 0; i < 2; i++) expect(await check(project.request(await accessToken()))).toEqual({ id: USER_ID, email: EMAIL })
+    expect(project.calls).toEqual(['/auth/v1/.well-known/jwks.json'])
+  })
+
+  it('asks for them only while building', async () => {
+    const asked = vi.fn()
+    vi.stubGlobal('fetch', asked)
+    expect((await config(PHASE_PRODUCTION_SERVER)).env).toEqual({ SUPABASE_SIGNING_KEYS: '[]' })
+    expect(asked).not.toHaveBeenCalled()
   })
 })

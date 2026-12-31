@@ -5,13 +5,13 @@ import { fetchAll } from './supabase/fetchAll'
 
 // Saved rule check-offs grouped by journal day. journal_rules hangs off
 // journal_entries (not user_id), so join on the entry id here; RLS already limits
-// both tables to the signed-in user.
-export async function loadRuleChecks(supabase: SupabaseClient, userId: string): Promise<{ rules: Rule[]; days: RuleCheckDay[] }> {
+// both tables to the signed-in user. `loaded`: the entries, when the caller reads them too.
+export async function loadRuleChecks(supabase: SupabaseClient, userId: string, loaded?: PromiseLike<{ data: { id: string; date: string }[] }>): Promise<{ rules: Rule[]; days: RuleCheckDay[] }> {
   const [{ data: rules }, { data: entries }, { data: checks }] = await Promise.all([
     supabase.from('rules').select('*').eq('user_id', userId).order('sort_order').limit(500),
     // Paged: PostgREST caps each request at 1,000 rows, so .limit(5000/50000) alone
     // silently dropped check-offs once a user had ~1,000 of them.
-    fetchAll((from, to) => supabase.from('journal_entries').select('id, date').eq('user_id', userId)
+    loaded ?? fetchAll((from, to) => supabase.from('journal_entries').select('id, date').eq('user_id', userId)
       .order('id').range(from, to), 5000),
     fetchAll((from, to) => supabase.from('journal_rules').select('journal_entry_id, rule_id, followed')
       .order('id').range(from, to), 50000),

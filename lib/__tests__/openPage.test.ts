@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { PGlite } from '@electric-sql/pglite'
 import { createClient } from '@supabase/supabase-js'
 import { limitsFrom, readLimits } from '@/supabase/functions/market-signals/planRisk'
+import { accountMatch } from '../accounts'
 import { api, emptyProject, files, signIn } from './project'
 
 const state = vi.hoisted(() => ({ who: null as string | null, fetch: null as unknown as typeof fetch, cookie: 'lead' as string | undefined }))
@@ -117,6 +118,31 @@ describe('one read for a page', () => {
     expect(later.trades).toHaveLength(60) // it hasn't started yet, so nothing is cut off
   })
 
+  // What a page reads itself doesn't wait for the accounts, unless the saved view can't be used.
+  it.each([
+    ['every account together', 'lead', ['lead']], ['all accounts', 'all', ['all']], ['one of mine', `${EVAL}3`, [`${EVAL}3`]],
+    ['someone else’s account', `${EVAL}5`, [`${EVAL}5`, `${EVAL}2`]], ['a deleted account', `${EVAL}9`, [`${EVAL}9`, `${EVAL}2`]],
+    ['nonsense', 'x&select=*', [`${EVAL}2`]], ['nothing saved', undefined, [`${EVAL}2`]],
+  ])('starts a page’s own reads at once: %s', async (_, cookie, asked) => {
+    state.cookie = cookie
+    signedIn(me)
+    const all = state.fetch
+    let accountsIn = false
+    state.fetch = async (i, init) => { const r = await all(i, init); if (String(i).includes('/rpc/open_page')) accountsIn = true; return r }
+    vi.resetModules()
+    const s = await import('../session')
+    const reads: [string, boolean][] = []
+    const { selection, data } = await s.readForView(me, async view => {
+      reads.push([view, accountsIn])
+      const { data: rows } = await client().from('trades').select('account_id').eq('user_id', me).match(accountMatch(view)).limit(2000)
+      return rows!.map(r => r.account_id as string | null)
+    })
+    expect(reads).toEqual(asked.map((view, i) => [view, i > 0 || asked[0] !== cookie]))
+    expect(selection).toBe((await s.getAccountContext(me)).selection)
+    expect(selection).toBe(asked.at(-1))
+    expect(new Set(data)).toEqual(new Set(['lead', 'all'].includes(selection) ? [`${EVAL}1`, `${EVAL}2`, `${EVAL}3`, null] : [selection]))
+  })
+
   it('gives the card the same limits as the morning email', async () => {
     signedIn(me)
     const { limits } = await ask(me)
@@ -150,6 +176,7 @@ describe('one read for a page', () => {
     signedIn(who)
     expect(await ask(who)).toEqual(separate)
     expect(separate.context).toEqual({ accounts: [], selection: 'all' })
+    expect(await (await import('../session')).readForView(who, async view => view)).toEqual({ selection: 'all', data: 'all' })
   })
 
   it('applies a settings change that’s due before the page shows', async () => {

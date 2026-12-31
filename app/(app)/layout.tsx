@@ -25,6 +25,7 @@ import { getUser, getAccountContext, getRiskInputs, getPlanRules, getMarketCalen
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getUser()
   if (!user) redirect('/login')
+  void getAccountContext(user.id) // first in line (lib/supabase/atMost): the sidebar and the alerts wait for it
   const theme = themeOf((await cookies()).get(THEME_COOKIE)?.value)
 
   return (

@@ -1,5 +1,5 @@
 import { Suspense, type ComponentProps } from 'react'
-import { getServerSupabase, getUser, getAccountContext, getRuleCheck, getOwner } from '@/lib/session'
+import { getServerSupabase, getUser, getAccountContext, getRuleCheck, getOwner, readForView } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
 import Header from '@/components/Header'
 import { tradingDate, shiftDateISO } from '@/lib/risk'
@@ -14,7 +14,6 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const params = await searchParams
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const [{ selection, accounts }, ruleCheck] = await Promise.all([getAccountContext(user!.id), getRuleCheck(user!.id)])
 
   // Default to the current month in US-Eastern (trading) time — the server clock is
   // UTC, which is already "next month" on month-end evenings ET and would open the
@@ -36,21 +35,33 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   // day 1 is included, then re-date each trade to its trading day and keep the month.
   // (A trade on the month's last evening belongs to next month's first day.) Safe to
   // re-date here: the Review page only reads trades, it never edits them.
-  const [{ data: rawTrades }, { data: journal }, { data: history }] = await Promise.all([
-    // Paged (fetchAll): PostgREST caps each request at 1,000 rows; 'id' is the
-    // unique tiebreaker paging needs.
-    fetchAll((rFrom, rTo) => supabase
-      .from('trades')
-      .select('*')
-      .eq('user_id', user!.id).match(accountMatch(selection))
-      .not('net_pnl', 'is', null)
-      .gte('date', shiftDateISO(from, -1))
-      .lte('date', to)
-      .order('date', { ascending: true })
-      .order('time', { ascending: true, nullsFirst: true })
-      .order('created_at', { ascending: true })
-      .order('id')
-      .range(rFrom, rTo), 20000),
+  const [{ selection, data: [{ data: rawTrades }, { data: history }] }, { data: journal }, { accounts }, ruleCheck] = await Promise.all([
+    readForView(user!.id, view => Promise.all([
+      // Paged (fetchAll): PostgREST caps each request at 1,000 rows; 'id' is the
+      // unique tiebreaker paging needs.
+      fetchAll((rFrom, rTo) => supabase
+        .from('trades')
+        .select('*')
+        .eq('user_id', user!.id).match(accountMatch(view))
+        .not('net_pnl', 'is', null)
+        .gte('date', shiftDateISO(from, -1))
+        .lte('date', to)
+        .order('date', { ascending: true })
+        .order('time', { ascending: true, nullsFirst: true })
+        .order('created_at', { ascending: true })
+        .order('id')
+        .range(rFrom, rTo), 20000),
+      // Every closed trade (only what "Where the money went" needs), for this month's
+      // leaks and the month-by-month trend. Newest first so the cap trims old history.
+      fetchAll((rFrom, rTo) => supabase
+        .from('trades')
+        .select('id, date, time, exit_time, net_pnl, account_id, session, symbol, side, entry_price, exit_price, entry_qty, exit_qty, point_value, fees, created_at')
+        .eq('user_id', user!.id).match(accountMatch(view))
+        .not('net_pnl', 'is', null)
+        .order('date', { ascending: false })
+        .order('id')
+        .range(rFrom, rTo), 20000),
+    ])),
     supabase
       .from('journal_entries')
       .select('*')
@@ -58,16 +69,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       .gte('date', from)
       .lte('date', to)
       .order('date', { ascending: true }),
-    // Every closed trade (only what "Where the money went" needs), for this month's
-    // leaks and the month-by-month trend. Newest first so the cap trims old history.
-    fetchAll((rFrom, rTo) => supabase
-      .from('trades')
-      .select('id, date, time, exit_time, net_pnl, account_id, session, symbol, side, entry_price, exit_price, entry_qty, exit_qty, point_value, fees, created_at')
-      .eq('user_id', user!.id).match(accountMatch(selection))
-      .not('net_pnl', 'is', null)
-      .order('date', { ascending: false })
-      .order('id')
-      .range(rFrom, rTo), 20000),
+    getAccountContext(user!.id), getRuleCheck(user!.id),
   ])
 
   // Split fills joined into positions; in the 'lead' view copy-traded fills on other

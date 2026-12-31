@@ -1,5 +1,6 @@
-import { getServerSupabase, getUser, getAccountContext } from '@/lib/session'
+import { getServerSupabase, getUser, readForView } from '@/lib/session'
 import { accountMatch } from '@/lib/accounts'
+import type { JournalEntry } from '@/lib/types'
 import Header from '@/components/Header'
 import JournalClient from './JournalClient'
 import { loadRuleChecks } from '@/lib/ruleChecks'
@@ -9,7 +10,6 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
   const params = await searchParams
   const supabase = await getServerSupabase()
   const user = await getUser()
-  const { selection } = await getAccountContext(user!.id)
 
   // "Today" in US-Eastern trading time, not server UTC — toISOString() rolls to
   // tomorrow from 8pm ET onward, which would open the journal on the wrong day and
@@ -20,21 +20,22 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
 
   // Full trade rows — the day view opens trades in the trade modal for edit/close.
   // Open positions (net_pnl NULL) are part of the day's activity, so no closed filter.
-  const [{ data: entries }, { rules, days: ruleDays }, { data: trades }, { data: screenshots }, { data: notes, error: notesError }] = await Promise.all([
-    // Paged (fetchAll): PostgREST caps each request at 1,000 rows, so a bare
-    // .limit(5000) silently truncated. Each query ends on a unique 'id' tiebreaker
-    // so pages neither overlap nor skip.
-    fetchAll((from, to) => supabase.from('journal_entries').select('*').eq('user_id', user!.id)
-      .order('date', { ascending: false }).order('id').range(from, to), 5000),
-    loadRuleChecks(supabase, user!.id),
+  // Paged (fetchAll): PostgREST caps each request at 1,000 rows, so a bare
+  // .limit(5000) silently truncated. Each query ends on a unique 'id' tiebreaker
+  // so pages neither overlap nor skip.
+  const reading = fetchAll<JournalEntry>((from, to) => supabase.from('journal_entries').select('*').eq('user_id', user!.id)
+    .order('date', { ascending: false }).order('id').range(from, to), 5000)
+  const [{ data: entries }, { rules, days: ruleDays }, { data: { data: trades } }, { data: screenshots }, { data: notes, error: notesError }] = await Promise.all([
+    reading,
+    loadRuleChecks(supabase, user!.id, reading),
     // Newest days first so the 5,000 cap drops the oldest history, not today; within
     // a day time-ascending (nulls first) — the day view lists trades in this order.
-    fetchAll((from, to) => supabase.from('trades').select('*').eq('user_id', user!.id).match(accountMatch(selection))
+    readForView(user!.id, view => fetchAll((from, to) => supabase.from('trades').select('*').eq('user_id', user!.id).match(accountMatch(view))
       .order('date', { ascending: false })
       .order('time', { ascending: true, nullsFirst: true })
       .order('created_at', { ascending: true })
       .order('id')
-      .range(from, to), 5000),
+      .range(from, to), 5000)),
     // created_at within a day keeps screenshots in upload order (new uploads append).
     fetchAll((from, to) => supabase.from('journal_screenshots').select('*').eq('user_id', user!.id)
       .order('date', { ascending: false }).order('created_at', { ascending: true }).order('id').range(from, to), 5000),
